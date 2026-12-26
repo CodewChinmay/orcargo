@@ -3,6 +3,7 @@
 //! request.
 
 mod activity;
+mod alerts;
 mod api;
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ pub(crate) use api::{answer, refusal, Request};
 
 use crate::asker::{Asker, Caller, Role};
 use crate::http::{ForNobody, Identity, Unknown, Vouched};
+use crate::machine::{Local, Machine};
 use crate::people::{ApiKey, Gate, Moment, SessionToken};
 use crate::secret::Vault;
 use crate::store::{self, AccessError, ShownLink, Store, StoreError, VaultError};
@@ -44,6 +46,8 @@ pub struct Accounts {
     /// Set once somebody has an account: there is always an owner from then on.
     people: AtomicBool,
     clock: Box<dyn Fn() -> u64 + Send + Sync>,
+    /// The machine that sends a test message to the chat of the alerts.
+    messenger: Box<dyn Machine + Send + Sync>,
 }
 
 impl Accounts {
@@ -74,7 +78,15 @@ impl Accounts {
             gate,
             vault,
             clock: Box::new(clock),
+            messenger: Box::new(Local::new(data.to_owned())),
         })
+    }
+
+    /// Sends the test message of the alerts through this machine, and not through the real one.
+    #[cfg(test)]
+    fn sending_through(mut self, machine: impl Machine + Send + Sync + 'static) -> Self {
+        self.messenger = Box::new(machine);
+        self
     }
 
     /// What a panel does before it answers its first request. Only one panel runs on a data folder.

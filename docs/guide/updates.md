@@ -39,6 +39,8 @@ What happens after a failure depends on where it is:
 - `orcargo rollback --database keep` starts the old version on the database as it is now.
 - `orcargo rollback --database restore` runs your `restore_database` steps first. Everything written since the
   migration began is lost, so Orcargo asks, also with `confirm: false`. Only `--yes` skips the question.
+  Without `restore_database` steps this choice is not offered: put the data back yourself first when the old version
+  needs it.
 
 What your steps must get right:
 

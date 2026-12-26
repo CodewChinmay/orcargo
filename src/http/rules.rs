@@ -106,6 +106,10 @@ pub(crate) enum Endpoint {
     SetAppVariable(Number),
     RemoveAppVariable(Number),
     RemoveApp(Number),
+    Alerts,
+    SetAlerts,
+    RemoveAlerts,
+    TestAlerts,
     Addresses,
     AddAddress,
     GiveName,
@@ -259,6 +263,16 @@ pub(crate) const ADDRESSES: &[Address] = &[
     ),
     (Method::POST, "stacks/*/remove", person(Role::Owner), |id| {
         Endpoint::RemoveApp(Number(id))
+    }),
+    (Method::GET, "alerts", SEE, |_| Endpoint::Alerts),
+    (Method::POST, "alerts", person(Role::Owner), |_| {
+        Endpoint::SetAlerts
+    }),
+    (Method::DELETE, "alerts", person(Role::Owner), |_| {
+        Endpoint::RemoveAlerts
+    }),
+    (Method::POST, "alerts/test", person(Role::Owner), |_| {
+        Endpoint::TestAlerts
     }),
     (Method::POST, "addresses", person(Role::Admin), |_| {
         Endpoint::AddAddress

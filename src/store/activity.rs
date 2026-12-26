@@ -95,6 +95,12 @@ what! {
     AddressRemoved = "address_removed",
     /// A free name was given to a stack.
     NameGiven = "name_given",
+    /// The chat that is told of problems in the apps of the panel was set.
+    AlertsSet = "alerts_set",
+    /// That chat was taken away.
+    AlertsRemoved = "alerts_removed",
+    /// A test message to that chat was asked for.
+    AlertsTested = "alerts_tested",
 }
 
 impl What {

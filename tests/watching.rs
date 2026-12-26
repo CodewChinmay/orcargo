@@ -403,6 +403,35 @@ fn what_cannot_be_sent_arrives_later_with_its_time() {
 }
 
 #[test]
+fn a_stack_without_a_watch_part_is_watched_and_tells_only_a_chat_that_is_given() {
+    let (server, stack) = (Server::new(), stack_with(""));
+    let mut watcher = Watcher::of_app(&stack, &server);
+    assert!(watcher.test().is_err(), "there is nobody to test");
+    server.state.set("exited");
+    // Seen and remembered, told to nobody, and not kept for later.
+    server.stays_silent(&mut watcher, 30);
+    assert_eq!(orcargo::watch::alerts(&stack, &server).problems.len(), 1);
+    assert_eq!(orcargo::watch::alerts(&stack, &server).waiting, 0);
+    let chat = || orcargo::telegram::Chat::direct(TOKEN.to_owned(), "-42".to_owned());
+    watcher.tell_through(chat());
+    server.stays_silent(&mut watcher, 5);
+    server.state.set("running");
+    let told = server.look(&mut watcher, 5);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("shop production\n🟢 app: over after"));
+    // Telegram cannot be reached: what it says back holds the token, and the log does not.
+    server.online.set(false);
+    server.state.set("exited");
+    server.stays_silent(&mut watcher, 5);
+    assert_eq!(orcargo::watch::alerts(&stack, &server).waiting, 1);
+    // Taken away again: nobody is told, and nothing waits for whoever comes next.
+    watcher.tell_through(None);
+    server.online.set(true);
+    server.stays_silent(&mut watcher, 5);
+    assert_eq!(orcargo::watch::alerts(&stack, &server).waiting, 0);
+}
+
+#[test]
 fn a_restarted_watcher_remembers_what_it_told() {
     let (server, stack) = (Server::new(), stack());
     server.state.set("exited");

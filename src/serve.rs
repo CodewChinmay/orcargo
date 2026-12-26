@@ -13,6 +13,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::accounts::Accounts;
+use crate::act;
 use crate::addresses::AddressBook;
 use crate::config::Stack;
 use crate::http::{self, Identity};
@@ -26,6 +27,8 @@ use crate::watch::{self, Watcher};
 
 /// How often the list and its settings files are read again.
 pub const REREAD: Duration = Duration::from_secs(5);
+/// The time between two looks at an app made in the panel.
+pub const APPS_EVERY: Duration = watch::EVERY;
 /// How long a stack that cannot be watched waits for the next try.
 const RETRY: Duration = Duration::from_secs(30);
 /// How long the alerts may take to finish what they do when the program is told to stop. A message
@@ -50,6 +53,26 @@ pub struct Options {
     pub gateway: Option<Gateway>,
     /// The names of the stacks, as the page asks for them.
     pub addresses: Option<Box<dyn AddressBook>>,
+    /// The time between two looks at an app made in the panel; [`APPS_EVERY`] outside of tests.
+    pub apps_every: Duration,
+}
+
+/// How the apps made in the panel are watched: their settings files do not say it.
+#[derive(Clone)]
+struct Apps {
+    /// The time between two looks.
+    every: Duration,
+    /// Where the chat that is told is kept; without accounts there is none.
+    accounts: Option<Arc<Accounts>>,
+}
+
+impl Apps {
+    /// The chat that is told now, or nobody.
+    fn chat(&self) -> Result<Option<crate::telegram::Chat>, String> {
+        self.accounts
+            .as_ref()
+            .map_or(Ok(None), |accounts| accounts.alert_chat())
+    }
 }
 
 /// What the thread of the gateway wakes up for, besides the time.
@@ -130,7 +153,12 @@ where
         stopping,
         gateway,
         addresses,
+        apps_every,
     } = options;
+    let apps = Apps {
+        every: apps_every,
+        accounts: accounts.clone(),
+    };
     // Before the first request is answered: another program could have held the port while this one
     // was down, and received the sessions that browsers sent.
     if let Some(accounts) = &accounts {
@@ -139,6 +167,14 @@ where
             .map_err(io::Error::other)?;
     }
     let panel = Panel::listed(Vec::new(), &machine, launch).names_in(data.clone());
+    // A workspace panel watches nothing, so its apps do not count as watched there.
+    let panel = if watch {
+        let apps = apps.clone();
+        // What cannot be read counts as nobody.
+        panel.telling(Box::new(move || matches!(apps.chat(), Ok(Some(_)))))
+    } else {
+        panel
+    };
     let panel = Arc::new(match addresses {
         Some(addresses) => panel.with_addresses(addresses),
         None => panel,
@@ -148,7 +184,10 @@ where
         let panel = panel.clone();
         std::thread::Builder::new()
             .name("alerts".to_owned())
-            .spawn(move || supervise(&data, &panel, &machine, reread, watch, &stopped))?
+            .spawn(move || {
+                let apps = watch.then_some(apps);
+                supervise(&data, &panel, &machine, reread, apps.as_ref(), &stopped);
+            })?
     };
     let gateway = gateway
         .map(|follow| {
@@ -195,7 +234,7 @@ fn supervise<M>(
     panel: &Panel<M>,
     machine: &dyn Fn(&Stack) -> M,
     reread: Duration,
-    watch: bool,
+    apps: Option<&Apps>,
     stopped: &mpsc::Receiver<()>,
 ) where
     M: Machine + Send + Sync + 'static,
@@ -217,8 +256,9 @@ fn supervise<M>(
                 }
             }
         }
-        if watch {
-            keep(&mut watchers, &panel.sites(), data);
+        // Without it this panel watches nothing.
+        if let Some(apps) = apps {
+            keep(&mut watchers, &panel.sites(), data, apps);
         }
         if !matches!(stopped.recv_timeout(reread), Err(RecvTimeoutError::Timeout)) {
             break;
@@ -241,7 +281,7 @@ fn read(data: &Path) -> Result<Vec<Listed>, StoreError> {
 }
 
 /// Ends the watchers of stacks that are gone or changed, and starts those that are missing.
-fn keep<M>(watchers: &mut Vec<Watching<M>>, sites: &[Arc<Site<M>>], data: &Path)
+fn keep<M>(watchers: &mut Vec<Watching<M>>, sites: &[Arc<Site<M>>], data: &Path, apps: &Apps)
 where
     M: Machine + Send + Sync + 'static,
 {
@@ -253,19 +293,20 @@ where
     // One that still runs keeps its place: it holds the lock of its stack until it ends.
     watchers.retain(|watching| !watching.thread.is_finished());
     for site in sites {
-        let wanted = site
-            .ready
-            .as_ref()
-            .is_ok_and(|ready| ready.stack.settings.watch.is_some());
+        let wanted = site.ready.as_ref().is_ok_and(|ready| {
+            ready.stack.settings.watch.is_some()
+                || (site.managed && !act::removed(&ready.stack, &ready.machine))
+        });
         if !wanted || watchers.iter().any(|one| one.site.number == site.number) {
             continue;
         }
         let (stop, stopped) = mpsc::channel();
         let theirs = site.clone();
         let data = data.to_owned();
+        let apps = apps.clone();
         let thread = std::thread::Builder::new()
             .name(format!("watch {}", site.number))
-            .spawn(move || watch_one(&theirs, &stopped, &data));
+            .spawn(move || watch_one(&theirs, &stopped, &data, &apps));
         match thread {
             Ok(thread) => watchers.push(Watching {
                 site: site.clone(),
@@ -278,10 +319,10 @@ where
 }
 
 /// Watches a stack until told to stop. What goes wrong is tried again later.
-fn watch_one<M: Machine>(site: &Site<M>, stopped: &mpsc::Receiver<()>, data: &Path) {
+fn watch_one<M: Machine>(site: &Site<M>, stopped: &mpsc::Receiver<()>, data: &Path, apps: &Apps) {
     loop {
         // A panic ends this try only. The hook writes where it was.
-        let why = catch_unwind(AssertUnwindSafe(|| look_until(site, stopped, data)))
+        let why = catch_unwind(AssertUnwindSafe(|| look_until(site, stopped, data, apps)))
             .unwrap_or_else(|_| Some("watching broke off".to_owned()));
         let Some(why) = why else { return };
         note(site, Some(&why));
@@ -296,13 +337,24 @@ fn look_until<M: Machine>(
     site: &Site<M>,
     stopped: &mpsc::Receiver<()>,
     data: &Path,
+    apps: &Apps,
 ) -> Option<String> {
     let ready = site.ready.as_ref().ok()?;
-    let every = ready.stack.settings.watch.as_ref()?.every.0;
-    let mut watcher = match Watcher::new(&ready.stack, &ready.machine) {
-        Ok(watcher) => watcher.names_in(data.to_owned()),
-        Err(error) => return Some(error.to_string()),
+    // A stack with a `watch` part keeps its own chat. An app made in the panel has none, and the
+    // chat of the panel is asked for before every look, so a change of it counts at the next one.
+    let (every, watcher, of_panel) = match &ready.stack.settings.watch {
+        Some(own) => match Watcher::new(&ready.stack, &ready.machine) {
+            Ok(watcher) => (own.every.0, watcher, false),
+            Err(error) => return Some(error.to_string()),
+        },
+        None if site.managed => (
+            apps.every,
+            Watcher::of_app(&ready.stack, &ready.machine),
+            true,
+        ),
+        None => return None,
     };
+    let mut watcher = watcher.names_in(data.to_owned());
     let _lock = match lock::hold(
         &ready.stack,
         &watch::lock_file(&ready.stack),
@@ -312,7 +364,30 @@ fn look_until<M: Machine>(
         Err(error) => return Some(error.to_string()),
     };
     note(site, None);
+    let mut said = None;
     loop {
+        if of_panel {
+            // Its containers are gone on purpose, which is no problem to tell.
+            if act::removed(&ready.stack, &ready.machine) {
+                return None;
+            }
+            match apps.chat() {
+                Ok(chat) => {
+                    watcher.tell_through(chat);
+                    said = None;
+                }
+                // Who was told before stays; said once.
+                Err(why) => {
+                    if said.as_ref() != Some(&why) {
+                        log(&format!(
+                            "{} {} {}: cannot read whom to tell: {why}",
+                            site.number, site.name, site.environment
+                        ));
+                        said = Some(why);
+                    }
+                }
+            }
+        }
         for line in watcher.look() {
             log(&format!(
                 "{} {} {}: {line}",
