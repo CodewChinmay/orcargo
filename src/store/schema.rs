@@ -147,6 +147,16 @@ pub(super) const STEPS: &[&str] = &[
         sealed BLOB NOT NULL
     ) STRICT;
 ",
+    "
+    -- Whom the panel tells of problems in the apps it made: the bot and the chat, sealed together.
+    CREATE TABLE alert_destination (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        sealed BLOB NOT NULL,
+        since INTEGER NOT NULL,
+        -- When a test message was last asked for, so that they do not follow each other fast.
+        tested INTEGER
+    ) STRICT;
+",
 ];
 
 fn version(connection: &Connection) -> rusqlite::Result<i64> {
@@ -288,6 +298,44 @@ mod tests {
         migrate(&mut connection, path, STEPS).unwrap();
         assert_eq!(count(&connection, "stacks").unwrap(), 1);
         assert_eq!(count(&connection, "apps").unwrap(), 0);
+    }
+
+    #[test]
+    fn a_database_with_apps_gets_the_table_of_the_alert_destination() {
+        let path = Path::new("memory");
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection, path, &STEPS[..5]).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO stacks (folder, file, environment, name)
+                    VALUES ('/srv/data/orcargo-app-1', 'orcargo.yaml', 'default', 'site');
+                 INSERT INTO apps VALUES (1, x'01');
+                 INSERT INTO app_variables VALUES (1, x'02');
+                 INSERT INTO people (name, role) VALUES ('ann', 3);",
+            )
+            .unwrap();
+        migrate(&mut connection, path, &STEPS[..6]).unwrap();
+        for (table, rows) in [
+            ("stacks", 1),
+            ("apps", 1),
+            ("app_variables", 1),
+            ("people", 1),
+            ("alert_destination", 0),
+        ] {
+            assert_eq!(count(&connection, table).unwrap(), rows, "{table}");
+        }
+        // It holds one destination at most, and never one without its sealed value.
+        let add = |sql: &str| connection.execute_batch(sql);
+        add("INSERT INTO alert_destination VALUES (1, x'03', 5, NULL)").unwrap();
+        add("INSERT INTO alert_destination VALUES (2, x'03', 5, NULL)").unwrap_err();
+        add("UPDATE alert_destination SET sealed = NULL").unwrap_err();
+        // There is no way back: the program before this step leaves such a database alone.
+        let error = migrate(&mut connection, path, &STEPS[..5]).unwrap_err();
+        assert!(
+            matches!(error, StoreError::Newer { found: 6, .. }),
+            "{error}"
+        );
+        assert_eq!(count(&connection, "alert_destination").unwrap(), 1);
     }
 
     #[test]

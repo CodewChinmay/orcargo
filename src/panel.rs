@@ -150,7 +150,8 @@ pub(crate) struct Site<M> {
     pub(crate) number: Number,
     pub(crate) name: String,
     pub(crate) environment: String,
-    managed: bool,
+    /// Whether it is an app made in the panel.
+    pub(crate) managed: bool,
     /// Why it cannot be used, when it cannot.
     pub(crate) ready: Result<Ready<M>, State>,
     look: Mutex<Option<Look>>,
@@ -254,7 +255,13 @@ pub struct Panel<M> {
     data: Option<PathBuf>,
     /// The names of the stacks of the list; nothing for a page of folders.
     addresses: Option<Box<dyn AddressBook>>,
+    /// Set when this panel watches the apps made in it: whether it has a chat to tell of their
+    /// problems.
+    tells: Option<Tells>,
 }
+
+/// Says whether somebody is told of problems in the apps made in the panel, at this moment.
+pub type Tells = Box<dyn Fn() -> bool + Send + Sync>;
 
 /// How the alerts of a stack stand.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -278,6 +285,10 @@ struct Problems<'a> {
     name: &'a str,
     environment: &'a str,
     watch: Watched,
+    /// Whether somebody is told when it has a problem; absent when it is not to be watched. An
+    /// app made in the panel is watched also while nobody is told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    told: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     why: Option<ProgramText>,
     #[serde(flatten)]
@@ -305,6 +316,7 @@ impl<M: Machine + Sync> Panel<M> {
             launch,
             data: None,
             addresses: None,
+            tells: None,
         }
     }
 
@@ -317,6 +329,7 @@ impl<M: Machine + Sync> Panel<M> {
             launch,
             data: None,
             addresses: None,
+            tells: None,
         };
         panel.update(list, machine);
         panel
@@ -333,6 +346,14 @@ impl<M: Machine + Sync> Panel<M> {
     #[must_use]
     pub fn with_addresses(mut self, addresses: Box<dyn AddressBook>) -> Self {
         self.addresses = Some(addresses);
+        self
+    }
+
+    /// For a panel that watches the apps made in it: lets `problems` count them as watched, and say
+    /// whether somebody is told of their problems.
+    #[must_use]
+    pub fn telling(mut self, tells: Tells) -> Self {
+        self.tells = Some(tells);
         self
     }
 
@@ -518,6 +539,8 @@ impl<M: Machine + Sync> Panel<M> {
     /// asks Docker nothing.
     fn problems(&self) -> Answer {
         let sites = self.sites();
+        // Asked once, and only when an app needs it. Without the answer nobody counts as told.
+        let mut panel_tells = None;
         let all: Vec<_> = sites
             .iter()
             .map(|site| {
@@ -526,19 +549,34 @@ impl<M: Machine + Sync> Panel<M> {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .clone();
+                let own = site
+                    .ready
+                    .as_ref()
+                    .is_ok_and(|ready| ready.stack.settings.watch.is_some());
                 let (watched, why, alerts) = match &site.ready {
-                    Ok(ready) => ready.alerts(trouble),
+                    Ok(ready) => ready.alerts(trouble, site.managed && self.tells.is_some()),
                     Err(state) => (
                         Watched::Off,
                         state.sentence().map(ProgramText::from),
                         watch::Alerts::default(),
                     ),
                 };
+                let told =
+                    match watched {
+                        Watched::Unset => None,
+                        // A stack that cannot be read says nothing about it.
+                        _ if site.ready.is_err() => None,
+                        _ if own => Some(true),
+                        _ => Some(*panel_tells.get_or_insert_with(|| {
+                            self.tells.as_ref().is_some_and(|tells| tells())
+                        })),
+                    };
                 Problems {
                     number: site.number,
                     name: &site.name,
                     environment: &site.environment,
                     watch: watched,
+                    told,
                     why,
                     alerts,
                 }
@@ -594,9 +632,13 @@ impl<M: Machine + Sync> Ready<M> {
     fn alerts(
         &self,
         trouble: Option<ProgramText>,
+        watched_app: bool,
     ) -> (Watched, Option<ProgramText>, watch::Alerts) {
-        let Some(set) = &self.stack.settings.watch else {
-            return (Watched::Unset, None, watch::Alerts::default());
+        // An app made in the panel is watched without a `watch` part, until it is removed.
+        let every = match &self.stack.settings.watch {
+            Some(set) => set.every.0,
+            None if watched_app && !act::removed(&self.stack, &self.machine) => watch::EVERY,
+            None => return (Watched::Unset, None, watch::Alerts::default()),
         };
         let alerts = watch::alerts(&self.stack, &self.machine);
         // What nobody keeps up to date is not what is there now.
@@ -610,12 +652,7 @@ impl<M: Machine + Sync> Ready<M> {
             };
             return (Watched::Off, trouble, old);
         }
-        let late = set
-            .every
-            .0
-            .as_secs()
-            .saturating_mul(BEHIND)
-            .max(LEAST_BEHIND);
+        let late = every.as_secs().saturating_mul(BEHIND).max(LEAST_BEHIND);
         let watched = if self.machine.locked(&lock::change_file(&self.stack)) {
             Watched::Paused
         } else if alerts

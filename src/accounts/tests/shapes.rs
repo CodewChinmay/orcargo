@@ -203,6 +203,18 @@ impl Page {
         self.of("DELETE stacks/<id>", &stack, ann, &null);
     }
 
+    /// The chat of the alerts: set, read, tested and removed.
+    fn alerts(&mut self, ann: &Member) {
+        let null = Value::Null;
+        self.of("GET alerts", "alerts", ann, &null);
+        self.of("POST alerts/test", "alerts/test", ann, &null);
+        let body = json!({ "token": "123456:invented-token", "chat": "-1001234567890" });
+        self.of("POST alerts", "alerts", ann, &body);
+        self.of("GET alerts", "alerts", ann, &null);
+        self.of("POST alerts/test", "alerts/test", ann, &null);
+        self.of("DELETE alerts", "alerts", ann, &null);
+    }
+
     /// The names of the stacks: added, looked at, given and removed.
     fn addresses(&mut self, ann: &Member) {
         let null = Value::Null;
@@ -255,6 +267,7 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
         &ann,
         &json!({"name": "KEY"}),
     );
+    page.alerts(&ann);
     page.addresses(&ann);
     page.settings(&ann);
     page.of(

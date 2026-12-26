@@ -778,3 +778,36 @@ fn a_container_of_the_gateways_name_that_is_not_ours_is_left_where_it_is() {
     update_to(&server, "1.1").unwrap();
     assert!(!server.did().contains("leave"), "{}", server.did());
 }
+
+/// A stack whose settings name no backup and no steps that put data back.
+fn without_restore() -> Stack {
+    let mut stack = stack();
+    stack.settings.backup = None;
+    stack.settings.rollback.restore_database.clear();
+    stack
+}
+
+#[test]
+fn a_stack_without_restore_steps_is_never_offered_a_restore() {
+    let stack = without_restore();
+    let server = Server::new();
+    *server.sick.borrow_mut() = "1.1";
+    let to = "1.1".parse().unwrap();
+    let error = update::update(&stack, &server, &mut yes(), &to).unwrap_err();
+    let error = error.to_string();
+    assert!(error.contains("--database keep"), "{error}");
+    assert!(!error.contains("--database restore"), "{error}");
+    assert!(error.contains("cannot put the data back"), "{error}");
+
+    let error = update::rollback(&stack, &server, &mut yes(), None).unwrap_err();
+    let error = error.to_string();
+    assert!(error.contains("--database keep"), "{error}");
+    assert!(!error.contains("--database restore"), "{error}");
+    let error = update::rollback(&stack, &server, &mut yes(), Some(Database::Restore)).unwrap_err();
+    assert!(matches!(error, UpdateError::NothingBefore(_)), "{error}");
+    assert_eq!(*server.running.borrow(), "1.1");
+
+    update::rollback(&stack, &server, &mut yes(), Some(Database::Keep)).unwrap();
+    assert_eq!(*server.running.borrow(), "1.0");
+    assert!(!server.did().contains("restore"), "{}", server.did());
+}
