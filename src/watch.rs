@@ -17,7 +17,7 @@ use crate::probe;
 use crate::report::{Finding, Outcome, Service};
 use crate::settings::Settings;
 use crate::status;
-use crate::telegram::{Chat, ChatError};
+use crate::telegram::{Chat, ChatError, SendError};
 use crate::text::ProgramText;
 use crate::time::utc;
 use crate::units::Length;
@@ -36,6 +36,9 @@ const LATE: u64 = 5 * 60;
 const LONGEST_MESSAGE: usize = 3_500;
 /// The most lines that wait while nothing can be sent.
 const MOST_WAITING: usize = 100;
+/// The time between two looks at a stack whose settings file does not say it: an app made in the
+/// panel. The same as the settings file gives when it leaves the time out.
+pub const EVERY: Duration = Duration::from_secs(60);
 
 /// Why watching cannot start.
 #[derive(Debug, Error)]
@@ -162,7 +165,8 @@ enum Look {
 pub struct Watcher<'a> {
     stack: &'a Stack,
     machine: &'a dyn Machine,
-    chat: Chat,
+    /// Whom to tell. Without one the stack is watched all the same, and nobody is told.
+    chat: Option<Chat>,
     memory: Memory,
     /// The last slow answers, and when they were given.
     slow: Option<(u64, Vec<Finding>)>,
@@ -187,11 +191,30 @@ impl<'a> Watcher<'a> {
         Ok(Self {
             stack,
             machine,
-            chat,
+            chat: Some(chat),
             memory,
             slow: None,
             data: None,
         })
+    }
+
+    /// Watches a stack whose settings file has no `watch` part: an app made in the panel. Nobody
+    /// is told until [`Watcher::tell_through`] gives a chat.
+    #[must_use]
+    pub fn of_app(stack: &'a Stack, machine: &'a dyn Machine) -> Self {
+        Self {
+            stack,
+            machine,
+            chat: None,
+            memory: remembered(stack, machine),
+            slow: None,
+            data: None,
+        }
+    }
+
+    /// From now on this chat is told, or nobody.
+    pub fn tell_through(&mut self, chat: Option<Chat>) {
+        self.chat = chat;
     }
 
     /// Also looks at the certificates of the addresses that the gateway of this data folder serves.
@@ -205,8 +228,8 @@ impl<'a> Watcher<'a> {
     ///
     /// # Errors
     /// Why it did not.
-    pub fn test(&self) -> Result<(), crate::telegram::SendError> {
-        self.chat.send(
+    pub fn test(&self) -> Result<(), SendError> {
+        self.chat.as_ref().ok_or(SendError::NoChat)?.send(
             self.machine,
             &format!("{}\nThis is a test. Alerts arrive here.", self.title()),
         )
@@ -431,6 +454,16 @@ impl<'a> Watcher<'a> {
 
     /// Sends what waits. What does not arrive waits for the next look.
     fn send(&mut self, log: &mut Vec<String>) {
+        let Some(chat) = &self.chat else {
+            // Not kept for a chat that may be set much later: it would then get old news at once.
+            log.extend(
+                self.memory
+                    .waiting
+                    .drain(..)
+                    .map(|line| format!("nobody is told: {}", line.text)),
+            );
+            return;
+        };
         while !self.memory.waiting.is_empty() {
             let now = self.machine.now();
             let mut text = self.title();
@@ -448,7 +481,7 @@ impl<'a> Watcher<'a> {
                 text.push_str(&line);
                 lines += 1;
             }
-            if let Err(error) = self.chat.send(self.machine, &text) {
+            if let Err(error) = chat.send(self.machine, &text) {
                 log.push(format!(
                     "{} waiting, not sent: {error}",
                     self.memory.waiting.len()
