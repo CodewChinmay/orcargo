@@ -28,6 +28,7 @@ pub mod panel;
 pub mod people;
 pub mod probe;
 pub mod report;
+pub mod restore_drill;
 pub mod review;
 pub mod secret;
 pub mod serve;

@@ -122,6 +122,14 @@ pub trait Machine {
     /// When the folder cannot be read.
     fn list(&self, folder: &Path) -> std::io::Result<Vec<String>>;
 
+    /// Modification time of a nonempty regular file. Links and empty files give no answer.
+    ///
+    /// # Errors
+    /// When the file's metadata cannot be read.
+    fn nonempty_file_time(&self, _path: &Path) -> std::io::Result<Option<SystemTime>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
     /// Adds a line to a file that only its owner may read, and waits until it is on the disk.
     ///
     /// # Errors
@@ -502,6 +510,14 @@ impl Machine for Local {
             .open(path)?;
         file.write_all(format!("{line}\n").as_bytes())?;
         file.sync_all()
+    }
+
+    fn nonempty_file_time(&self, path: &Path) -> std::io::Result<Option<SystemTime>> {
+        let metadata = std::fs::symlink_metadata(path)?;
+        if !metadata.is_file() || metadata.len() == 0 {
+            return Ok(None);
+        }
+        metadata.modified().map(Some)
     }
 
     fn has_variable(&self, name: &str) -> bool {
