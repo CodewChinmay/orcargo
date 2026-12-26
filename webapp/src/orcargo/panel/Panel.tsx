@@ -7,7 +7,7 @@ import { useLook } from "../useLook";
 import { Authenticator } from "./Authenticator";
 import { arrived, forgetArrival } from "./arrival";
 import { ConfirmWindow } from "./ConfirmWindow";
-import { Arrive, NoAccountYet, SignIn } from "./Door";
+import { Arrive, Door, NoAccountYet, SignIn } from "./Door";
 import { go } from "./route";
 import { Shell } from "./Shell";
 import { dropSession, isSessionEvent, on, sessionToken } from "./session";
@@ -143,19 +143,15 @@ function Signed({ entered, onOut }: { entered: boolean; onOut: () => void }) {
 
 /** An authenticator app is required here and this person has none: nothing else can be done. */
 function SetUp({ me, onDone, onSignOut }: { me: Me; onDone: () => void; onSignOut: SignOut }) {
-  useEffect(() => {
-    document.title = "Set up an authenticator app · Orcargo";
-  }, []);
   return (
-    <main className={s.page}>
-      <div className={s.keyForm}>
-        <h1 className={s.title}>Set up an authenticator app</h1>
-        <p>
-          An owner requires one here. Until you have set it up, {me.name}, you can do nothing else.
-        </p>
-        <Authenticator has={false} onChanged={onDone} />
-        <Button onClick={() => void onSignOut()}>Sign out</Button>
-      </div>
-    </main>
+    <Door title="Set up an authenticator app">
+      <p>
+        An owner requires one here. Until you have set it up, {me.name}, you can do nothing else.
+      </p>
+      <Authenticator has={false} onChanged={onDone} />
+      <Button tone="quiet" onClick={() => void onSignOut()}>
+        Sign out
+      </Button>
+    </Door>
   );
 }

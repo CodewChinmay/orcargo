@@ -3,7 +3,7 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { send } from "../api";
 import s from "../page.module.css";
-import { Button } from "../parts";
+import { Button, PageHead } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import type { Me } from "./types";
@@ -27,7 +27,7 @@ export function Settings({ me }: { me: Me }) {
     : "";
   return (
     <>
-      <h1 className={s.title}>Settings</h1>
+      <PageHead title="Settings" lead="Rules for everybody who signs in here." />
       {look.problem ? (
         <Callout tone="bad" title="This may no longer be true" role="alert">
           {look.problem}

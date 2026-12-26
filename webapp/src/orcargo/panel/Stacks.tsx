@@ -1,11 +1,11 @@
+import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ToneChip } from "@/components/desk/ToneChip";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { api, type Stack, send } from "../api";
 import { JobWindow } from "../JobWindow";
 import s from "../page.module.css";
-import { Button, Mark } from "../parts";
+import { Button, Mark, PageHead, State } from "../parts";
 import { running, wrong } from "../report";
 import { EVERY, StackView } from "../StackView";
 import { type Look, useLook } from "../useLook";
@@ -41,13 +41,18 @@ export function Stacks({
   const rankOf = (one: Stack) => ranks[one.number] ?? UNKNOWN;
   return (
     <>
-      <h1 className={s.title}>Stacks</h1>
-      {me.role === "owner" ? (
-        <div className={s.bar}>
-          <Button onClick={() => setCreating("image")}>New app from an image</Button>
-          <Button onClick={() => setCreating("catalogue")}>New app from the catalogue</Button>
-        </div>
-      ) : null}
+      <PageHead
+        title="Stacks"
+        lead={all && all.length > 0 ? <Tally all={all.map(rankOf)} /> : undefined}
+        actions={
+          me.role === "owner" ? (
+            <>
+              <Button onClick={() => setCreating("image")}>New app from an image</Button>
+              <Button onClick={() => setCreating("catalogue")}>New app from the catalogue</Button>
+            </>
+          ) : undefined
+        }
+      />
       {creating && me.role === "owner" ? (
         <NewApp
           kind={creating}
@@ -60,11 +65,11 @@ export function Stacks({
         />
       ) : null}
       {created !== undefined ? (
-        <p role="status">
+        <Callout title="App created" role="status">
           {all?.some((stack) => stack.number === created)
             ? "App created. Open it and choose Start."
             : "App created. Waiting for the stack list to refresh."}
-        </p>
+        </Callout>
       ) : null}
       {stacks.problem ? (
         <Callout tone="bad" title="This may no longer be true" role="alert">
@@ -162,6 +167,31 @@ function NewApp({
   );
 }
 
+/** How many stacks stand how, worst first, in the words of their rows. */
+function Tally({ all }: { all: number[] }) {
+  const of = (rank: number) => all.filter((one) => one === rank).length;
+  const parts = (
+    [
+      [of(BROKEN), "crit", "to fix"],
+      [of(DOUBTFUL), "warn", "to look at"],
+      [of(UNKNOWN), "neutral", "not checked"],
+      [of(WELL), "good", "good"],
+    ] as const
+  ).filter(([number]) => number > 0);
+  return (
+    <>
+      <span>
+        {all.length} {all.length === 1 ? "stack" : "stacks"}:
+      </span>
+      {parts.map(([number, tone, words]) => (
+        <State key={words} tone={tone}>
+          {number} {words}
+        </State>
+      ))}
+    </>
+  );
+}
+
 const BROKEN = 0;
 const DOUBTFUL = 1;
 const UNKNOWN = 2;
@@ -200,13 +230,13 @@ function StackRow({
     <li className={`${s.row} ${s.opens}`} aria-label={`${stack.name} ${stack.environment}`}>
       <span className={s.mark}>
         {unusable ? (
-          <ToneChip tone="crit">Cannot be used</ToneChip>
+          <State tone="crit">Cannot be used</State>
         ) : old ? (
-          <ToneChip>{report ? "Old" : "Not checked"}</ToneChip>
+          <State>{report ? "Old" : "Not checked"}</State>
         ) : report ? (
           <Mark outcome={report.outcome} />
         ) : (
-          <ToneChip>Looking…</ToneChip>
+          <State>Looking…</State>
         )}
       </span>
       <span className={s.what}>
@@ -218,10 +248,10 @@ function StackRow({
           <span className={`${s.quiet} ${s.why}`}>{stack.problem}</span>
         ) : (
           <>
-            <span className={s.quiet}>
+            <span className={s.quiet}>{old ? status.problem : report ? wrong(report) : null}</span>
+            <span className={`${s.quiet} ${s.narrowOnly}`}>
               {[stack.version, report && !old ? running(report) : null].filter(Boolean).join(" · ")}
             </span>
-            <span className={s.quiet}>{old ? status.problem : report ? wrong(report) : null}</span>
           </>
         )}
         {addresses[0] ? (
@@ -238,6 +268,13 @@ function StackRow({
           </span>
         ) : null}
       </span>
+      {unusable ? null : (
+        <span className={s.meta}>
+          {stack.version ? <strong>{stack.version}</strong> : null}
+          {report && !old && running(report) ? <span>{running(report)}</span> : null}
+        </span>
+      )}
+      <IconChevronRight className={s.chevron} size={18} stroke={1.8} aria-hidden />
     </li>
   );
 }
@@ -253,7 +290,9 @@ function TakeOff({ stack, onDone }: { stack: Stack; onDone: () => void }) {
           back.
         </p>
         <div className={s.actions}>
-          <Button onClick={() => setOpen(true)}>Take off the list…</Button>
+          <Button tone="risk" onClick={() => setOpen(true)}>
+            Take off the list…
+          </Button>
         </div>
         {open ? (
           <ActWindow
@@ -280,18 +319,21 @@ function RemoveApp({ stack }: { stack: Stack }) {
   const [name, setName] = useState("");
   return (
     <Card title="Remove app">
-      <p>
-        Orcargo must finish a final backup before it removes the containers. Files, backups and
-        volumes are kept.
-      </p>
-      <Button
-        onClick={() => {
-          setName("");
-          setOpen(true);
-        }}
-      >
-        Remove app…
-      </Button>
+      <div className={s.said}>
+        <p>
+          Orcargo must finish a final backup before it removes the containers. Files, backups and
+          volumes are kept.
+        </p>
+        <Button
+          tone="risk"
+          onClick={() => {
+            setName("");
+            setOpen(true);
+          }}
+        >
+          Remove app…
+        </Button>
+      </div>
       {open ? (
         <ActWindow
           title="Remove app"
@@ -343,14 +385,18 @@ export function StackPage({
   useEffect(() => {
     if (!stack || stack.problem) document.title = `${title} · Orcargo`;
   }, [title, stack]);
+  const app = stack?.managed && !stack.problem && !stack.removed && me.role === "owner";
   return (
     <>
-      <p>
-        <a className={s.back} href="#/stacks">
-          All stacks
-        </a>
-      </p>
-      <h1 className={s.title}>{title}</h1>
+      <header className={s.pageHead}>
+        <p>
+          <a className={s.back} href="#/stacks">
+            <IconChevronLeft size={16} stroke={1.8} aria-hidden />
+            All stacks
+          </a>
+        </p>
+        <h1 className={s.title}>{title}</h1>
+      </header>
       {!stack ? (
         <p className={s.quiet} role="status">
           {stacks.seen
@@ -388,21 +434,22 @@ export function StackPage({
           onChangeClosed={() => go(`stacks/${stack.number}`)}
         />
       )}
-      {stack?.managed && !stack.problem && !stack.removed && me.role === "owner" ? (
-        <>
-          <Variables key={stack.number} number={stack.number} />
-          <RemoveApp key={`remove/${stack.number}`} stack={stack} />
-        </>
-      ) : null}
+      {app ? <Variables key={stack.number} number={stack.number} /> : null}
       {stack && atLeast(me.role, "admin") ? (
-        <TakeOff
-          key={stack.number}
-          stack={stack}
-          onDone={() => {
-            onTakenOff(stack.number);
-            go("stacks");
-          }}
-        />
+        <section className={s.careful} aria-labelledby="careful">
+          <h2 id="careful" className={s.sectionTitle}>
+            Taking it away
+          </h2>
+          {app ? <RemoveApp key={`remove/${stack.number}`} stack={stack} /> : null}
+          <TakeOff
+            key={stack.number}
+            stack={stack}
+            onDone={() => {
+              onTakenOff(stack.number);
+              go("stacks");
+            }}
+          />
+        </section>
       ) : null}
     </>
   );

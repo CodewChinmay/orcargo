@@ -1,22 +1,19 @@
 import { useState } from "react";
-import { ToneChip } from "@/components/desk/ToneChip";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { problemOf, send } from "../api";
 import s from "../page.module.css";
-import { Button, moment } from "../parts";
+import { Button, moment, PageHead, State } from "../parts";
 import { hiddenOnce } from "../report";
-import { useLook } from "../useLook";
+import type { Look } from "../useLook";
 import { atLeast } from "./session";
 import type { ActivityPage, Entry, Me } from "./types";
 import { who } from "./who";
 
-const read = (before?: string) =>
-  send<ActivityPage>(before ? `activity?before=${before}` : "activity", "GET");
+const read = (before: string) => send<ActivityPage>(`activity?before=${before}`, "GET");
 
 /** What was done, newest first: on the stacks, and to the panel itself. */
-export function Activity({ me }: { me: Me }) {
-  const first = useLook(() => read(), 30_000);
+export function Activity({ me, first }: { me: Me; first: Look<ActivityPage> }) {
   // The older pages that were asked for, with what to ask next.
   const [older, setOlder] = useState<ActivityPage | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -48,18 +45,21 @@ export function Activity({ me }: { me: Me }) {
 
   return (
     <>
-      <div className={s.bar}>
-        <h1 className={s.title}>Activity</h1>
-        <Button
-          onClick={() => {
-            // What is newer pushes the older pages down, so they are asked for again.
-            setOlder(null);
-            first.again();
-          }}
-        >
-          Look again
-        </Button>
-      </div>
+      <PageHead
+        title="Activity"
+        lead="What was done, newest first: on the stacks, and to the panel itself."
+        actions={
+          <Button
+            onClick={() => {
+              // What is newer pushes the older pages down, so they are asked for again.
+              setOlder(null);
+              first.again();
+            }}
+          >
+            Look again
+          </Button>
+        }
+      />
       {first.problem ? (
         <Callout tone="bad" title="This may no longer be true" role="alert">
           {first.problem}
@@ -88,7 +88,7 @@ export function Activity({ me }: { me: Me }) {
       ) : null}
       {groups.length > 0 ? (
         <Card flush aria-label="What was done">
-          <ul className={s.rows}>
+          <ul className={`${s.rows} ${s.timeline}`}>
             {groups.map(({ entry, times }, place) => (
               <Row
                 // biome-ignore lint/suspicious/noArrayIndexKey: two entries can be the same
@@ -220,7 +220,7 @@ export function deed(what: string, about: string, person: string): string {
   }
 }
 
-type Told = { word: string; tone: "good" | "warn" | "crit" | "neutral" };
+type Told = { word: string; tone: "good" | "warn" | "crit" | "neutral" | "accent" };
 
 /** How a change to a stack ended. */
 function ending(entry: Exclude<Entry, { source: "panel" }>): Told {
@@ -230,7 +230,7 @@ function ending(entry: Exclude<Entry, { source: "panel" }>): Told {
     if (entry.ending === "failed") return { word: "Failed", tone: "crit" };
     return { word: "Not finished", tone: "crit" };
   }
-  if (entry.running) return { word: "Running", tone: "warn" };
+  if (entry.running) return { word: "Running", tone: "accent" };
   if (entry.problem === null) return { word: "Worked", tone: "good" };
   return entry.finished === null
     ? { word: "Interrupted", tone: "crit" }
@@ -260,7 +260,7 @@ function Row({
     return (
       <li className={s.row}>
         <span className={s.mark}>
-          <ToneChip>Panel</ToneChip>
+          <State>Panel</State>
         </span>
         <span className={s.what}>
           <span className={s.name}>
@@ -276,9 +276,9 @@ function Row({
   const why = say(message(entry), word !== "Worked");
   const job = entry.job;
   return (
-    <li className={s.row}>
+    <li className={s.row} data-tone={tone}>
       <span className={s.mark}>
-        <ToneChip tone={tone}>{word}</ToneChip>
+        <State tone={tone}>{word}</State>
       </span>
       <span className={s.what}>
         <span className={s.name}>{title(entry)}</span>

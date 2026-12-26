@@ -1,10 +1,9 @@
 import { useId, useState } from "react";
-import { ToneChip } from "@/components/desk/ToneChip";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { send } from "../api";
 import s from "../page.module.css";
-import { Button, Copy, moment, toScreen, Window } from "../parts";
+import { Button, Copy, moment, PageHead, State, toScreen, Window } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { Field } from "./fields";
@@ -89,12 +88,15 @@ export function People({ me }: { me: Me }) {
 
   return (
     <>
-      <div className={s.bar}>
-        <h1 className={s.title}>People</h1>
-        <Button tone="main" onClick={() => setAct({ what: "invite" })}>
-          Invite somebody…
-        </Button>
-      </div>
+      <PageHead
+        title="People"
+        lead="Who may sign in here, and what each may do."
+        actions={
+          <Button tone="main" onClick={() => setAct({ what: "invite" })}>
+            Invite somebody…
+          </Button>
+        }
+      />
       {people.problem ? (
         <Callout tone="bad" title="This may no longer be true" role="alert">
           {people.problem}
@@ -108,9 +110,9 @@ export function People({ me }: { me: Me }) {
               return (
                 <li key={one.id} className={s.row} aria-label={one.name}>
                   <span className={s.mark}>
-                    <ToneChip tone={one.shut_out ? "crit" : one.invited ? "warn" : "neutral"}>
+                    <State tone={one.shut_out ? "crit" : one.invited ? "warn" : "good"}>
                       {one.shut_out ? "Shut out" : one.invited ? "Invited" : "Active"}
-                    </ToneChip>
+                    </State>
                   </span>
                   <span className={s.what}>
                     <span className={s.name}>

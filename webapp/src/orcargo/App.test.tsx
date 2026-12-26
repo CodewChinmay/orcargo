@@ -243,8 +243,20 @@ describe("a change", () => {
       };
       return {};
     };
+    // The stages say where it is: it waits, and nothing later is called reached.
+    const stages = () =>
+      within(screen.getByRole("list", { name: "How far it is" }))
+        .getAllByRole("listitem")
+        .map((one) => one.textContent);
+    expect(stages()).toEqual([
+      "CheckWaits for your answer",
+      "StepsNot reached",
+      "Wait until healthyNot reached",
+      "New version runsNot reached",
+    ]);
     click("Yes, go on");
     await screen.findByText("`migrate` failed");
+    expect(stages()[0]).toBe("CheckStopped here");
     expect(posted[1]?.body).toEqual({ job: 1, question: 1, yes: true });
     expect(screen.getByText(/checking\s+migrating/)).toBeTruthy();
   });
@@ -306,6 +318,11 @@ describe("after a failed migration", () => {
     await waitFor(() => expect(button("Stop all").disabled).toBe(false));
     expect(button("Start all").disabled).toBe(true);
     expect(button("Start jobs").disabled).toBe(true);
+    // How far the update came is said as stages, and both ways out are offered.
+    const far = within(screen.getByRole("list", { name: "How far it came" }));
+    expect(far.getByText("May have changed")).toBeTruthy();
+    expect(far.getByText("Failed")).toBeTruthy();
+    expect(button("Update again…").disabled).toBe(false);
     click("Go back to 1.4.0…");
     // This stack has no steps that put the database back.
     expect(button("Go back, lose what is newer").disabled).toBe(true);

@@ -19,7 +19,7 @@ export function App() {
   return (
     <main className={s.page}>
       <header className={s.head}>
-        <h1 className={s.title}>Orcargo</h1>
+        <h1 className={s.brand}>Orcargo</h1>
         <nav className={s.tabs} aria-label="Stacks">
           {all.map((one) => (
             <button
@@ -70,7 +70,7 @@ function KeyPage({ onKey }: { onKey: () => void }) {
     onKey();
   };
   return (
-    <main className={s.page}>
+    <main className={s.door}>
       <form className={s.keyForm} onSubmit={submit}>
         <h1 className={s.title}>Orcargo</h1>
         <p>

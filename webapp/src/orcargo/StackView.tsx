@@ -1,6 +1,5 @@
-import { IconExternalLink } from "@tabler/icons-react";
+import { IconAlertTriangle, IconExternalLink } from "@tabler/icons-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ToneChip } from "@/components/desk/ToneChip";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import {
@@ -13,14 +12,15 @@ import {
   problemOf,
   type Stack,
 } from "./api";
+import { attemptStages, type Stage } from "./flow";
 import { JobWindow } from "./JobWindow";
 import { LogWindow } from "./LogWindow";
 import s from "./page.module.css";
 import { AddressLink } from "./panel/AddressLinks";
 import type { Address } from "./panel/states";
 import { who } from "./panel/who";
-import { Button, Mark, moment, Window } from "./parts";
-import { hiddenOnce, type Report, type Service, summary } from "./report";
+import { Button, Flow, Mark, moment, State, Window } from "./parts";
+import { hiddenOnce, type Report, running as runningOf, type Service, summary } from "./report";
 import { useLook } from "./useLook";
 
 /** How long the page waits before it looks again. */
@@ -104,6 +104,16 @@ export function StackView({
   // Nothing is offered on top of what may be old, or beside another change.
   const held = running || old || waiting || !report;
   const mayStart = !held && !unfinished;
+  // Why the buttons are off, said where they are.
+  const why = !mayOperate
+    ? "You may look. An operator can start, stop and update."
+    : running
+      ? "A change runs. Nothing else can be started until it ends."
+      : old
+        ? "Orcargo does not answer, so nothing can be done from here now."
+        : waiting || !report
+          ? "Looking at the stack before anything can be started."
+          : null;
 
   useEffect(() => {
     document.title = `${old ? "(?) " : report?.outcome === "fail" ? "(!) " : ""}${stack.name} ${stack.environment}`;
@@ -143,69 +153,100 @@ export function StackView({
 
   return (
     <div className={s.stack}>
-      {addresses.length > 0 ? (
-        <ul className={s.addresses} aria-label="Addresses">
-          {addresses.map((one) => (
-            <li key={one.name}>
-              <AddressLink one={one} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className={s.bar}>
-        <p className={s.summary} role="status">
-          {old || waiting ? (
-            <ToneChip>Old</ToneChip>
-          ) : report ? (
-            <Mark outcome={report.outcome} />
-          ) : null}
-          <strong>{report && !waiting ? summary(report) : "Looking at the stack…"}</strong>
-          {status.seen ? <span className={s.quiet}>Seen at {clock(status.seen.at)}</span> : null}
-        </p>
-        <div className={s.actions}>
-          <Button onClick={lookAgain} disabled={status.looking}>
-            {status.looking ? "Looking…" : "Look again"}
-          </Button>
-          {mayOperate ? (
-            <>
-              <Button onClick={() => setOpen({ what: "check" })}>Check</Button>
-              <Button onClick={() => void begin({ do: "start_all" })} disabled={!mayStart}>
-                Start all
-              </Button>
-              <Button
-                disabled={held}
-                onClick={() =>
-                  setOpen({
-                    what: "sure",
-                    order: { do: "stop_all" },
-                    title: `Stop all of ${stack.name}, ${stack.environment}?`,
-                    text: "Nobody can use it until you start it again. The containers and their data stay.",
-                    yes: "Stop all",
-                  })
-                }
-              >
-                Stop all
-              </Button>
-              {stack.can_update ? (
-                <Button tone="main" disabled={held} onClick={() => setOpen({ what: "update" })}>
-                  Update…
-                </Button>
-              ) : null}
-            </>
+      <section className={s.now} aria-label="How it is now">
+        <div className={s.nowTop}>
+          <p className={s.summary} role="status">
+            {old || waiting ? (
+              <State>Old</State>
+            ) : report ? (
+              <Mark outcome={report.outcome} />
+            ) : null}
+            <strong>{report && !waiting ? summary(report) : "Looking at the stack…"}</strong>
+          </p>
+          <p className={s.facts}>
+            {stack.version ? (
+              <span>
+                Version <strong>{stack.version}</strong>
+              </span>
+            ) : null}
+            {report && !old && !waiting && runningOf(report) ? (
+              <span>{runningOf(report)}</span>
+            ) : null}
+            {status.seen ? <span>Seen at {clock(status.seen.at)}</span> : null}
+          </p>
+          {addresses.length > 0 ? (
+            <ul className={s.addresses} aria-label="Addresses">
+              {addresses.map((one) => (
+                <li key={one.name}>
+                  <AddressLink one={one} />
+                </li>
+              ))}
+            </ul>
           ) : null}
         </div>
-      </div>
+        <div className={s.nowActs}>
+          <div className={s.actions}>
+            {mayOperate && stack.can_update ? (
+              <Button
+                tone={unfinished ? "plain" : "main"}
+                disabled={held}
+                onClick={() => setOpen({ what: "update" })}
+              >
+                Update…
+              </Button>
+            ) : null}
+            {mayOperate ? (
+              <>
+                <Button onClick={() => setOpen({ what: "check" })}>Check</Button>
+                <Button onClick={() => void begin({ do: "start_all" })} disabled={!mayStart}>
+                  Start all
+                </Button>
+              </>
+            ) : null}
+            <Button tone="quiet" onClick={lookAgain} disabled={status.looking}>
+              {status.looking ? "Looking…" : "Look again"}
+            </Button>
+            {mayOperate ? (
+              <span className={s.apart}>
+                <Button
+                  tone="risk"
+                  disabled={held}
+                  onClick={() =>
+                    setOpen({
+                      what: "sure",
+                      order: { do: "stop_all" },
+                      title: `Stop all of ${stack.name}, ${stack.environment}?`,
+                      text: "Nobody can use it until you start it again. The containers and their data stay.",
+                      yes: "Stop all",
+                    })
+                  }
+                >
+                  Stop all
+                </Button>
+              </span>
+            ) : null}
+          </div>
+          <p className={s.hint}>
+            {why ??
+              "Check tests the machine and the application and shows the report. Look again reads this page anew."}
+          </p>
+        </div>
+      </section>
 
       {running && open?.what !== "job" ? (
         <Callout
           title={`${job.seen?.value.title ?? "A change"} is running`}
           action={
             mayOperate ? (
-              <Button onClick={() => setOpen({ what: "job" })}>Show it</Button>
+              <Button tone="main" onClick={() => setOpen({ what: "job" })}>
+                Show it
+              </Button>
             ) : undefined
           }
         >
-          {job.seen?.value.question ? "It waits for your answer." : null}
+          {job.seen?.value.question
+            ? "It waits for your answer."
+            : "It goes on when you leave this page."}
         </Callout>
       ) : null}
       {old ? (
@@ -219,22 +260,30 @@ export function StackView({
         </Callout>
       ) : null}
       {unfinished && !running && last ? (
-        <Callout
-          tone="bad"
-          title={`The ${last.kind === "install" ? "first start" : last.kind} to ${last.to} did not finish`}
-          action={
-            last.kind === "install" || !mayOperate ? null : (
+        <section className={s.trouble} role="alert">
+          <h2 className={s.troubleTitle}>
+            <IconAlertTriangle size={18} stroke={1.8} aria-hidden />
+            The {last.kind === "install" ? "first start" : last.kind} to {last.to} did not finish
+          </h2>
+          <Flow label="How far it came" stages={attemptStages(last)} />
+          <p className={s.why}>{last.message || "It was interrupted."}</p>
+          <p>
+            {mayOperate ? "Update again or go back" : "An operator can update again or go back"},
+            and until then nothing can be started by hand.
+          </p>
+          {mayOperate && last.kind !== "install" ? (
+            <div className={s.actions}>
+              {stack.can_update ? (
+                <Button tone="main" disabled={held} onClick={() => setOpen({ what: "update" })}>
+                  Update again…
+                </Button>
+              ) : null}
               <Button disabled={held} onClick={() => setOpen({ what: "rollback", last })}>
                 Go back to {last.kind === "update" ? last.from : last.to}…
               </Button>
-            )
-          }
-        >
-          {last.message || "It was interrupted."}
-          <br />
-          {mayOperate ? "Update again or go back" : "An operator can update again or go back"}, and
-          until then nothing can be started by hand.
-        </Callout>
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       <div className={s.body} data-old={old || waiting || undefined}>
@@ -445,7 +494,12 @@ function ServiceRow({
             >
               Restart
             </Button>
-            <Button aria-label={`Stop ${name}`} disabled={!mayStop} onClick={() => onAct("stop")}>
+            <Button
+              tone="risk"
+              aria-label={`Stop ${name}`}
+              disabled={!mayStop}
+              onClick={() => onAct("stop")}
+            >
               Stop
             </Button>
           </>
@@ -569,7 +623,7 @@ function changesOf(attempts: Attempt[], jobs: JobHead[], more: boolean): Change[
 }
 
 function orderEnding(one: JobHead) {
-  if (one.running) return { word: "Running", tone: "warn" } as const;
+  if (one.running) return { word: "Running", tone: "accent" } as const;
   if (one.problem === null) return { word: "Worked", tone: "good" } as const;
   return { word: one.finished === null ? "Interrupted" : "Failed", tone: "crit" } as const;
 }
@@ -592,7 +646,7 @@ function ChangeList({
 }) {
   const say = hiddenOnce();
   return (
-    <ul className={s.rows}>
+    <ul className={`${s.rows} ${s.timeline}`}>
       {changes.map((change) => {
         const { word, tone } = change.attempt
           ? ENDINGS[change.attempt.ending ?? "open"]
@@ -605,9 +659,9 @@ function ChangeList({
             ? say(change.attempt.message, word !== "Worked")
             : null;
         return (
-          <li key={`${change.at}-${title}`} className={s.row}>
+          <li key={`${change.at}-${title}`} className={s.row} data-tone={tone}>
             <span className={s.mark}>
-              <ToneChip tone={tone}>{word}</ToneChip>
+              <State tone={tone}>{word}</State>
             </span>
             <span className={s.what}>
               <span className={s.name}>{title}</span>
@@ -666,6 +720,14 @@ function CheckWindow({ number, onClose }: { number: number; onClose: () => void 
   );
 }
 
+/** What an update goes through, for who is about to start one. */
+const AHEAD: Stage[] = [
+  { name: "Check", state: "waiting", word: "Is the machine ready? If not, nothing is changed." },
+  { name: "Steps", state: "waiting", word: "Backup, migration and start, as orcargo.yaml says." },
+  { name: "Wait until healthy", state: "waiting", word: "The new version has to answer well." },
+  { name: "New version runs", state: "waiting", word: "Then the update is done." },
+];
+
 /** The form of an image tag, as the program accepts it. */
 const VERSION = "[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,127}";
 
@@ -697,6 +759,7 @@ function UpdateWindow({
         <label className={s.field}>
           <span>To version</span>
           <input
+            data-first
             value={version}
             onChange={(event) => setVersion(event.target.value)}
             required
@@ -706,12 +769,17 @@ function UpdateWindow({
             spellCheck={false}
           />
         </label>
-        {stack.version ? <p className={s.quiet}>The env file names {stack.version} now.</p> : null}
+        {stack.version ? (
+          <p className={s.quiet}>
+            The stack is at {stack.version} now: that is the version its env file names.
+          </p>
+        ) : null}
         <p>
           Orcargo checks the machine, backs up, migrates and starts the new version with the steps
           in orcargo.yaml. The stack may stop meanwhile. When it fails before the database can
           change, the old version starts again by itself.
         </p>
+        <Flow label="What an update does" stages={AHEAD} upright />
       </form>
     </Window>
   );

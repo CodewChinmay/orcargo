@@ -927,6 +927,20 @@ describe("problems and activity", () => {
     expect(button("People and sign-ins").getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("says in the menu whether a change runs now", async () => {
+    await signedIn("viewer");
+    const menu = within(screen.getByRole("navigation", { name: "Menu" }));
+    await menu.findByText("Nothing runs now");
+    cleanup();
+    server["GET activity"] = {
+      entries: [{ ...job, finished: null, running: true }],
+      next: null,
+      unread: [],
+    };
+    await signedIn("viewer");
+    await within(screen.getByRole("navigation", { name: "Menu" })).findByText("A change runs now");
+  });
+
   it("opens no output for a viewer", async () => {
     server["GET activity"] = { entries: [job], next: null, unread: [] };
     await signedIn("viewer", "#/activity");

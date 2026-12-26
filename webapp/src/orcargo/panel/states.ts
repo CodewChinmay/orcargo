@@ -1,5 +1,6 @@
 /** The names of stacks, as `orcargo gateway status --json` prints them, and what they mean in words. */
 
+import type { Stage } from "../flow";
 import { isLocal } from "./name";
 
 export interface AddressStack {
@@ -186,3 +187,29 @@ export const addressesOf = (all: Address[] | undefined, stack: number) =>
 
 /** The address of a link; nothing for what is not a web address. */
 export const href = (one: Address) => (/^https?:\/\//.test(one.url) ? one.url : undefined);
+
+/**
+ * A public name on its way to working: its DNS record, then its certificate, then it answers. Only for the
+ * states that say where on that way it is; of any other, nothing is known about the way.
+ */
+export function publicStages(one: Address): Stage[] | null {
+  type Part = Omit<Stage, "name">;
+  const way = (dns: Part, certificate: Part): Stage[] => [
+    { name: "DNS record", ...dns },
+    { name: "Certificate", ...certificate },
+    { name: "Answers", state: "waiting" },
+  ];
+  const waiting: Part = { state: "waiting" };
+  switch (one.state) {
+    case "waits_for_dns":
+      return way({ state: "current", word: "Waits for you to make it" }, waiting);
+    case "dns_unknown":
+      return way({ state: "unknown", word: "Could not be told" }, waiting);
+    case "waits_for_certificate":
+      return way({ state: "done", word: "Leads here" }, { state: "current", word: "Asked for" });
+    case "certificate_failed":
+      return way({ state: "unknown" }, { state: "failed", word: "None was given" });
+    default:
+      return null;
+  }
+}

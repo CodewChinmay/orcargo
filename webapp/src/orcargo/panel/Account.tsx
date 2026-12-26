@@ -3,12 +3,12 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { send } from "../api";
 import s from "../page.module.css";
-import { Button, Copy, moment, toScreen, Window } from "../parts";
+import { Button, Copy, moment, PageHead, toScreen, Window } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { Authenticator } from "./Authenticator";
 import { CodeField, Field, NewPasswordFields, Problem, useSending } from "./fields";
-import { RoleField } from "./People";
+import { MAY, RoleField } from "./People";
 import { atLeast, type Role } from "./session";
 import type { Key, Me } from "./types";
 
@@ -16,10 +16,14 @@ export function Account({ me, meChanged }: { me: Me; meChanged: () => void }) {
   const keys = useLook(() => send<Key[]>("keys", "GET"), 30_000);
   return (
     <>
-      <h1 className={s.title}>My account</h1>
-      <p>
-        You are <strong>{me.name}</strong>, with the role of {me.role}.
-      </p>
+      <PageHead
+        title="My account"
+        lead={
+          <span>
+            You are <strong>{me.name}</strong>, with the role of {me.role}. {MAY[me.role]}
+          </span>
+        }
+      />
       {me.terminal_link_until !== null ? (
         <Callout tone="warn" title="A link made in a terminal for you still works" role="status">
           Until {moment(me.terminal_link_until)} somebody who has it can choose a new password for
@@ -207,6 +211,7 @@ function Keys({
               </span>
               <span className={s.actions}>
                 <Button
+                  tone="risk"
                   aria-label={`End the key ${key.name} of ${key.person_name}`}
                   onClick={() => setEnding(key)}
                 >

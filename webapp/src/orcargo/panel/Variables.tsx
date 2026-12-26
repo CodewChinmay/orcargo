@@ -30,21 +30,43 @@ export function Variables({ number }: { number: number }) {
   };
 
   return (
-    <Card title="Variables">
-      <p>Changes take effect the next time you start or update the app.</p>
-      <Button onClick={() => setEditing(null)}>Add variable</Button>
+    <Card
+      title="Variables"
+      description="Settings that the app reads when it starts, such as a web address or a password. Changes take effect the next time you start or update the app. A value is never shown again: replace it to change it."
+      flush
+      actions={<Button onClick={() => setEditing(null)}>Add variable</Button>}
+    >
       {variables.length ? (
         <ul className={s.rows}>
           {variables.map((variable) => (
-            <li key={variable.name} className={s.bar}>
-              <code>{variable.name}</code>
-              {variable.secret ? <span className={s.quiet}>Secret</span> : null}
-              <Button onClick={() => setEditing(variable)}>Replace</Button>
-              <Button onClick={() => setRemoving(variable)}>Remove</Button>
+            <li key={variable.name} className={s.row}>
+              <span className={s.what}>
+                <span className={s.name}>
+                  <code>{variable.name}</code>
+                </span>
+                {variable.secret ? <span className={s.quiet}>Secret</span> : null}
+              </span>
+              <span className={s.actions}>
+                <Button
+                  aria-label={`Replace ${variable.name}`}
+                  onClick={() => setEditing(variable)}
+                >
+                  Replace
+                </Button>
+                <Button
+                  tone="risk"
+                  aria-label={`Remove ${variable.name}`}
+                  onClick={() => setRemoving(variable)}
+                >
+                  Remove
+                </Button>
+              </span>
             </li>
           ))}
         </ul>
-      ) : null}
+      ) : (
+        <p className={s.empty}>This app has no variables yet.</p>
+      )}
       {editing !== undefined ? (
         <EditVariable
           original={editing}
@@ -112,13 +134,13 @@ function EditVariable({
         onChange={(event) => setValue(event.target.value)}
         autoComplete="off"
       />
-      <label>
+      <label className={s.check}>
         <input
           type="checkbox"
           checked={secret}
           onChange={(event) => setSecret(event.target.checked)}
-        />{" "}
-        Secret
+        />
+        Secret: hide the value while it is typed
       </label>
     </ActWindow>
   );

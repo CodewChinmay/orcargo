@@ -1,18 +1,147 @@
+import {
+  IconAlertTriangle,
+  IconCheck,
+  IconChevronLeft,
+  IconCircleDashed,
+  IconLoader2,
+  IconMinus,
+  IconPointFilled,
+  IconQuestionMark,
+  IconX,
+} from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ToneChip } from "@/components/desk/ToneChip";
+import { type DeskTone, ToneChip } from "@/components/desk/ToneChip";
+import type { Stage, StageState } from "./flow";
 import s from "./page.module.css";
 import { OUTCOMES, type Outcome } from "./report";
 
-export function Mark({ outcome }: { outcome: Outcome }) {
-  const { word, tone } = OUTCOMES[outcome];
-  return <ToneChip tone={tone}>{word}</ToneChip>;
+const SHAPES = {
+  good: IconCheck,
+  warn: IconAlertTriangle,
+  crit: IconX,
+  neutral: IconCircleDashed,
+  accent: IconLoader2,
+};
+
+/**
+ * A state as a chip: a word, with a shape for its tone, so that it is told apart without its colour too.
+ */
+export function State({ tone = "neutral", children }: { tone?: DeskTone; children: ReactNode }) {
+  const Shape = SHAPES[tone];
+  return (
+    <span className={s.state} data-tone={tone}>
+      <ToneChip tone={tone}>
+        <Shape size={12} stroke={2.4} aria-hidden />
+        {children}
+      </ToneChip>
+    </span>
+  );
 }
 
+export function Mark({ outcome }: { outcome: Outcome }) {
+  const { word, tone } = OUTCOMES[outcome];
+  return <State tone={tone}>{word}</State>;
+}
+
+/**
+ * `main` is the one thing a screen is for; `risk` stops or takes something away and asks first; `danger` is the
+ * button that then does it; `quiet` is one of many in a row.
+ */
 export function Button({
   tone = "plain",
   ...rest
-}: { tone?: "plain" | "main" | "danger" } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+}: {
+  tone?: "plain" | "main" | "danger" | "risk" | "quiet";
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" className={s.button} data-tone={tone} {...rest} />;
+}
+
+/** The heading of a screen: where the person is, how things stand in one sentence, and what can be done. */
+export function PageHead({
+  title,
+  back,
+  lead,
+  actions,
+}: {
+  title: ReactNode;
+  /** The screen above this one. */
+  back?: { href: string; words: string };
+  lead?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className={s.pageHead}>
+      {back ? (
+        <p>
+          <a className={s.back} href={back.href}>
+            <IconChevronLeft size={16} stroke={1.8} aria-hidden />
+            {back.words}
+          </a>
+        </p>
+      ) : null}
+      <div className={s.bar}>
+        <h1 className={s.title}>{title}</h1>
+        {actions ? <div className={s.actions}>{actions}</div> : null}
+      </div>
+      {lead ? <div className={s.lead}>{lead}</div> : null}
+    </header>
+  );
+}
+
+const STAGES: Record<StageState, { word: string; Shape: typeof IconCheck }> = {
+  done: { word: "Done", Shape: IconCheck },
+  current: { word: "Runs now", Shape: IconLoader2 },
+  failed: { word: "Stopped here", Shape: IconX },
+  waiting: { word: "Not reached", Shape: IconMinus },
+  unknown: { word: "Not known", Shape: IconQuestionMark },
+};
+
+/**
+ * A process as its stages, in their order: which are done, where it is, where it stopped. Every stage says its
+ * state in words. `live` is for a process that runs now: only then the stage it is at moves.
+ */
+export function Flow({
+  label,
+  stages,
+  live = false,
+  upright = false,
+}: {
+  label: string;
+  stages: Stage[];
+  live?: boolean;
+  /** One stage under the other, also on a wide screen. */
+  upright?: boolean;
+}) {
+  return (
+    <ol className={s.flow} aria-label={label} data-upright={upright || undefined}>
+      {stages.map((one) => {
+        const moves = live && one.state === "current";
+        // Only what really runs turns: a stage that waits for somebody shows a still mark.
+        const { word, Shape } =
+          one.state === "current" && !moves
+            ? { word: "Here now", Shape: IconPointFilled }
+            : STAGES[one.state];
+        return (
+          <li
+            key={one.name}
+            className={s.stage}
+            data-state={one.state}
+            data-live={moves || undefined}
+            aria-current={one.state === "current" ? "step" : undefined}
+          >
+            <span className={s.node} aria-hidden>
+              <Shape size={14} stroke={2.4} />
+            </span>
+            <span className={s.stageText}>
+              <span className={s.stageName}>{one.name}</span>
+              <span className={s.stageWord}>{one.word ?? word}</span>
+              {one.note ? <span className={s.stageNote}>{one.note}</span> : null}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 /** A window over the page. The browser keeps the keyboard inside it and closes it with Escape. */
@@ -65,7 +194,9 @@ export function Window({
         <h2 id={label} className={s.windowTitle}>
           {title}
         </h2>
-        <Button onClick={onClose}>Close</Button>
+        <Button tone="quiet" onClick={onClose}>
+          Close
+        </Button>
       </div>
       <div className={s.windowBody}>{children}</div>
       {footer ? <div className={s.windowFoot}>{footer}</div> : null}

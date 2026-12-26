@@ -27,12 +27,13 @@ function Busy({ is }: { is: boolean }) {
 }
 
 /** One form in the middle of the page, before anybody is signed in. */
-function Door({ title, children }: { title: string; children: ReactNode }) {
+export function Door({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => {
     document.title = `${title} · Orcargo`;
   }, [title]);
   return (
-    <main className={s.page}>
+    <main className={s.door}>
+      <p className={s.brand}>Orcargo</p>
       <div className={s.keyForm}>
         <h1 className={s.title}>{title}</h1>
         {children}
@@ -279,7 +280,9 @@ export function Arrive({
           {first ? "Make the account" : "Save and sign in"}
         </button>
       </form>
-      <Button onClick={onLeave}>Not now</Button>
+      <Button tone="quiet" onClick={onLeave}>
+        Not now
+      </Button>
     </Door>
   );
 }
