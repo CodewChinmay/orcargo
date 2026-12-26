@@ -52,6 +52,7 @@ export function Button({
   ...rest
 }: {
   tone?: "plain" | "main" | "danger" | "risk" | "quiet";
+  ref?: React.Ref<HTMLButtonElement>;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" className={s.button} data-tone={tone} {...rest} />;
 }

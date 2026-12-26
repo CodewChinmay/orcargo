@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { send } from "../api";
@@ -6,7 +6,7 @@ import s from "../page.module.css";
 import { Button, moment, State, Window } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
-import { Field, Problem, useSending } from "./fields";
+import { Field, Problem, SecretField, useSending } from "./fields";
 import { signInProblem } from "./session";
 import type { Me } from "./types";
 import { useWait } from "./useWait";
@@ -40,7 +40,8 @@ function useTest() {
     }
     setSending(false);
   };
-  return { run, sending, waits: wait.left, result, problem };
+  // The button is marked as off and stays a button, so the keyboard is still on it when the answer comes.
+  return { run, sending, waits: wait.left, off: sending || wait.left > 0, result, problem };
 }
 
 function TestResult({ test }: { test: ReturnType<typeof useTest> }) {
@@ -131,7 +132,7 @@ export function Alerts({ me }: { me: Me }) {
         {now && owner ? (
           <div className={s.actions}>
             {works ? (
-              <Button tone="main" disabled={test.sending || test.waits > 0} onClick={test.run}>
+              <Button tone="main" aria-disabled={test.off} onClick={test.run}>
                 {test.sending ? "Sending…" : "Send a test message"}
               </Button>
             ) : null}
@@ -221,6 +222,12 @@ function SetWindow({
     onSet();
   });
 
+  // The form and its button are gone then, so the keyboard goes to what comes next.
+  const next = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (saved) next.current?.focus();
+  }, [saved]);
+
   if (saved) {
     return (
       <Window
@@ -229,7 +236,7 @@ function SetWindow({
         footer={
           <>
             <Button onClick={onClose}>{test.result?.sent ? "Done" : "Test it later"}</Button>
-            <Button tone="main" disabled={test.sending || test.waits > 0} onClick={test.run}>
+            <Button ref={next} tone="main" aria-disabled={test.off} onClick={test.run}>
               {test.sending
                 ? "Sending…"
                 : test.result
@@ -303,9 +310,9 @@ function SetWindow({
             the address again.
           </li>
         </ol>
-        <Field
+        <SecretField
           label="Bot token"
-          hint="As BotFather showed it. It is sent once, stored sealed, and never shown again."
+          hint="As BotFather showed it. Hidden while you type, unless you choose Show. It is sent once, stored sealed, and never shown again."
           value={token}
           onChange={(event) => setToken(event.target.value)}
           name="orcargo-bot-token"

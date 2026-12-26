@@ -188,7 +188,7 @@ function NewApp({
         onChange={(event) => setName(event.target.value)}
         maxLength={64}
         required
-        autoFocus
+        data-first
       />
       {kind === "image" ? (
         <Field

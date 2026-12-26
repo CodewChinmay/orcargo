@@ -1092,6 +1092,13 @@ describe("alerts", () => {
   const SET = { set: true, kind: "telegram", since: 1_800_000_000, readable: true };
   const TOKEN = "123456:invented-token";
   const fill = () => {
+    const field = dialog().getByLabelText("Bot token") as HTMLInputElement;
+    // Hidden as it is typed or pasted, until the person asks to see it, and hidden again on the next press.
+    expect(field.type).toBe("password");
+    fireEvent.click(dialog().getByRole("button", { name: "Show the bot token" }));
+    expect(field.type).toBe("text");
+    fireEvent.click(dialog().getByRole("button", { name: "Hide the bot token" }));
+    expect(field.type).toBe("password");
     type("Bot token", TOKEN, dialog());
     type("Chat number", "-1001234567890", dialog());
   };
@@ -1201,7 +1208,11 @@ describe("alerts", () => {
     await signedIn("owner", "#/settings");
     fireEvent.click(await screen.findByRole("button", { name: "Send a test message" }));
     await screen.findByText(/once in 30 seconds\. Try again in 21 seconds/);
-    expect(button("Send a test message").disabled).toBe(true);
+    // Off, and still a button the keyboard is on: pressing it again sends nothing.
+    expect(button("Send a test message").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Send a test message").disabled).toBe(false);
+    click("Send a test message");
+    expect(sent("POST alerts/test")).toHaveLength(1);
   });
 
   it("removes the chat after asking", async () => {

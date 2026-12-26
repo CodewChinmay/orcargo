@@ -215,10 +215,15 @@
   border-color: transparent;
   background: var(--bb-veil-2);
 }
-.button:disabled {
+.button:disabled,
+.button[aria-disabled="true"] {
   box-shadow: none;
   opacity: 0.45;
   cursor: not-allowed;
+}
+/* Off for a moment, and still where the keyboard is: it does nothing, and must not look as if it would. */
+.button[aria-disabled="true"] {
+  pointer-events: none;
 }
 .button[aria-pressed="true"] {
   border-color: transparent;
@@ -974,6 +979,20 @@
 .check.pledge:has(input:focus-visible) {
   outline: 2px solid var(--oc-accent);
   outline-offset: 2px;
+}
+/* A field with the button that belongs to it. */
+.withButton {
+  display: flex;
+  gap: 8px;
+}
+.withButton input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* As tall as its field, also on a phone. */
+.withButton .button {
+  flex: none;
+  min-width: 64px;
 }
 .wrong {
   color: var(--bb-bad);
