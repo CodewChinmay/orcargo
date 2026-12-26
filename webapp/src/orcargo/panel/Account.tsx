@@ -184,7 +184,12 @@ function Keys({
   return (
     <Card
       title="Keys for programs"
-      description="A program such as CI uses a key instead of a password. It reaches the stacks and the activity only."
+      description={
+        <span className={s.quiet}>
+          A program such as CI uses a key instead of a password. It reaches the stacks and the
+          activity only.
+        </span>
+      }
       flush
       actions={may ? <Button onClick={() => setMaking(true)}>Make a key…</Button> : null}
     >
