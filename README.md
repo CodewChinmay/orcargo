@@ -69,6 +69,8 @@ curl -fsSL https://raw.githubusercontent.com/faridlab/orcargo/main/scripts/insta
 Every file of a release was built by GitHub from its tag. With the GitHub command you can check that:
 `gh attestation verify <file> --repo faridlab/orcargo`. The Linux program runs on any Linux of its processor.
 
+For an existing binary, see [Check and apply an Orcargo upgrade](docs/guide/upgrading.md).
+
 To build it yourself, with [Rust](https://rustup.rs) 1.99 or newer:
 
 ```sh
