@@ -10,7 +10,7 @@ use crate::apps::Draft;
 use crate::secret::{random, SealError};
 use crate::settings::REDACT;
 
-const BACKUP: &str = r#"set -eu
+pub(crate) const BACKUP: &str = r#"set -eu
 umask 077
 mkdir -p backups
 test "$(docker compose ps -a --services app)" = app
@@ -49,8 +49,10 @@ docker compose stop app
 docker compose run --rm -T --no-deps snapshot sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; tar -C /data -xpf -' < "$archive"
 "#;
 
+pub(crate) const VALKEY_ENTRY: &str = r#"mkdir -p -m 0755 /run/orcargo; umask 077; printf "appendonly yes\nrequirepass %s\n" "$$REDISCLI_AUTH" > /run/orcargo/valkey.conf; chown valkey /run/orcargo/valkey.conf; exec docker-entrypoint.sh valkey-server /run/orcargo/valkey.conf"#;
+
 const VALKEY: &str = r#"
-    entrypoint: [sh, -ec, 'umask 077; printf "appendonly yes\nrequirepass %s\n" "$$REDISCLI_AUTH" > /tmp/orcargo-valkey.conf; chown valkey /tmp/orcargo-valkey.conf; exec docker-entrypoint.sh valkey-server /tmp/orcargo-valkey.conf']
+    entrypoint: [sh, -ec, '{entrypoint}']
     healthcheck:
       test: [CMD-SHELL, 'test "$$(valkey-cli --raw ping)" = PONG']
       interval: 5s
@@ -96,6 +98,7 @@ impl Recipe {
                 "    expose: [3000]\n", "GITEA__server__DISABLE_SSH=true\n".into(),
             ),
         };
+        let service = service.replace("{entrypoint}", VALKEY_ENTRY);
         let compose = format!(
             "services:\n  app:\n    image: {image}:${{APP_VERSION:?}}\n    env_file: .env\n    volumes: [data:{path}]\n{service}\n  snapshot:\n    image: busybox:1.37\n    profiles: [backup]\n    network_mode: none\n    volumes: [data:/data]\nvolumes:\n  data: {{}}\n"
         );

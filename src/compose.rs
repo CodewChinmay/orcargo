@@ -148,6 +148,8 @@ pub struct NetworkSpec {
 /// One service of the Compose file.
 #[derive(Debug, Default, Deserialize)]
 pub struct ServiceSpec {
+    /// Image reference after resolving the stack's settings.
+    pub(crate) image: Option<String>,
     /// The ports it opens on the machine.
     #[serde(default)]
     pub ports: Vec<Port>,

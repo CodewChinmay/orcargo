@@ -33,6 +33,7 @@ use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
 use orcargo::{apps, check, compose_app, config, job, lock, review, status, trust};
 
+mod drill_command;
 mod gateway_command;
 mod service_command;
 
@@ -80,6 +81,8 @@ enum Command {
     },
     /// Make a backup now and verify that a new backup was reported
     Backup(Place),
+    /// Restore and verify the latest catalogue backup in an isolated Docker project
+    RestoreDrill(drill_command::Options),
     /// Go to another version: check, back up, migrate, start, wait until healthy
     Update {
         /// The version, as in the tag of the image
@@ -1045,6 +1048,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 Err(error) => Err(error.into()),
             }
         }
+        Command::RestoreDrill(options) => options.run(),
         Command::Update { version, options } => change(&options, |stack, machine, terminal| {
             update::update(stack, machine, terminal, &version)
         }),

@@ -56,3 +56,5 @@ Over SSH, run updates inside `tmux` or `screen`. A lost connection stops an upda
 and you can run the update again or go back.
 
 Orcargo keeps its history in `.orcargo/`, beside `orcargo.yaml`.
+
+See [Catalogue restore drills](restore-drills.md) to check a catalogue backup on a separate volume.
