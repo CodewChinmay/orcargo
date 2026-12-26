@@ -349,12 +349,15 @@ For owners. One without an authenticator app of their own cannot require one.
 A confirmed owner session makes a stack from an image reference. The number identifies the stack
 when the panel refreshes its list.
 
+`can_update` says whether an update can change the image. It is `false` for a reference with a
+digest, such as `nginx@sha256:…`: that app stays at exactly that image.
+
 ```json request
 {"name":"site","image":"nginx:1.28"}
 ```
 
 ```json answer
-{"number":1}
+{"number":1,"can_update":true}
 ```
 
 ### `POST apps/catalogue`
@@ -366,7 +369,7 @@ A confirmed owner makes a stack using `postgresql`, `mariadb`, `valkey`, `uptime
 ```
 
 ```json answer
-{"number":2}
+{"number":2,"can_update":true}
 ```
 
 ### `GET stacks/<id>/variables`
