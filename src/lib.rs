@@ -24,6 +24,7 @@ pub mod init;
 pub mod job;
 pub mod lock;
 pub mod machine;
+pub mod manifest;
 pub mod panel;
 pub mod people;
 pub mod probe;
