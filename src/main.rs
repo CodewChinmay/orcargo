@@ -600,6 +600,7 @@ fn serve_panel(
         reread: serve::REREAD,
         launch: launcher(true)?,
         accounts: Some(accounts.clone()),
+        apps_every: serve::APPS_EVERY,
         port: from,
         stopping: Box::new({
             let alone = alone.clone();

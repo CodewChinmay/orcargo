@@ -116,3 +116,23 @@ because application output can contain customer data and unknown secrets.
 Telegram test message when configured and a webhook event of kind `test`.
 Consumers that create incidents should accept only `log_error` events.
 See [From alerts to hotfixes](incident-response.md) for CI and AI consumers.
+
+## Apps made in the panel
+
+An [app made in the panel](../apps.md) has no `watch` part and no env file of yours to put a bot in. `orcargo serve` watches
+every such app once a minute by itself, with the same rules as above, and tells one chat that an owner sets in the panel:
+
+1. Make a bot and find the chat as in steps 1 and 2 above.
+2. As an owner, give the panel the token and the chat (`POST alerts`, see [the API](../api.md#alerts-for-apps-made-in-the-panel)).
+   Both are sealed in the database of the panel and are never shown again.
+3. Send a test message (`POST alerts/test`). When it does not arrive, the answer says what to do: a wrong token, a wrong
+   chat, a bot that was never started or is not in the group, or no way to Telegram from this machine.
+
+- **Without a chat the apps are watched all the same.** Problems shows what is wrong and says that nobody is told. What
+  happened before a chat was set is not sent to it later.
+- **A change of the chat counts at the next look,** without a restart.
+- **A stack you added in the terminal keeps its own `watch` part** and never uses the chat of the panel. Without a `watch` part
+  it is not watched.
+- **An app that is stopped, or was never started, is a problem** like a stopped service of any stack. An app whose containers
+  were removed in the panel is no longer watched.
+- The [workspace panel](workspace.md) starts no alerts, so it watches no apps either.

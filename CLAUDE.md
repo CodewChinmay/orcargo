@@ -50,6 +50,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/history.rs` | What was updated, as events in a file |
 | `src/version.rs` | The version in the env file |
 | `src/watch.rs`, `src/telegram.rs` | `watch`: what is a problem, what was told; sending it |
+| `src/alerts.rs`, `src/store/alerts.rs`, `src/accounts/alerts.rs` | The chat that is told of problems in apps made in the panel: its rules, its sealed row, its addresses |
 | `src/http/mod.rs`, `server.rs`, `socket.rs` | The server: listening, "who is this?", how many at once, how large and how slow |
 | `src/http/entry.rs`, `rules.rs`, `key.rs` | The one way in: the name, the origin, who asks, and who may call what |
 | `src/http/api.rs`, `assets.rs` | The routes under `/api/v1/`; the files of the page |

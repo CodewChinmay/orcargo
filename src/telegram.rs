@@ -33,8 +33,69 @@ pub enum SendError {
     #[error("Telegram does not answer: {0}")]
     NoAnswer(String),
     /// Telegram answered that it will not send this.
-    #[error("Telegram refused the message: {0}")]
-    Refused(String),
+    #[error("Telegram refused the message: {text}")]
+    Refused {
+        /// The number Telegram gave, as of HTTP; 0 when it gave none.
+        code: u16,
+        /// What it said, without the token.
+        text: String,
+    },
+    /// There is no chat to send to.
+    #[error("no chat is set, so nobody is told")]
+    NoChat,
+}
+
+/// Why a message was not delivered, as far as a person can do something about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// Telegram does not know a bot with this token.
+    WrongToken,
+    /// Telegram knows no such chat for this bot.
+    WrongChat,
+    /// The person never wrote to the bot, so it may not write first.
+    NotStarted,
+    /// The person blocked the bot.
+    Blocked,
+    /// The bot is not in the group or channel, or was removed from it.
+    NotAMember,
+    /// The group got another number.
+    Moved,
+    /// Telegram wants fewer messages.
+    TooMany,
+    /// Telegram could not be reached from this machine.
+    NoNetwork,
+    /// `curl` is not installed.
+    NoCurl,
+    /// There is no chat.
+    NoChat,
+    /// Anything else.
+    Other,
+}
+
+impl SendError {
+    /// What went wrong, told apart by what Telegram and `curl` are known to answer.
+    #[must_use]
+    pub fn why(&self) -> Why {
+        match self {
+            Self::Run(RunError::Missing(_)) => Why::NoCurl,
+            Self::Run(_) | Self::NoAnswer(_) => Why::NoNetwork,
+            Self::NoChat => Why::NoChat,
+            Self::Refused { code, text } => {
+                let text = text.to_ascii_lowercase();
+                let says = |part: &str| text.contains(part);
+                match code {
+                    401 | 404 => Why::WrongToken,
+                    429 => Why::TooMany,
+                    400 if says("upgraded to a supergroup") => Why::Moved,
+                    400 if says("chat not found") || says("chat_id") => Why::WrongChat,
+                    403 if says("blocked") => Why::Blocked,
+                    403 if says("initiate conversation") => Why::NotStarted,
+                    403 if says("not a member") || says("kicked") => Why::NotAMember,
+                    _ => Why::Other,
+                }
+            }
+        }
+    }
 }
 
 /// One chat, and the bot that writes in it.
@@ -65,12 +126,30 @@ impl Chat {
                 .ok_or_else(|| ChatError::Missing(name.to_owned()))
         };
         let (token, id) = (get(&config.token_setting)?, get(&config.chat_setting)?);
-        // The token becomes a part of an address, so nothing else may be in it.
-        let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-');
-        if !token.contains(':') || !token.chars().all(allowed) {
+        if !is_token(&token) {
             return Err(ChatError::NotAToken(config.token_setting.clone()));
         }
         Ok(Self {
+            token,
+            id,
+            settings,
+        })
+    }
+
+    /// A chat whose bot and number are given themselves, and not found in an env file. Nothing
+    /// when the token cannot be one of Telegram.
+    #[must_use]
+    pub fn direct(token: String, id: String) -> Option<Self> {
+        if !is_token(&token) {
+            return None;
+        }
+        // The token, its half that is the secret, and the chat stay out of messages about a
+        // failure. The names say that the values are secret, whatever they look like.
+        let secret = token.split_once(':').map_or("", |(_, secret)| secret);
+        let settings = Settings::parse(&format!(
+            "BOT_TOKEN={token}\nBOT_SECRET={secret}\nCHAT_SECRET={id}\n"
+        ));
+        Some(Self {
             token,
             id,
             settings,
@@ -85,6 +164,8 @@ impl Chat {
         #[derive(Deserialize)]
         struct Answer {
             ok: bool,
+            #[serde(default)]
+            error_code: u16,
             #[serde(default)]
             description: String,
         }
@@ -112,16 +193,24 @@ impl Chat {
         let output = machine.feed("curl", &args, &request, LIMIT)?;
         match serde_json::from_str::<Answer>(&output.stdout) {
             Ok(answer) if output.success && answer.ok => Ok(()),
-            Ok(answer) if output.success => Err(SendError::Refused(message_of(
-                &self.settings,
-                &answer.description,
-            ))),
+            Ok(answer) if output.success => Err(SendError::Refused {
+                code: answer.error_code,
+                text: message_of(&self.settings, &answer.description),
+            }),
             _ => Err(SendError::NoAnswer(message_of(
                 &self.settings,
                 &output.stderr,
             ))),
         }
     }
+}
+
+/// Whether a text can be the token of a bot. It becomes a part of an address, so nothing else may
+/// be in it.
+#[must_use]
+pub fn is_token(token: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-');
+    token.contains(':') && token.chars().all(allowed)
 }
 
 /// A value in a settings file of `curl`.
@@ -165,5 +254,56 @@ mod tests {
             chat("TOKEN=12:ab\nCHAT="),
             Err(ChatError::Missing(_))
         ));
+        assert!(Chat::direct("12:ab_C-d".to_owned(), "-5".to_owned()).is_some());
+        assert!(Chat::direct("12:ab/../x".to_owned(), "5".to_owned()).is_none());
+    }
+
+    #[test]
+    fn what_telegram_and_curl_answer_is_told_apart() {
+        let refused = |code, text: &str| SendError::Refused {
+            code,
+            text: text.to_owned(),
+        };
+        for (error, why) in [
+            (refused(401, "Unauthorized"), Why::WrongToken),
+            (refused(404, "Not Found"), Why::WrongToken),
+            (refused(400, "Bad Request: chat not found"), Why::WrongChat),
+            (
+                refused(
+                    400,
+                    "Bad Request: group chat was upgraded to a supergroup chat",
+                ),
+                Why::Moved,
+            ),
+            (
+                refused(403, "Forbidden: bot was blocked by the user"),
+                Why::Blocked,
+            ),
+            (
+                refused(
+                    403,
+                    "Forbidden: bot can't initiate conversation with a user",
+                ),
+                Why::NotStarted,
+            ),
+            (
+                refused(403, "Forbidden: bot is not a member of the channel chat"),
+                Why::NotAMember,
+            ),
+            (
+                refused(403, "Forbidden: bot was kicked from the group chat"),
+                Why::NotAMember,
+            ),
+            (refused(429, "Too Many Requests"), Why::TooMany),
+            (refused(400, "Bad Request: message is too long"), Why::Other),
+            (refused(0, ""), Why::Other),
+            (SendError::NoAnswer("timed out".to_owned()), Why::NoNetwork),
+            (
+                SendError::Run(RunError::Missing("curl".to_owned())),
+                Why::NoCurl,
+            ),
+        ] {
+            assert_eq!(error.why(), why, "{error}");
+        }
     }
 }

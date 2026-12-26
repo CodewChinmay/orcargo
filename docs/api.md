@@ -28,7 +28,7 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
 | 404 | No such address, or no person, key or stack with this number |
 | 409 | It does not fit what is there now, such as a name that is taken |
 | 410 | The link does not work any more |
-| 429 | Wait as many seconds as `Retry-After` says: too many wrong tries, too many requests of one person at once (8, of which 4 by keys), or a stack that answers slowly |
+| 429 | Wait as many seconds as `Retry-After` says: too many wrong tries, too many requests of one person at once (8, of which 4 by keys), a stack that answers slowly, or a test message of the alerts too soon after the last one |
 | 503 | With `Retry-After`: too many requests or strangers at this moment, or who asks cannot be told now; try again, and keep the session. Without: a stack that cannot be used |
 
 ## Answers that come in parts
@@ -37,6 +37,23 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
   `next` is a number, `?before=<next>` gives the 50 before them.
 - `GET stacks/<n>/job` gives the newest lines that fit in 256 KiB, from the number asked for with `after=` on. `left_out` says
   how many lines before them are not in the answer. A line longer than a whole answer is cut and says so; `next` is still what to ask with `after=` for what comes later.
+
+## A backup from the page
+
+- `GET stacks` says for each stack whether it can be asked for: `"can_backup": true` when `backup.command` is set. A stack
+  whose command is the one Orcargo wrote for a catalogue app also has `"backup_stops_app": true`: the app is stopped while the
+  backup is made, and started again if it ran. Without that field it is **not known** what the command stops, because
+  somebody else wrote it: say so, and do not say that the app keeps running.
+- `POST stacks/<n>/act` with exactly `{"do": "backup"}` starts it, for an operator or a key of one, and answers
+  `{"id": <number of the change>}`. Any other field is refused with 400. Without a backup command it is refused with 409 and
+  nothing is written down; while another change of the page runs, with 409 too.
+- It is a change like a restart: follow it with `GET stacks/<n>/job?id=<id>`. Its `title` is `Back up`. It ends with
+  `"problem": null` only when the command worked and `backup.last_backup_command` reported a backup made during it. What
+  the command prints is never kept. It is in `GET activity` as a `job`, with who asked.
+- `GET stacks/<n>/history` has `last_backup`: the newest backup made by `orcargo backup`, the page or the removal of an app
+  that ended well, as `{"started": 1800000000, "finished": 1800000060, "succeeded": true, "by": <who, or null>}`. `null`
+  means that no such backup is written down, **not** that there is no backup: one made by an update or by a timer of the
+  system is not in it. The line `backup` of `GET stacks/<n>/status` asks the stack itself how old its newest backup is.
 
 ## Before signing in
 
@@ -297,7 +314,7 @@ Newest first, 50 at a time. `next` is what to ask for the older ones with `?befo
 stacks whose files cannot be read. `by` says who: a person, a key and its person, the user of a terminal, `{"kind":"web_key"}`,
 or `null` for somebody unknown. An entry is one of three, told apart by `source`:
 
-- `panel`: signing in, and changes to people, keys and the list. `what` is a word such as `invited`; `person` is the person of
+- `panel`: signing in, and changes to people, keys, the list and the chat of the alerts. `what` is a word such as `invited`; `person` is the person of
   a key, else empty. Only admins and owners get those about people. `taken_back` is the terminal shutting everybody out.
 - `version`: an update, rollback or first start, from the history of a stack. `finished` and `ending` are `null` when it was
   interrupted or runs; `job` is the change of the page that did it, else `null`.
@@ -349,12 +366,15 @@ For owners. One without an authenticator app of their own cannot require one.
 A confirmed owner session makes a stack from an image reference. The number identifies the stack
 when the panel refreshes its list.
 
+`can_update` says whether an update can change the image. It is `false` for a reference with a
+digest, such as `nginx@sha256:…`: that app stays at exactly that image.
+
 ```json request
 {"name":"site","image":"nginx:1.28"}
 ```
 
 ```json answer
-{"number":1}
+{"number":1,"can_update":true}
 ```
 
 ### `POST apps/catalogue`
@@ -366,7 +386,7 @@ A confirmed owner makes a stack using `postgresql`, `mariadb`, `valkey`, `uptime
 ```
 
 ```json answer
-{"number":2}
+{"number":2,"can_update":true}
 ```
 
 ### `GET stacks/<id>/variables`
@@ -417,6 +437,62 @@ Its ID is used with the stack's usual job endpoint.
 ### `DELETE stacks/<id>`
 
 Takes the stack off the list. Nothing of the stack is touched.
+
+```json answer
+{}
+```
+
+## Alerts for apps made in the panel
+
+`serve` watches every app that was made in the panel, and tells one Telegram chat when a problem starts and when it is over.
+A stack that was added in the terminal keeps the `watch` part of its own settings file and never uses this chat.
+The token and the chat are sealed in the database. No address gives them back, and the activity names neither.
+
+### `GET alerts`
+
+For everybody, also a key. `readable` is `false` when what is kept does not open with the key of this panel; nobody is told
+then, and setting it again repairs it.
+
+```json answer
+{ "set": false }
+```
+
+```json answer
+{ "set": true, "kind": "telegram", "since": 1800000000, "readable": true }
+```
+
+### `POST alerts`
+
+For an owner who gave the password a short while ago. It takes the place of what was set before. `token` is what BotFather
+showed; `chat` is the number of the chat as text, with its minus sign for a group, or the name of a public channel with its
+`@`. `400` says which of the two cannot be right, without repeating it. Nothing is sent: test it after.
+
+```json request
+{ "token": "123456:invented-token", "chat": "-1001234567890" }
+```
+
+```json answer
+{}
+```
+
+### `POST alerts/test`
+
+For an owner. It sends one message to the chat, at most once in 30 seconds: sooner gives `429` with `Retry-After`. The answer
+is `200` also when the message did not arrive. `reason` is then one of `not_set`, `unreadable`, `wrong_token`, `wrong_chat`,
+`not_started`, `blocked`, `not_a_member`, `moved`, `too_many`, `no_network`, `no_curl` and `other`, and `advice` says in a
+sentence or two what to do next. Neither holds what Telegram answered; that is in the log of the panel, without the token.
+
+```json answer
+{ "sent": true }
+```
+
+```json answer
+{ "sent": false, "reason": "wrong_chat", "advice": "what to do next" }
+```
+
+### `DELETE alerts`
+
+For an owner who gave the password a short while ago. The apps are watched on, and nobody is told.
 
 ```json answer
 {}
@@ -520,6 +596,10 @@ An important act. Nothing of the stack is touched; an address of a settings file
 
 `stacks`, `stacks/<id>/...` and `problems` answer as for `orcargo web`; their shapes are typed in
 `webapp/src/orcargo/api.ts`. A stack created by Orcargo includes `"managed": true` in the list.
+
+Each entry of `problems` that is watched has `told`: whether somebody is told when it has a problem. An app made in the
+panel is watched without a `watch` part, and has `"told": false` until `POST alerts` sets a chat. A stack that is not to be
+watched has `"watch": "unset"` and no `told`.
 
 `GET stacks/<id>/services`, for an admin, lists the services of the Compose file with the ports it names, to choose from:
 `[{"name": "web", "ports": [8080], "on_host": false}]`.

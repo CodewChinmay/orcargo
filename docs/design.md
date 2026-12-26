@@ -300,7 +300,8 @@ terminal or a crash ends the page and not a migration.
 - The last 50 changes are kept, with at most 50,000 lines each. The history of versions stays a file of its own, because an update in a
   terminal has no such file.
 
-Builds and backups will run the same way.
+A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
+`orcargo.yaml`. Builds will run the same way.
 
 ### One program for every stack
 
@@ -331,6 +332,11 @@ Builds and backups will run the same way.
   two opened the port is a value of its own (`serve::Port`), because sessions must end when the program opened it itself.
 - **`problems` reads what the watching program wrote down** and asks Docker nothing. It says `on`, `behind`, `paused` (a change
   runs), `off` (nobody watches, so nothing is known) or `unset`. Only what is watched has problems in it.
+- **An app made in the panel is watched because it is one,** not because of a `watch` part in its generated files: those
+  files stay as the app's source made them, and an app made before this rule is watched too. Its chat is one row of the
+  database, sealed, that an owner sets on the page; the thread that watches reads it before every look. Without a chat the
+  app is watched all the same and `problems` says `"told": false`. A stack that was added in the terminal uses only the
+  `watch` part of its own file.
 - **`SIGTERM` and `SIGINT` end it.** A change is a program of its own in its own process group and goes on. A message that was not
   sent waits in its file.
 - **Text of programs has a type of its own** (`ProgramText`). One place decides for an answer whether it is written or replaced by

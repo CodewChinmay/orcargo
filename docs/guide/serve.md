@@ -11,6 +11,7 @@ orcargo serve                          # keeps running
 `serve` takes every stack of [the list](stacks.md):
 
 - it runs the [alerts](alerts.md) of each one that has a `watch` part, in place of one `orcargo watch` for each;
+- it watches every [app made in the panel](alerts.md#apps-made-in-the-panel), and tells the chat that an owner set there;
 - it serves the page on `127.0.0.1:7410` (`--port` takes another), for [people with an account](people.md).
 
 Run it as the same user as `orcargo stacks add`: each user has a list of their own. A stack you add or remove counts within seconds, and so does a change in an `orcargo.yaml`. A change of the bot or the chat in the
@@ -31,7 +32,7 @@ Sign in with your name and password, and the code of your authenticator app when
 | Stacks | Every stack of the list, and at a glance which one is not well. Open one for [all that the page can do with it](browser.md) |
 | Addresses | Every [name of a stack](addresses.md) with its link and state, the gateway, and adding and removing names. Everybody reads; admins and owners change |
 | Activity | What was done on the stacks and to the panel, newest first: who, what, when, and how it ended |
-| Problems | What the alerts see now, since when, how many messages wait, and whether a stack is watched at all. The menu has a mark when there are some |
+| Problems | What the alerts see now, since when, how many messages wait, whether a stack is watched at all, and whether somebody is told. The menu has a mark when there are some |
 | People | Invite, change a role, reset, shut out, remove. For admins and owners |
 | Settings | Whether an authenticator app is required of everybody. For admins to read, for owners to change |
 | My account | Your password, authenticator app, the places where you are signed in, and your keys for programs |

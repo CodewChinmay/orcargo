@@ -7,7 +7,7 @@ use crate::config::Stack;
 use crate::history::{self, Event, HistoryError};
 use crate::lock::{self, LockError};
 use crate::machine::Machine;
-use crate::{probe, status};
+use crate::{catalogue, probe, status};
 
 /// Why a backup could not run or be verified.
 #[derive(Debug, Error)]
@@ -32,6 +32,18 @@ pub enum BackupError {
     Unverified,
 }
 
+/// The command that makes a backup now, when the environment has one.
+pub(crate) fn command(stack: &Stack) -> Option<&str> {
+    let command = stack.settings.backup.as_ref()?.command.as_deref()?;
+    (!command.trim().is_empty()).then_some(command)
+}
+
+/// Whether a backup is known to stop the app while it runs. Only the command that Orcargo itself
+/// writes for a catalogue app is known; what somebody else wrote is not guessed at.
+pub(crate) fn stops_app(stack: &Stack) -> bool {
+    command(stack) == Some(catalogue::BACKUP)
+}
+
 /// Makes and verifies a backup under the stack's change lock. Records its start before running
 /// the configured command. Returns the reported time of the new backup.
 ///
@@ -48,15 +60,11 @@ pub(crate) fn under_lock(
     by: Option<Asker>,
     final_backup: bool,
 ) -> Result<u64, BackupError> {
+    let command = command(stack).ok_or(BackupError::NoCommand)?;
     let backup = stack
         .settings
         .backup
         .as_ref()
-        .ok_or(BackupError::NoCommand)?;
-    let command = backup
-        .command
-        .as_deref()
-        .filter(|command| !command.trim().is_empty())
         .ok_or(BackupError::NoCommand)?;
     let settings = probe::settings(stack, machine).map_err(BackupError::Settings)?;
     let started = machine.now();
@@ -83,4 +91,48 @@ pub(crate) fn under_lock(
         },
     )?;
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogue::Recipe;
+    use crate::config;
+
+    fn stack(name: &str, environment: &str) -> Stack {
+        let folder =
+            std::env::temp_dir().join(format!("orcargo-backup-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(config::FILE_NAME);
+        let text = format!(
+            "version: 1\nname: shop\nenvironments:\n  dev:\n    compose_file: compose.yaml\n    env_file: .env\n{environment}"
+        );
+        std::fs::write(&path, text).unwrap();
+        let stack = config::load(&path, None).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        stack
+    }
+
+    #[test]
+    fn only_the_command_orcargo_wrote_is_known_to_stop_the_app() {
+        let catalogue = stack("catalogue", &Recipe::Valkey.generate().unwrap().settings);
+        assert!(command(&catalogue).is_some());
+        assert!(stops_app(&catalogue));
+
+        let own =
+            "    backup: {max_age: 1d, last_backup_command: ./last.sh, command: ./backup.sh}\n";
+        let own = stack("own", own);
+        assert_eq!(command(&own), Some("./backup.sh"));
+        assert!(!stops_app(&own));
+
+        for none in [
+            "",
+            "    backup: {max_age: 1d, last_backup_command: ./last.sh}\n",
+            "    backup: {max_age: 1d, last_backup_command: ./last.sh, command: ' '}\n",
+        ] {
+            let none = stack("none", none);
+            assert_eq!(command(&none), None);
+            assert!(!stops_app(&none));
+        }
+    }
 }

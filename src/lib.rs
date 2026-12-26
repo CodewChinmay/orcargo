@@ -6,6 +6,7 @@
 pub mod accounts;
 pub mod act;
 pub mod addresses;
+mod alerts;
 pub mod apps;
 pub mod asker;
 pub mod backup;

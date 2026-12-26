@@ -230,6 +230,7 @@ fn start(folders: &Folders, world: &Arc<World>) -> u16 {
         reread: Duration::from_millis(50),
         launch: Box::new(|_, _, _, _| unreachable!("nothing is changed here")),
         accounts: None,
+        apps_every: serve::APPS_EVERY,
         port: serve::Port::Own,
         stopping: Box::new(|| {}),
     };

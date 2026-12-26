@@ -179,6 +179,7 @@ fn serve_again(world: &World, port: serve::Port) -> Result<u16, String> {
         port,
         stopping: Box::new(|| {}),
         accounts: Some(accounts.clone()),
+        apps_every: serve::APPS_EVERY,
     };
     let (ended, end) = mpsc::channel();
     std::thread::spawn(move || {
@@ -682,4 +683,77 @@ fn a_look_that_hangs_holds_up_neither_the_list_nor_a_change() {
     let now = world.ok("GET", "addresses", &owner, &Value::Null);
     assert_eq!(now.get("before_a_change"), None, "{now}");
     assert!(now.to_string().contains("new.localhost"), "{now}");
+}
+
+/// The folder of the one app that was made in this world.
+fn app_folder(world: &World) -> std::path::PathBuf {
+    let data = world.folder.data();
+    let mut apps = std::fs::read_dir(&data)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            name.starts_with("orcargo-app-")
+        });
+    let app = apps.next().unwrap();
+    assert!(apps.next().is_none());
+    app
+}
+
+#[test]
+fn an_app_from_an_image_with_a_tag_can_be_updated_and_one_with_a_digest_stays() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let image = "registry.example.com:5000/team/app:1.4";
+    let body = json!({ "name": "site", "image": image });
+    let made = world.ok("POST", "apps/image", &ann, &body);
+    assert_eq!(made["can_update"], true);
+    let folder = app_folder(&world);
+    let stack = crate::config::load(&folder.join(crate::config::FILE_NAME), None).unwrap();
+    let set = &stack.settings;
+    assert_eq!(set.version_setting.as_deref(), Some("APP_VERSION"));
+    let update = set.update.as_ref().unwrap();
+    assert_eq!(
+        update.before_migrate.last().map(String::as_str),
+        Some("docker compose pull app")
+    );
+    assert_eq!(update.migrate, [""; 0]);
+    assert_eq!(update.after_migrate, ["docker compose up -d app"]);
+    // Nothing promises a backup or a way to put data back.
+    assert!(set.backup.is_none() && set.rollback.restore_database.is_empty());
+    assert!(update.before_migrate.concat().contains("no backup"));
+
+    let compose = std::fs::read_to_string(folder.join("compose.yaml")).unwrap();
+    assert!(
+        compose.contains("image: \"registry.example.com:5000/team/app:${APP_VERSION:?}\"\n"),
+        "{compose}"
+    );
+    // A variable of the owner leaves the version where an update finds and changes it.
+    let path = format!("stacks/{}/variables", made["number"]);
+    let variable = json!({ "name": "KEY", "value": "synthetic", "secret": false });
+    world.ok("POST", &path, &ann, &variable);
+    let version = json!({ "name": "APP_VERSION", "value": "2", "secret": false });
+    let reply = world.send("POST", &path, Some(&ann.token), &version.to_string());
+    assert_eq!(reply.status, 400, "{}", reply.body);
+    let env = std::fs::read_to_string(folder.join(".env")).unwrap();
+    let next = crate::version::with(&env, "APP_VERSION", &"1.5".parse().unwrap()).unwrap();
+    assert!(next.starts_with("APP_VERSION=1.5\n") && next.contains("KEY="));
+    std::fs::remove_dir_all(&folder).unwrap();
+
+    let pinned = format!(
+        "registry.example.com/team/app:1.4@sha256:{}",
+        "a".repeat(64)
+    );
+    let body = json!({ "name": "pinned", "image": pinned });
+    let made = world.ok("POST", "apps/image", &ann, &body);
+    assert_eq!(made["can_update"], false);
+    let folder = app_folder(&world);
+    let stack = crate::config::load(&folder.join(crate::config::FILE_NAME), None).unwrap();
+    assert!(stack.settings.version_setting.is_none() && stack.settings.update.is_none());
+    let compose = std::fs::read_to_string(folder.join("compose.yaml")).unwrap();
+    assert!(
+        compose.contains(&format!("image: \"{pinned}\"\n")),
+        "{compose}"
+    );
+    assert_eq!(std::fs::read_to_string(folder.join(".env")).unwrap(), "");
 }

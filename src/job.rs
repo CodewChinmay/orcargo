@@ -15,11 +15,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::act::{self, Action};
 use crate::asker::Asker;
+use crate::backup;
 use crate::config::Stack;
 use crate::history;
 use crate::lock;
 use crate::machine::Machine;
 use crate::text::ProgramText;
+use crate::time::utc;
 use crate::update::{self, Database, Person};
 use crate::version::Version;
 
@@ -45,6 +47,9 @@ pub enum Order {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChangeOrder {
+    /// `orcargo backup`: the backup command of the settings file, and no other. It has no fields,
+    /// and as a variant with braces it refuses any that are sent.
+    Backup {},
     /// Take the final backup and remove a managed app's containers.
     RemoveApp {
         /// The name the owner typed.
@@ -77,6 +82,10 @@ impl Order {
         matches!(self, Self::Change(ChangeOrder::RemoveApp { .. }))
     }
 
+    pub(crate) const fn is_backup(&self) -> bool {
+        matches!(self, Self::Change(ChangeOrder::Backup {}))
+    }
+
     /// What the person sees as its name.
     #[must_use]
     pub fn title(&self) -> String {
@@ -89,6 +98,7 @@ impl Order {
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Rollback { .. }) => "Go back".to_owned(),
             Self::Change(ChangeOrder::RemoveApp { .. }) => "Remove app".to_owned(),
+            Self::Change(ChangeOrder::Backup {}) => "Back up".to_owned(),
         }
     }
 
@@ -116,6 +126,13 @@ impl Order {
             }
             Self::Change(ChangeOrder::RemoveApp { name }) => {
                 act::remove(stack, machine, person, name).map_err(|error| error.to_string())
+            }
+            Self::Change(ChangeOrder::Backup {}) => {
+                person.show("Making a backup.");
+                let made = backup::under_lock(stack, machine, person.asker(), false)
+                    .map_err(|error| error.to_string())?;
+                person.show(&format!("Backup made at {}.", utc(made)));
+                Ok(())
             }
         }
     }

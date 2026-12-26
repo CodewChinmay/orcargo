@@ -561,14 +561,44 @@ fn restore(
 fn stuck(change: &Change, from: &Version, reason: &str) -> Result<UpdateError, HistoryError> {
     change.finish(Ending::Failed, reason)?;
     let moment = change.before.map(utc).unwrap_or_default();
+    // A choice that this stack has no steps for is not offered.
+    let restore = if change.stack.settings.rollback.restore_database.is_empty() {
+        format!(
+            "No `rollback.restore_database` steps are set, so Orcargo cannot put the data back.\n  \
+             Where {from} needs the data of {moment}, put that back yourself first."
+        )
+    } else {
+        format!(
+            "3. orcargo rollback --database restore   The database goes back to {moment} first;\n     \
+             everything written since then is lost."
+        )
+    };
     Ok(UpdateError::Failed(format!(
         "{reason}\n\n\
          The database may have changed, so Orcargo does not go back by itself. Choose:\n  \
          1. Fix the cause and run the update again, to this version or a newer one.\n  \
          2. orcargo rollback --database keep      {from} starts on the database as it is now.\n  \
-         3. orcargo rollback --database restore   The database goes back to {moment} first;\n     \
-         everything written since then is lost."
+         {restore}"
     )))
+}
+
+/// The choices about the database when going back, as far as the stack has steps for them.
+fn choices(stack: &Stack, to: &Version, moment: &str) -> String {
+    if stack.settings.rollback.restore_database.is_empty() {
+        return format!(
+            "The update may have changed the database, and going back changes the code, not the data. \
+             No `rollback.restore_database` steps are set, so Orcargo cannot put the data back.\n  \
+             orcargo rollback --database keep      {to} starts on the database as it is now.\n                                         \
+             Only when {to} can work with it, or after you put the database back to {moment} yourself."
+        );
+    }
+    format!(
+        "The update may have changed the database, and going back changes the code, not the data. Choose:\n  \
+         orcargo rollback --database keep      {to} starts on the database as it is now.\n                                         \
+         Only when {to} can work with it, or after you put the database back yourself.\n  \
+         orcargo rollback --database restore   The database goes back to {moment} first;\n                                         \
+         everything written since then is lost."
+    )
 }
 
 /// Brings the stack back to the version before the last update.
@@ -629,15 +659,7 @@ pub fn rollback(
         }
         (false, _) => Database::Keep,
         (true, Some(database)) => database,
-        (true, None) => {
-            return Err(UpdateError::Failed(format!(
-                "The update may have changed the database, and going back changes the code, not the data. Choose:\n  \
-                 orcargo rollback --database keep      {to} starts on the database as it is now.\n                                         \
-                 Only when {to} can work with it, or after you put the database back yourself.\n  \
-                 orcargo rollback --database restore   The database goes back to {moment} first;\n                                         \
-                 everything written since then is lost."
-            )));
-        }
+        (true, None) => return Err(UpdateError::Failed(choices(stack, &to, &moment))),
     };
     let restore = &stack.settings.rollback.restore_database;
     let question = if database == Database::Restore {

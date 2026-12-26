@@ -18,7 +18,7 @@ use crate::probe;
 use crate::report::{Finding, Outcome, Service};
 use crate::settings::Settings;
 use crate::status;
-use crate::telegram::{Chat, ChatError};
+use crate::telegram::{Chat, ChatError, SendError};
 use crate::text::ProgramText;
 use crate::time::utc;
 use crate::units::Length;
@@ -37,6 +37,9 @@ const LATE: u64 = 5 * 60;
 const LONGEST_MESSAGE: usize = 3_500;
 /// The most lines that wait while nothing can be sent.
 const MOST_WAITING: usize = 100;
+/// The time between two looks at a stack whose settings file does not say it: an app made in the
+/// panel. The same as the settings file gives when it leaves the time out.
+pub const EVERY: Duration = Duration::from_secs(60);
 
 /// Why watching cannot start.
 #[derive(Debug, Error)]
@@ -55,7 +58,7 @@ pub enum WatchError {
     Log(String),
     /// The Telegram test could not be sent.
     #[error(transparent)]
-    Send(#[from] crate::telegram::SendError),
+    Send(#[from] SendError),
 }
 
 impl From<LogError> for WatchError {
@@ -182,6 +185,7 @@ enum Look {
 pub struct Watcher<'a> {
     stack: &'a Stack,
     machine: &'a dyn Machine,
+    /// The chat that receives Telegram alerts, when one is configured.
     chat: Option<Chat>,
     logs: Option<LogWatch<'a>>,
     memory: Memory,
@@ -225,6 +229,26 @@ impl<'a> Watcher<'a> {
         })
     }
 
+    /// Watches a stack whose settings file has no `watch` part: an app made in the panel. Nobody
+    /// is told until [`Watcher::tell_through`] gives a chat.
+    #[must_use]
+    pub fn of_app(stack: &'a Stack, machine: &'a dyn Machine) -> Self {
+        Self {
+            stack,
+            machine,
+            chat: None,
+            logs: None,
+            memory: remembered(stack, machine),
+            slow: None,
+            data: None,
+        }
+    }
+
+    /// From now on this chat is told, or nobody.
+    pub fn tell_through(&mut self, chat: Option<Chat>) {
+        self.chat = chat;
+    }
+
     /// Also looks at the certificates of the addresses that the gateway of this data folder serves.
     #[must_use]
     pub fn names_in(mut self, data: PathBuf) -> Self {
@@ -237,6 +261,9 @@ impl<'a> Watcher<'a> {
     /// # Errors
     /// Why it did not.
     pub fn test(&self) -> Result<(), WatchError> {
+        if self.chat.is_none() && self.logs.is_none() {
+            return Err(SendError::NoChat.into());
+        }
         if let Some(chat) = &self.chat {
             chat.send(
                 self.machine,
@@ -464,9 +491,6 @@ impl<'a> Watcher<'a> {
     }
 
     fn tell(&mut self, time: u64, text: String) {
-        if self.chat.is_none() {
-            return;
-        }
         self.memory.waiting.push(Line { time, text });
         let extra = self.memory.waiting.len().saturating_sub(MOST_WAITING);
         self.memory.waiting.drain(..extra);
@@ -475,6 +499,13 @@ impl<'a> Watcher<'a> {
     /// Sends what waits. What does not arrive waits for the next look.
     fn send(&mut self, log: &mut Vec<String>) {
         let Some(chat) = &self.chat else {
+            // Not kept for a chat that may be set much later: it would then get old news at once.
+            log.extend(
+                self.memory
+                    .waiting
+                    .drain(..)
+                    .map(|line| format!("nobody is told: {}", line.text)),
+            );
             return;
         };
         while !self.memory.waiting.is_empty() {
