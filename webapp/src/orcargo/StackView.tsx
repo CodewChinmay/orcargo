@@ -369,8 +369,10 @@ export function StackView({
           ) : null}
           {stack.can_update ? null : stack.managed ? (
             <p className={s.empty}>
-              This app stays at the version it was made with. Updating an app that was made on this
-              page is not offered yet.
+              This app stays at the image it was made with, so no update is offered. That is so for
+              an image named by its digest, and for an app made by an earlier version of Orcargo.
+              The page “Apps made by Orcargo” of the documentation (docs/apps.md) says how to move
+              on.
             </p>
           ) : (
             <p className={s.empty}>
@@ -830,6 +832,11 @@ function UpdateWindow({
           and waits until the new version answers well. Whether those steps make a backup or change
           the database depends on the stack: the page does not know. The stack may stop meanwhile.
           If it fails before the database can change, the old version starts again by itself.
+        </p>
+        <p className={s.quiet}>
+          {stack.can_backup
+            ? "A backup command is set for this stack. That alone does not mean this update runs it."
+            : "No backup command is set for this stack in Orcargo."}
         </p>
         <Flow label="What an update does" stages={AHEAD} upright />
       </form>
