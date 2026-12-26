@@ -36,6 +36,7 @@ use orcargo::{apps, check, compose_app, config, job, lock, review, status, trust
 mod drill_command;
 mod gateway_command;
 mod service_command;
+mod tunnel_command;
 
 /// Checks, shows and updates Docker Compose stacks.
 ///
@@ -105,6 +106,10 @@ enum Command {
         #[command(flatten)]
         options: Act,
     },
+    /// Forward a private database TCP port from the stack's Linux host
+    Tunnel(tunnel_command::Open),
+    #[command(hide = true)]
+    TunnelEndpoint(tunnel_command::Endpoint),
     /// From a laptop: send the files of a version to the server, and update or install there
     Deploy {
         /// The version; its git tag must exist here
@@ -1062,6 +1067,8 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Install { version, options } => change(&options, |stack, machine, terminal| {
             update::install(stack, machine, terminal, &version)
         }),
+        Command::Tunnel(options) => options.run(),
+        Command::TunnelEndpoint(options) => options.run(),
         Command::Deploy {
             version,
             server,
