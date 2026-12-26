@@ -69,6 +69,15 @@ enum Command {
     Status(Look),
     /// Which version ran when, and how each change or backup ended. Changes nothing
     History(Look),
+    /// Print a JSON inventory of this stack's image, port, mount and variable declarations
+    Export(Place),
+    /// Compare this stack's declarations against an exported manifest
+    Plan {
+        /// A file written by `orcargo export`
+        baseline: PathBuf,
+        #[command(flatten)]
+        place: Place,
+    },
     /// Make a backup now and verify that a new backup was reported
     Backup(Place),
     /// Go to another version: check, back up, migrate, start, wait until healthy
@@ -1007,6 +1016,19 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             } else {
                 print(&history.text())?;
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Export(place) => {
+            let (stack, machine) = open(&place)?;
+            let manifest = orcargo::manifest::Manifest::export(&stack, &machine)?;
+            print(&(serde_json::to_string_pretty(&manifest)? + "\n"))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Plan { baseline, place } => {
+            let (stack, machine) = open(&place)?;
+            let baseline = orcargo::manifest::Manifest::read(&baseline, &machine)?;
+            let current = orcargo::manifest::Manifest::export(&stack, &machine)?;
+            print(&(serde_json::to_string_pretty(&current.plan(&baseline))? + "\n"))?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Backup(place) => {

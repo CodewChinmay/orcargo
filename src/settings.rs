@@ -37,6 +37,10 @@ pub struct Difference {
 }
 
 impl Settings {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
     /// Reads the text of an env file. As in Compose, the last line of a name wins.
     #[must_use]
     pub fn parse(text: &str) -> Self {

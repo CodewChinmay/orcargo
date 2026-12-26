@@ -308,6 +308,26 @@ pub fn project(stack: &Stack, machine: &dyn Machine) -> Result<Project, String> 
     .map_err(|error| format!("cannot read the answer of docker compose config: {error}"))
 }
 
+/// The declared Compose model, before substituting variables or resolving service dotenv files.
+/// The answer may still hold literal values from the Compose file and stays inside the program.
+pub(crate) fn declarations(stack: &Stack, machine: &dyn Machine) -> Result<String, String> {
+    compose(
+        stack,
+        machine,
+        &[
+            "--profile",
+            "*",
+            "config",
+            "--format",
+            "json",
+            "--no-interpolate",
+            "--no-env-resolution",
+            "--no-path-resolution",
+        ],
+        LIMIT,
+    )
+}
+
 /// The exact container IDs for a Compose project, refusing a project shared with another folder.
 pub(crate) fn owned_container_ids(
     stack: &Stack,
