@@ -52,3 +52,67 @@ of the bot or chat, needs `systemctl restart orcargo`. With another scheduler, s
 - **A good backup or certificate is looked at again after 15 minutes,** not every minute.
 - **A server cannot report its own death.** Let something on another machine look at your address too.
 - Telegram receives the names of your stack and services, and the short messages `orcargo status` shows.
+
+## Log error alerts
+
+Opt in per environment. List the Compose services whose Docker logs Orcargo
+may read. Use Telegram, a JSON webhook, or both. A webhook-only configuration
+sends log events and keeps health observations in the panel.
+
+```yaml
+    watch:
+      every: 10s
+      telegram:
+        token_setting: ALERT_BOT_TOKEN
+        chat_setting: ALERT_CHAT_ID
+      logs:
+        services: [app, jobs]
+        webhook:
+          url_setting: INCIDENT_WEBHOOK_URL
+          token_setting: INCIDENT_WEBHOOK_TOKEN
+```
+
+Put the webhook URL and bearer token in the stack's private env file. Use
+HTTPS for another machine. For a receiver on the same host, a URL such as
+`http://127.0.0.1:8088/incidents` also works. The receiver gets a POST with
+`Content-Type: application/json` and `Authorization: Bearer …`. Respond
+with a 2xx status once the event has been durably accepted.
+
+The watcher recognizes explicit error and critical-family levels in JSON
+and text prefixes, including `ERROR:` and timestamped `production.ERROR:`.
+It reads stdout and stderr from the configured services, so point the
+application logger there. Each look groups matching records by container
+and severity. It starts with new logs when first enabled, resumes saved
+positions after restart, and caps each scan at 501 lines per container.
+When a scan reaches that limit, earlier records in the window may be missing.
+Shorter intervals or an external log collector suit very busy services.
+
+Events carry a schema version, kind, stable ID, stack, environment, service,
+severity, timestamp in UTC, and occurrence count. A webhook retry can deliver
+the same ID again. Deduplicate by ID. Pending deliveries are kept in
+`.orcargo/<env>/log-watch.json`. A failing destination retries separately.
+Up to 100 events can wait before scanning pauses.
+
+```json
+{
+  "format": 1,
+  "kind": "log_error",
+  "id": "a stable event ID",
+  "stack": "shop",
+  "environment": "production",
+  "service": "app",
+  "level": "error",
+  "first_seen": "2026-01-01T12:00:00.000000000Z",
+  "count": 3
+}
+```
+
+The default sends metadata only. A workspace owner can opt into one short
+sample per event with `watch.logs.include_excerpt: true`. Orcargo redacts
+known settings and cleans the text. Send excerpts only to a trusted receiver
+because application output can contain customer data and unknown secrets.
+
+`orcargo watch --once` performs one look. `orcargo watch --test` sends a
+Telegram test message when configured and a webhook event of kind `test`.
+Consumers that create incidents should accept only `log_error` events.
+See [From alerts to hotfixes](incident-response.md) for CI and AI consumers.

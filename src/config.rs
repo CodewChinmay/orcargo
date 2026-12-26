@@ -185,7 +185,32 @@ pub struct WatchConfig {
     #[serde(default = "one_minute")]
     pub every: Length,
     /// The chat that gets the alerts.
-    pub telegram: TelegramConfig,
+    pub telegram: Option<TelegramConfig>,
+    /// Opt-in reporting of error records from named Compose services.
+    pub logs: Option<LogWatchConfig>,
+}
+
+/// Which services to read and what to send from their logs.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogWatchConfig {
+    /// Compose service names whose Docker logs may be read.
+    pub services: Vec<String>,
+    /// Include one short, sanitized example message per batch.
+    #[serde(default)]
+    pub include_excerpt: bool,
+    /// An optional second destination for log events.
+    pub webhook: Option<LogWebhookConfig>,
+}
+
+/// Where the URL and authentication for the log webhook are kept.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogWebhookConfig {
+    /// The env setting holding the receiver URL.
+    pub url_setting: String,
+    /// The env setting holding the receiver's bearer token.
+    pub token_setting: String,
 }
 
 /// Which settings in the env file hold the bot and the chat. The values themselves do not belong in
@@ -280,9 +305,20 @@ impl Environment {
         }
         if let Some(watch) = &self.watch {
             let reason = if self.env_file.is_none() {
-                Some("`env_file` is missing, and the bot and the chat are named there")
+                Some("`env_file` is missing, and alert settings are kept there")
             } else if watch.every.0 < std::time::Duration::from_secs(10) {
                 Some("`every` must be at least 10s")
+            } else if watch.telegram.is_none()
+                && watch
+                    .logs
+                    .as_ref()
+                    .is_none_or(|logs| logs.webhook.is_none())
+            {
+                Some("set `telegram` or `logs.webhook`")
+            } else if watch.logs.as_ref().is_some_and(|logs| {
+                logs.services.is_empty() || logs.services.iter().any(String::is_empty)
+            }) {
+                Some("`logs.services` must name at least one Compose service")
             } else {
                 None
             };

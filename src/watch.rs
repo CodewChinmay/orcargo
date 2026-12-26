@@ -12,6 +12,7 @@ use crate::config::Stack;
 use crate::gateway;
 use crate::history;
 use crate::lock;
+use crate::log_watch::{self, LogError, LogWatch};
 use crate::machine::Machine;
 use crate::probe;
 use crate::report::{Finding, Outcome, Service};
@@ -49,6 +50,18 @@ pub enum WatchError {
     /// The chat cannot be used.
     #[error(transparent)]
     Chat(#[from] ChatError),
+    /// The log alert configuration, delivery or state could not be used.
+    #[error("{0}")]
+    Log(String),
+    /// The Telegram test could not be sent.
+    #[error(transparent)]
+    Send(#[from] crate::telegram::SendError),
+}
+
+impl From<LogError> for WatchError {
+    fn from(error: LogError) -> Self {
+        Self::Log(error.to_string())
+    }
 }
 
 /// One problem that is there now.
@@ -119,7 +132,14 @@ pub fn alerts(stack: &Stack, machine: &dyn Machine) -> Alerts {
     let memory = remembered(stack, machine);
     Alerts {
         looked: (memory.looked > 0).then_some(memory.looked),
-        waiting: memory.waiting.len(),
+        waiting: memory.waiting.len().saturating_add(
+            stack
+                .settings
+                .watch
+                .as_ref()
+                .and_then(|watch| watch.logs.as_ref())
+                .map_or(0, |_| log_watch::waiting(stack, machine)),
+        ),
         problems: memory
             .problems
             .into_iter()
@@ -162,7 +182,8 @@ enum Look {
 pub struct Watcher<'a> {
     stack: &'a Stack,
     machine: &'a dyn Machine,
-    chat: Chat,
+    chat: Option<Chat>,
+    logs: Option<LogWatch<'a>>,
     memory: Memory,
     /// The last slow answers, and when they were given.
     slow: Option<(u64, Vec<Finding>)>,
@@ -182,12 +203,22 @@ impl<'a> Watcher<'a> {
             .as_ref()
             .ok_or_else(|| WatchError::NotSet(stack.environment.clone()))?;
         let settings = probe::settings(stack, machine).map_err(WatchError::EnvFile)?;
-        let chat = Chat::new(&config.telegram, settings)?;
+        let logs = config
+            .logs
+            .as_ref()
+            .map(|logs| LogWatch::new(stack, machine, logs, &settings))
+            .transpose()?;
+        let chat = config
+            .telegram
+            .as_ref()
+            .map(|telegram| Chat::new(telegram, settings))
+            .transpose()?;
         let memory = remembered(stack, machine);
         Ok(Self {
             stack,
             machine,
             chat,
+            logs,
             memory,
             slow: None,
             data: None,
@@ -205,11 +236,17 @@ impl<'a> Watcher<'a> {
     ///
     /// # Errors
     /// Why it did not.
-    pub fn test(&self) -> Result<(), crate::telegram::SendError> {
-        self.chat.send(
-            self.machine,
-            &format!("{}\nThis is a test. Alerts arrive here.", self.title()),
-        )
+    pub fn test(&self) -> Result<(), WatchError> {
+        if let Some(chat) = &self.chat {
+            chat.send(
+                self.machine,
+                &format!("{}\nThis is a test. Alerts arrive here.", self.title()),
+            )?;
+        }
+        if let Some(logs) = &self.logs {
+            logs.test(self.stack, self.machine)?;
+        }
+        Ok(())
     }
 
     /// Looks once, and sends what is new. The answer is what to write in the log.
@@ -228,6 +265,9 @@ impl<'a> Watcher<'a> {
         let before = self.memory.clone();
         self.send(&mut log);
         self.save(&before, &mut log);
+        if let Some(logs) = &mut self.logs {
+            logs.look(self.stack, self.machine, self.chat.as_ref(), &mut log);
+        }
         log
     }
 
@@ -424,6 +464,9 @@ impl<'a> Watcher<'a> {
     }
 
     fn tell(&mut self, time: u64, text: String) {
+        if self.chat.is_none() {
+            return;
+        }
         self.memory.waiting.push(Line { time, text });
         let extra = self.memory.waiting.len().saturating_sub(MOST_WAITING);
         self.memory.waiting.drain(..extra);
@@ -431,6 +474,9 @@ impl<'a> Watcher<'a> {
 
     /// Sends what waits. What does not arrive waits for the next look.
     fn send(&mut self, log: &mut Vec<String>) {
+        let Some(chat) = &self.chat else {
+            return;
+        };
         while !self.memory.waiting.is_empty() {
             let now = self.machine.now();
             let mut text = self.title();
@@ -448,7 +494,7 @@ impl<'a> Watcher<'a> {
                 text.push_str(&line);
                 lines += 1;
             }
-            if let Err(error) = self.chat.send(self.machine, &text) {
+            if let Err(error) = chat.send(self.machine, &text) {
                 log.push(format!(
                     "{} waiting, not sent: {error}",
                     self.memory.waiting.len()

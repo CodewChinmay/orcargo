@@ -396,7 +396,7 @@ fn watch(place: &Place, once: bool, test: bool) -> anyhow::Result<ExitCode> {
     }
     if test {
         watcher.test()?;
-        print("Sent. Look in the chat.\n")?;
+        print("Sent the test alert. Check the configured destinations.\n")?;
         return Ok(ExitCode::SUCCESS);
     }
     let _lock = lock::hold(

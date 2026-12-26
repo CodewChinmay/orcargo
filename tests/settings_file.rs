@@ -108,7 +108,9 @@ fn everything() -> Value {
             "confirm": true,
             "update": {"before_migrate": ["a"], "migrate": ["b"], "after_migrate": ["c"]},
             "rollback": {"restore_database": ["d"], "start": ["e"]},
-            "watch": {"every": "1m", "telegram": {"token_setting": "T", "chat_setting": "C"}},
+            "watch": {"every": "1m", "telegram": {"token_setting": "T", "chat_setting": "C"},
+                      "logs": {"services": ["app"], "include_excerpt": false,
+                               "webhook": {"url_setting": "WEBHOOK_URL", "token_setting": "WEBHOOK_TOKEN"}}},
             "install": ["f"],
             "server": {"address": "shop", "folder": "/srv/shop", "tag_prefix": "v"},
             "routes": [{"name": "shop.localhost", "service": "web", "port": 8080}]
@@ -152,7 +154,7 @@ fn the_schema_and_the_types_know_the_same_settings() {
     let schema = schema();
     let mut found = Vec::new();
     objects(&schema, &schema, "", &mut found);
-    assert_eq!(found.len(), 12);
+    assert_eq!(found.len(), 14);
     for (at, node) in found {
         let named: BTreeSet<&str> = node["properties"]
             .as_object()

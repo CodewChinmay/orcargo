@@ -125,7 +125,7 @@ impl Chat {
 }
 
 /// A value in a settings file of `curl`.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let mut quoted = String::from("\"");
     for c in text.chars() {
         match c {

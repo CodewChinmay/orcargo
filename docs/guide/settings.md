@@ -101,6 +101,9 @@ Sizes are written like `500MB` or `10GB`, times like `30s`, `5m`, `26h` or `7d`.
 | `server.address` | `user@host`, or a name from `~/.ssh/config` | Give `--server` |
 | `server.folder` | The folder on the server, as a full path | Required in `server` |
 | `server.tag_prefix` | What stands before the version in a git tag | Nothing: the tag is `1.5.0` |
+| `watch.logs.services` | Compose services to observe for [log error alerts](alerts.md#log-error-alerts) | Log alerting is off |
+| `watch.logs.include_excerpt` | Include one short sanitized example in a log event | `false` |
+| `watch.logs.webhook.url_setting`, `watch.logs.webhook.token_setting` | Names of the env settings for the JSON receiver and bearer token | No webhook |
 | `routes` | The [addresses](addresses.md) of the stack, through the gateway | None |
 | `routes.name` | A name ending in `.localhost` for this machine, such as `shop.localhost`, or a public one for a [public gateway](addresses.md#on-a-server) | Required in a route |
 | `routes.service` | The service of the Compose file that takes the visitors | Required in a route |
