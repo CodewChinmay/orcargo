@@ -82,6 +82,10 @@ const TABLE: &[Line] = &[
     line("POST", "stacks/*/variables", From(Owner, false)),
     line("DELETE", "stacks/*/variables", From(Owner, false)),
     line("POST", "stacks/*/remove", From(Owner, false)),
+    line("GET", "alerts", From(Viewer, true)),
+    line("POST", "alerts", From(Owner, false)),
+    line("DELETE", "alerts", From(Owner, false)),
+    line("POST", "alerts/test", From(Owner, false)),
     line("GET", "addresses", From(Viewer, true)),
     line("POST", "addresses", From(Admin, false)),
     line("POST", "addresses/give", From(Admin, false)),
@@ -214,6 +218,7 @@ impl Cast {
             ("PATCH", "settings") => json!({ "authenticator_required": false }),
             ("POST", "apps/image") => json!({ "name": "site", "image": "nginx:1.28" }),
             ("POST", "apps/catalogue") => json!({ "name": "database", "recipe": "postgresql" }),
+            ("POST", "alerts") => json!({ "token": "123456:invented-token", "chat": "-42" }),
             ("POST", "addresses") => {
                 let stack = self.world.stack_with_addresses();
                 json!({ "stack": stack, "name": "new.localhost", "service": "web", "port": 8080 })
@@ -534,6 +539,12 @@ fn an_important_act_asks_for_the_password_again_after_10_minutes() {
             json!({ "stack": address, "name": "free.localhost" }),
         ),
         ("DELETE", "addresses/1".to_owned(), Value::Null),
+        (
+            "POST",
+            "alerts".to_owned(),
+            json!({ "token": "123456:invented-token", "chat": "-42" }),
+        ),
+        ("DELETE", "alerts".to_owned(), Value::Null),
         (
             "POST",
             "people".to_owned(),

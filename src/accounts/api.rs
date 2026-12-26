@@ -147,7 +147,7 @@ struct RemoveApp {
 struct Nothing {}
 
 #[derive(Serialize)]
-struct Done {}
+pub(super) struct Done {}
 
 #[derive(Serialize)]
 struct Hello {
@@ -314,6 +314,10 @@ pub(crate) fn answer<M: Machine + Sync>(
                 .map_err(variable_refusal)?;
             text(&Done {})
         }
+        (
+            Some(accounts),
+            Endpoint::Alerts | Endpoint::SetAlerts | Endpoint::RemoveAlerts | Endpoint::TestAlerts,
+        ) => accounts.alerts(request),
         (_, Endpoint::Addresses) => panel.addresses()?.list(person(request.caller)),
         (_, Endpoint::LookAtAddress(number)) => {
             nothing(request.body)?;
@@ -369,7 +373,7 @@ fn before(query: &str) -> Result<Option<At>, Refusal> {
         .ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "this is not a place in the list"))
 }
 
-fn read<T: DeserializeOwned>(body: &str) -> Result<T, Refusal> {
+pub(super) fn read<T: DeserializeOwned>(body: &str) -> Result<T, Refusal> {
     // Why it does not fit is not said: the reason can hold what was sent.
     serde_json::from_str(body).map_err(|_| {
         refuse(
@@ -379,14 +383,14 @@ fn read<T: DeserializeOwned>(body: &str) -> Result<T, Refusal> {
     })
 }
 
-fn nothing(body: &str) -> Result<(), Refusal> {
+pub(super) fn nothing(body: &str) -> Result<(), Refusal> {
     if body.is_empty() {
         return Ok(());
     }
     read::<Nothing>(body).map(drop)
 }
 
-fn text(value: &impl Serialize) -> Answer {
+pub(super) fn text(value: &impl Serialize) -> Answer {
     serde_json::to_string(value).map_err(|_| {
         refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -395,7 +399,7 @@ fn text(value: &impl Serialize) -> Answer {
     })
 }
 
-fn bad(why: &impl ToString) -> Refusal {
+pub(super) fn bad(why: &impl ToString) -> Refusal {
     refuse(StatusCode::BAD_REQUEST, why.to_string())
 }
 
@@ -477,7 +481,7 @@ fn variable_refusal(error: variables::Error) -> Refusal {
     }
 }
 
-fn session(caller: Option<&Caller>) -> Result<SessionId, Refusal> {
+pub(super) fn session(caller: Option<&Caller>) -> Result<SessionId, Refusal> {
     caller
         .and_then(|caller| caller.session)
         .ok_or_else(|| refuse(StatusCode::FORBIDDEN, "sign in as a person for this"))
@@ -528,7 +532,7 @@ fn begun(start: &SessionStart) -> Answer {
 
 impl Accounts {
     /// One transaction with the time of now.
-    fn change<T>(
+    pub(super) fn change<T>(
         &self,
         work: impl FnOnce(&Change<'_>, Moment) -> Result<T, AccessError>,
     ) -> Result<T, Refusal> {

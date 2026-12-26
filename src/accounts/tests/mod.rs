@@ -7,6 +7,7 @@
     reason = "a panic here is the failure report"
 )]
 
+mod alerts;
 mod attacks;
 mod every;
 mod flows;
@@ -104,6 +105,102 @@ impl Machine for Pretend {
         if let Some(act) = act {
             act();
         }
+        T
+    }
+}
+
+/// A pretend Telegram: what `curl` was given, and what it answers next.
+#[derive(Default)]
+struct Telegram {
+    /// The arguments and the input of every call.
+    calls: Mutex<Vec<(Vec<String>, String)>>,
+    /// What it answers; nothing set means that the message was taken.
+    answer: Mutex<Option<Result<Output, &'static str>>>,
+}
+
+impl Telegram {
+    /// From now on it answers with this result of `curl`.
+    fn answers(&self, success: bool, stdout: &str, stderr: &str) {
+        *self.answer.lock().unwrap() = Some(Ok(Output {
+            success,
+            stdout: stdout.to_owned(),
+            stderr: stderr.to_owned(),
+        }));
+    }
+
+    /// From now on this program is not installed.
+    fn misses(&self, program: &'static str) {
+        *self.answer.lock().unwrap() = Some(Err(program));
+    }
+
+    fn calls(&self) -> Vec<(Vec<String>, String)> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn feed(&self, program: &str, args: &[&str], input: &str) -> Result<Output, RunError> {
+        assert_eq!(program, "curl");
+        let args = args.iter().map(ToString::to_string).collect();
+        self.calls.lock().unwrap().push((args, input.to_owned()));
+        match self.answer.lock().unwrap().clone() {
+            None => Ok(Output {
+                success: true,
+                stdout: r#"{"ok":true,"result":{}}"#.to_owned(),
+                stderr: String::new(),
+            }),
+            Some(Ok(output)) => Ok(output),
+            Some(Err(program)) => Err(RunError::Missing(program.to_owned())),
+        }
+    }
+}
+
+/// The machine of the panel itself, which only sends to the pretend Telegram.
+struct Messenger(Arc<Telegram>);
+
+impl Machine for Messenger {
+    fn run(&self, _: &str, _: &[&str], _: Duration) -> Result<Output, RunError> {
+        unreachable!("a secret would be in the arguments")
+    }
+    fn feed(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &str,
+        _: Duration,
+    ) -> Result<Output, RunError> {
+        self.0.feed(program, args, input)
+    }
+    fn step(&self, _: &str, _: &[(&str, &str)], _: &mut dyn FnMut(&str)) -> Result<bool, RunError> {
+        unreachable!()
+    }
+    fn read(&self, _: &Path) -> std::io::Result<String> {
+        unreachable!()
+    }
+    fn replace(&self, _: &Path, _: &str) -> std::io::Result<()> {
+        unreachable!()
+    }
+    fn create(&self, _: &Path, _: &str) -> std::io::Result<()> {
+        unreachable!()
+    }
+    fn list(&self, _: &Path) -> std::io::Result<Vec<String>> {
+        unreachable!()
+    }
+    fn append(&self, _: &Path, _: &str) -> std::io::Result<()> {
+        unreachable!()
+    }
+    fn has_variable(&self, _: &str) -> bool {
+        false
+    }
+    fn locked(&self, _: &Path) -> bool {
+        false
+    }
+    fn wait(&self, _: Duration) {}
+    fn exists(&self, _: &Path) -> bool {
+        false
+    }
+    fn port_in_use(&self, _: &str, _: u16) -> bool {
+        false
+    }
+    fn now(&self) -> u64 {
         T
     }
 }
@@ -286,6 +383,8 @@ struct World {
     server: Server,
     accounts: Arc<Accounts>,
     clock: Arc<AtomicU64>,
+    /// Where a test message of the alerts goes.
+    telegram: Arc<Telegram>,
     folder: Folder,
 }
 
@@ -300,12 +399,14 @@ impl World {
         let clock = Arc::new(AtomicU64::new(T));
         let theirs = clock.clone();
         let data = folder.data();
+        let telegram = Arc::<Telegram>::default();
+        let messenger = Messenger(telegram.clone());
         let (server, accounts) = Server::start(
             &folder,
             |port| {
                 let now = move || theirs.load(Ordering::SeqCst);
                 let accounts = Accounts::with_gate(&data, port, gate, now).unwrap();
-                Some(Arc::new(accounts))
+                Some(Arc::new(accounts.sending_through(messenger)))
             },
             |accounts| Box::new(accounts.unwrap().clone()),
         );
@@ -313,6 +414,7 @@ impl World {
             server,
             accounts: accounts.unwrap(),
             clock,
+            telegram,
             folder,
         }
     }

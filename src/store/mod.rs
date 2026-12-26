@@ -7,6 +7,7 @@
 
 mod access;
 mod activity;
+mod alerts;
 mod apps;
 mod folder;
 mod gateway;
@@ -31,6 +32,8 @@ use thiserror::Error;
 
 pub use access::AccessError;
 pub use activity::{Activity, What};
+#[cfg(test)]
+pub(crate) use alerts::TEST_EVERY as ALERT_TEST_EVERY;
 pub use folder::{data_folder, data_folder_here, FOLDER_VARIABLE};
 pub use gateway::{Added, Certificate};
 pub use keys::{KeyHolder, KeyInfo};

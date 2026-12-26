@@ -179,6 +179,7 @@ fn serve_again(world: &World, port: serve::Port) -> Result<u16, String> {
         port,
         stopping: Box::new(|| {}),
         accounts: Some(accounts.clone()),
+        apps_every: serve::APPS_EVERY,
     };
     let (ended, end) = mpsc::channel();
     std::thread::spawn(move || {
