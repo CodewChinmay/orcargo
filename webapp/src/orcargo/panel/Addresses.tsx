@@ -67,7 +67,7 @@ export function Addresses({
       const wait = looked.dns_again_in_seconds;
       if (wait !== undefined) {
         setSaid({
-          title: `Looked at ${one.name}`,
+          title: `Checked ${one.name}`,
           next: `DNS was asked less than a minute ago, and is not asked again for ${wait} s.`,
         });
       }
@@ -85,7 +85,7 @@ export function Addresses({
         actions={
           <>
             <Button tone="quiet" onClick={look.again} disabled={look.looking}>
-              {look.looking ? "Looking…" : "Look again"}
+              {look.looking ? "Refreshing…" : "Refresh"}
             </Button>
             {admin ? (
               <Button
@@ -104,7 +104,7 @@ export function Addresses({
         }
       />
       {look.problem ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {look.problem}
         </Callout>
       ) : null}
@@ -120,7 +120,9 @@ export function Addresses({
       ) : null}
       {names?.seen_seconds_ago !== undefined ? (
         <p className={s.quiet}>
-          {names.seen_seconds_ago < 5 ? "Seen just now" : `Seen ${names.seen_seconds_ago} s ago`}
+          {names.seen_seconds_ago < 5
+            ? "Last checked just now"
+            : `Last checked ${names.seen_seconds_ago} s ago`}
           {names.before_a_change
             ? ". This list is from before the last change, and is looked at again in a moment."
             : null}
@@ -128,7 +130,7 @@ export function Addresses({
       ) : null}
       {names ? <Gateway names={names} /> : null}
       {names?.notes.map((note) => (
-        <Callout key={note} tone="warn" title="Something to do" role="status">
+        <Callout key={note} tone="warn" title="Action needed" role="status">
           {note}
         </Callout>
       ))}
@@ -154,8 +156,8 @@ export function Addresses({
                   </Button>
                 ) : null}
                 {operator && one.id !== undefined && one.state !== "works" ? (
-                  <Button aria-label={`Look at ${one.name} again`} onClick={() => void lookAt(one)}>
-                    Look again
+                  <Button aria-label={`Check ${one.name} again`} onClick={() => void lookAt(one)}>
+                    Check again
                   </Button>
                 ) : null}
                 {admin && one.id !== undefined ? (

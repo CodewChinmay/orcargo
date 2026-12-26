@@ -39,7 +39,7 @@ Sign in with your name and password, and the code of your authenticator app when
 The menu starts with the daily work, Stacks, Problems and Activity, and says under each how it stands now: how many stacks
 there are and whether one cannot be used, how many problems the alerts see, and whether a change runs.
 
-Taking a stack off the list is at the bottom of its page, for admins and owners. Nothing of the stack is touched. Adding one is
+Removing a stack from the list is at the bottom of its page, under "Remove from this list", for admins and owners. Nothing of the stack is touched. Adding one is
 done in a terminal only.
 
 **What could not be checked is never shown as good.** A stack that nobody watches says "Not known" or "Not watched" under

@@ -168,7 +168,7 @@ export function stateOf(one: Address): Told {
     case "gateway_down":
       return { word: "Gateway not running", tone: "warn", todo: "See the gateway above." };
     case "unknown":
-      return { word: "Not known", tone: "neutral", todo: "It could not be looked at." };
+      return { word: "Not known", tone: "neutral", todo: "It could not be checked." };
     default: {
       const word = one.state.replaceAll("_", " ");
       return { word: word.charAt(0).toUpperCase() + word.slice(1), tone: "warn", todo: null };

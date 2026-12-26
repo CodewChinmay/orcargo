@@ -60,8 +60,8 @@ const STATES: Record<string, string> = {
   dead: "has stopped",
   restarting: "keeps restarting",
   paused: "is paused",
-  created: "is not started",
-  "not started": "is not started",
+  created: "has not started",
+  "not started": "has not started",
 };
 
 /** How many of the services that should run do. One that finished its work and ended well is not counted. */
@@ -71,7 +71,7 @@ export function running(report: Report): string | null {
   );
   if (meant.length === 0) return null;
   const up = meant.filter((one) => one.state === "running").length;
-  return `${up} of ${meant.length} ${meant.length === 1 ? "service runs" : "services run"}`;
+  return `${up} of ${meant.length} ${meant.length === 1 ? "service is running" : "services are running"}`;
 }
 
 /** What is not good, by name. */

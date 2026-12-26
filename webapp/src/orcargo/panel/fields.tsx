@@ -37,7 +37,7 @@ export function CodeField(props: {
 }) {
   return (
     <Field
-      label="Code of your authenticator app"
+      label="Code from your authenticator app"
       value={props.value}
       onChange={(event) => props.onChange(event.target.value.replace(/\s/g, ""))}
       inputMode="numeric"

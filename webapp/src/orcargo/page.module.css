@@ -140,6 +140,9 @@
 }
 /* What stops or takes away stands apart from what is used every day. */
 .apart {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -179,12 +182,12 @@
 }
 .button[data-tone="main"] {
   border-color: transparent;
-  background: var(--bb-primary-fill);
-  color: var(--bb-on-primary);
+  background: var(--oc-accent);
+  color: var(--oc-on-accent);
 }
 .button[data-tone="main"]:hover:enabled {
   border-color: transparent;
-  background: var(--bb-primary-fill-hover);
+  background: var(--oc-accent-hover);
 }
 .button[data-tone="danger"] {
   border-color: transparent;
@@ -219,8 +222,8 @@
 }
 .button[aria-pressed="true"] {
   border-color: transparent;
-  background: var(--bb-primary-fill);
-  color: var(--bb-on-primary);
+  background: var(--oc-accent);
+  color: var(--oc-on-accent);
 }
 .link {
   color: var(--bb-accent);
@@ -237,7 +240,7 @@
 .field input:focus-visible,
 .field textarea:focus-visible,
 .field select:focus-visible {
-  outline: 2px solid var(--bb-accent);
+  outline: 2px solid var(--oc-accent);
   outline-offset: 2px;
 }
 .stackLink {
@@ -266,6 +269,18 @@
 }
 :root:not([data-mantine-color-scheme="dark"]) .state[data-tone="good"] > * {
   color: color-mix(in srgb, var(--bb-good) 82%, black);
+}
+
+/* Versions, times and counts keep the width of their figures, so they do not jump when they change. */
+.facts,
+.meta,
+.itemSays,
+.count,
+.stageWord,
+.stageNote,
+.timeline .quiet,
+.lead {
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Lists ───────────────────────────────────────────────────────────── */
@@ -365,6 +380,27 @@
 }
 
 /* The whole row opens what its link names. */
+.opens,
+.item,
+.menuButton,
+.chevron,
+.itemNode {
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .link,
+  .opens,
+  .item,
+  .menuButton,
+  .chevron,
+  .itemNode {
+    transition: none;
+  }
+}
 .opens:hover {
   background: var(--bb-row-hover);
 }
@@ -381,7 +417,7 @@
 }
 .opens .stackLink:focus-visible::after {
   border-radius: var(--bb-r-ctl);
-  outline: 2px solid var(--bb-accent);
+  outline: 2px solid var(--oc-accent);
   outline-offset: -3px;
 }
 /* A link inside a row that opens as a whole stays a link of its own. */
@@ -466,7 +502,7 @@
   content: "";
 }
 .stage[data-state="done"]:not(:last-child)::after {
-  background: var(--bb-ink);
+  background: var(--oc-accent);
 }
 .node {
   box-sizing: border-box;
@@ -495,8 +531,23 @@
   background: var(--bb-bad-fill);
   color: var(--bb-on-ink);
 }
+.stage[data-state="caution"] .node {
+  border-color: var(--bb-warn);
+  background: var(--bb-warn-wash, var(--bb-surface));
+  color: var(--bb-warn);
+}
+.stage[data-state="caution"] .stageWord {
+  color: var(--bb-warn);
+  font-weight: 600;
+}
 .stage[data-state="unknown"] .node {
   border-style: dashed;
+}
+.stageDetail {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
 }
 .stageText {
   display: flex;
@@ -552,7 +603,7 @@
   );
 }
 .flow[data-upright] .stage[data-state="done"]:not(:last-child)::after {
-  background: var(--bb-ink);
+  background: var(--oc-accent);
 }
 .flow[data-upright] .stageText {
   padding-top: 3px;
@@ -779,6 +830,63 @@
   color: var(--bb-ink-2);
 }
 
+/* A few things to choose from, kept together under their own words. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.choices > p {
+  flex-basis: 100%;
+}
+.pick {
+  display: flex;
+  flex-basis: 100%;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-ctl);
+  cursor: pointer;
+}
+.pick:has(input:checked) {
+  border-color: var(--oc-accent);
+}
+.pick input {
+  margin-top: 3px;
+  accent-color: var(--oc-accent);
+}
+.pick > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pick strong {
+  font-weight: 600;
+}
+/* The exact words of a program, for who wants them. */
+.more summary {
+  width: fit-content;
+  padding: 4px 0;
+  color: var(--bb-ink-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.more summary:focus-visible {
+  outline: 2px solid var(--oc-accent);
+  outline-offset: 2px;
+}
+
 /* ── Forms ───────────────────────────────────────────────────────────── */
 
 .form {
@@ -843,7 +951,7 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--bb-primary-fill);
+  accent-color: var(--oc-accent);
 }
 .wrong {
   color: var(--bb-bad);
@@ -1102,9 +1210,9 @@
   color: var(--bb-text);
 }
 .item[aria-current] .itemNode {
-  border-color: var(--bb-primary-fill);
-  background: var(--bb-primary-fill);
-  color: var(--bb-on-primary);
+  border-color: var(--oc-accent);
+  background: var(--oc-accent);
+  color: var(--oc-on-accent);
 }
 .item[data-alarm]:not([aria-current]) .itemNode {
   border-color: var(--bb-bad);
@@ -1322,8 +1430,34 @@
   .trouble {
     padding-inline: 16px;
   }
+  /* What stops or goes back keeps a row of its own, away from what is pressed every day. */
   .apart {
+    flex-basis: 100%;
     margin-left: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--bb-rule);
+  }
+  /* How things stand comes before what can be made new. */
+  .pageHead > .bar {
+    display: contents;
+  }
+  .pageHead > .lead {
+    order: 1;
+  }
+  .pageHead > .bar > .actions {
+    order: 2;
+  }
+  /* What can be made new waits under the list, so the list is seen first. */
+  .pageHead[data-after],
+  .pageHead[data-after] > .bar {
+    display: contents;
+  }
+  .pageHead[data-after] > .lead {
+    order: 0;
+    margin-top: -10px;
+  }
+  .pageHead[data-after] > .bar > .actions {
+    order: 1;
   }
   /* One stage under the other: side by side they would not be read. */
   .flow {
@@ -1351,7 +1485,7 @@
     );
   }
   .flow .stage[data-state="done"]:not(:last-child)::after {
-    background: var(--bb-ink);
+    background: var(--oc-accent);
   }
   .flow .stageText {
     padding-top: 3px;
@@ -1465,9 +1599,9 @@
     line-height: 16px;
   }
   .menuButton[aria-expanded="true"] .itemNode {
-    border-color: var(--bb-primary-fill);
-    background: var(--bb-primary-fill);
-    color: var(--bb-on-primary);
+    border-color: var(--oc-accent);
+    background: var(--oc-accent);
+    color: var(--oc-on-accent);
   }
   .menu {
     display: none;

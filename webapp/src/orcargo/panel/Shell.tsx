@@ -22,7 +22,7 @@ import { People } from "./People";
 import { Problems } from "./Problems";
 import { type Route, useRoute } from "./route";
 import { Settings } from "./Settings";
-import { StackPage, Stacks } from "./Stacks";
+import { StackPage, Stacks, type Tallied } from "./Stacks";
 import { atLeast } from "./session";
 import type { ActivityPage, Me, Watch } from "./types";
 
@@ -59,6 +59,7 @@ export function Shell({
   const watched = useLook(() => send<Watch[]>("problems", "GET"), LIST_EVERY);
   // The newest of what was done: the menu says whether a change runs, and the screen of activity shows it.
   const news = useLook(() => send<ActivityPage>("activity", "GET"), LIST_EVERY);
+  const [tally, setTally] = useState<Tallied | null>(null);
   // While a change waits to be applied, its end is soon.
   const [soon, setSoon] = useState(false);
   const names = useLook(api.addresses, soon ? 5_000 : LIST_EVERY);
@@ -149,12 +150,19 @@ export function Shell({
   } else if (route.screen === "account") {
     screen = <Account me={me} meChanged={meChanged} />;
   } else {
-    screen = <Stacks me={me} stacks={stacks} problems={problems.seen?.value} addresses={current} />;
+    screen = (
+      <Stacks
+        me={me}
+        stacks={stacks}
+        problems={problems.seen?.value}
+        addresses={current}
+        onTally={setTally}
+      />
+    );
   }
 
   // What the menu says about each place, from what the page asked anyway. What could not be asked is not known.
   const all = stacks.seen?.value.filter((one) => !one.removed);
-  const unusable = all?.filter((one) => one.problem !== undefined).length ?? 0;
   const watches = problems.seen?.value;
   const inTime = watches?.filter((one) => one.watch === "on" && one.looked !== null).length ?? 0;
   const runs =
@@ -162,7 +170,12 @@ export function Shell({
   const says: Record<(typeof WORK)[number], string> = {
     stacks: !all
       ? unknown(listed)
-      : `${count(all.length, "stack", "stacks")}${unusable > 0 ? `, ${unusable} cannot be used` : ""}`,
+      : // How they stand is known only while their list is open and asks each one; then the same words are here.
+        !tally
+        ? count(all.length, "stack", "stacks")
+        : tally.said === "all good"
+          ? `${count(all.length, "stack", "stacks")}, all good`
+          : tally.said,
     problems: !watches
       ? unknown(watched)
       : watched.problem
@@ -181,10 +194,10 @@ export function Shell({
       : news.problem
         ? "Not known now"
         : runs > 0
-          ? `${runs === 1 ? "A change runs" : `${runs} changes run`} now`
-          : "Nothing runs now",
+          ? `${runs === 1 ? "A change is" : `${runs} changes are`} running`
+          : "Nothing is running",
   };
-  const alarm = { stacks: unusable > 0, problems: wrong > 0, activity: false };
+  const alarm = { stacks: tally?.toFix ?? false, problems: wrong > 0, activity: false };
 
   const item = (one: (typeof screens)[number], said?: string) => {
     const Icon = ICONS[one];
@@ -288,4 +301,5 @@ const count = (number: number, one: string, many: string) =>
   `${number} ${number === 1 ? one : many}`;
 
 /** What to say while nothing was seen: that the page looks, or that it could not. */
-const unknown = (look: { problem: string | null }) => (look.problem ? "Not known now" : "Looking…");
+const unknown = (look: { problem: string | null }) =>
+  look.problem ? "Not known now" : "Checking…";

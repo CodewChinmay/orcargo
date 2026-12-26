@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { api, type Job, problemOf, Refused } from "./api";
 import { stagesOf } from "./flow";
@@ -17,6 +17,7 @@ export function JobWindow({
   environment,
   only,
   onClose,
+  next,
   onEnd,
 }: {
   stack: number;
@@ -24,6 +25,8 @@ export function JobWindow({
   environment: string;
   /** A change from before; the last one when left out. */
   only?: number;
+  /** What can be done after it failed, as buttons; the page of the stack offers the same. */
+  next?: ReactNode;
   onClose: () => void;
   onEnd: () => void;
 }) {
@@ -152,10 +155,16 @@ export function JobWindow({
       {job && !job.running ? (
         job.problem ? (
           <Callout tone="bad" title="It did not work" role="alert">
-            <pre className={s.output}>{job.problem}</pre>
-            {stages ? (
-              <p>Close this window: the page of the stack says what you can do now.</p>
-            ) : null}
+            <div className={s.said}>
+              <p className={s.why}>{job.problem.split("\n\n")[0]}</p>
+              {next}
+              {next || job.problem.includes("\n\n") ? (
+                <details className={s.more}>
+                  <summary>Technical details</summary>
+                  <pre className={s.output}>{job.problem}</pre>
+                </details>
+              ) : null}
+            </div>
           </Callout>
         ) : (
           <Callout title="Done" role="status" />

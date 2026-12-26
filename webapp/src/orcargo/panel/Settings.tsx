@@ -29,7 +29,7 @@ export function Settings({ me }: { me: Me }) {
     <>
       <PageHead title="Settings" lead="Rules for everybody who signs in here." />
       {look.problem ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {look.problem}
         </Callout>
       ) : null}

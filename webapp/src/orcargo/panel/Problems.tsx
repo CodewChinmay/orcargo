@@ -8,8 +8,8 @@ import type { Watch } from "./types";
 
 const WATCH = {
   on: "Watched.",
-  behind: "Watching is behind: what is shown here may be old.",
-  paused: "A change runs: alerts wait for its end.",
+  behind: "Watching is behind: what is shown here may be out of date.",
+  paused: "A change is running: alerts wait until it ends.",
   off: "Nobody watches it now, so nothing is known.",
   unset: "Not watched: its orcargo.yaml has no `watch` part.",
 };
@@ -17,7 +17,7 @@ const WATCH = {
 /** The word for a stack. Only one that was looked at in time and has no problem is well. */
 function state(one: Watch): { word: string; tone: "good" | "warn" | "crit" | "neutral" } {
   if (one.problems.length > 0) return { word: "Fix this", tone: "crit" };
-  if (one.watch === "behind") return { word: "Old", tone: "warn" };
+  if (one.watch === "behind") return { word: "Out of date", tone: "warn" };
   if (one.watch === "on" && one.looked !== null) return { word: "No problem", tone: "good" };
   if (one.watch === "unset") return { word: "Not watched", tone: "neutral" };
   return { word: "Not known", tone: "neutral" };
@@ -33,12 +33,12 @@ export function Problems({ look }: { look: Look<Watch[]> }) {
         lead="What the alerts see now, stack by stack. Only a stack that is watched can show a problem here."
         actions={
           <Button onClick={look.again} disabled={look.looking}>
-            {look.looking ? "Looking…" : "Look again"}
+            {look.looking ? "Refreshing…" : "Refresh"}
           </Button>
         }
       />
       {look.problem ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {look.problem}
         </Callout>
       ) : null}
@@ -65,7 +65,9 @@ export function Problems({ look }: { look: Look<Watch[]> }) {
                 </a>
               }
               actions={
-                <State tone={look.problem ? "neutral" : tone}>{look.problem ? "Old" : word}</State>
+                <State tone={look.problem ? "neutral" : tone}>
+                  {look.problem ? "Out of date" : word}
+                </State>
               }
             >
               <div className={s.note}>
@@ -73,7 +75,9 @@ export function Problems({ look }: { look: Look<Watch[]> }) {
                 {why ? <p className={`${s.quiet} ${s.why}`}>{why}</p> : null}
                 {one.watch !== "unset" ? (
                   <p className={s.quiet}>
-                    {one.looked === null ? "Never looked at." : `Last look: ${moment(one.looked)}.`}
+                    {one.looked === null
+                      ? "Never checked."
+                      : `Last checked: ${moment(one.looked)}.`}
                     {one.waiting > 0
                       ? ` ${one.waiting} ${one.waiting === 1 ? "message waits" : "messages wait"} to be sent.`
                       : ""}

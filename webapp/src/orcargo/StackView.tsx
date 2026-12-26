@@ -108,11 +108,11 @@ export function StackView({
   const why = !mayOperate
     ? "You may look. An operator can start, stop and update."
     : running
-      ? "A change runs. Nothing else can be started until it ends."
+      ? "A change is running. Nothing else can be started until it ends."
       : old
         ? "Orcargo does not answer, so nothing can be done from here now."
         : waiting || !report
-          ? "Looking at the stack before anything can be started."
+          ? "Checking the stack before anything can be started."
           : null;
 
   useEffect(() => {
@@ -151,17 +151,53 @@ export function StackView({
     wasRunning.current = running;
   }, [running]);
 
+  // The ways out of an update that did not finish: here on the page, and in the window of the change that failed.
+  const goesBackTo = last ? (last.kind === "update" ? last.from : last.to) : "";
+  const ways =
+    mayOperate && unfinished && last && last.kind !== "install" ? (
+      <div className={s.actions}>
+        {stack.can_update ? (
+          <Button tone="main" disabled={held} onClick={() => setOpen({ what: "update" })}>
+            Update again…
+          </Button>
+        ) : null}
+        <Button disabled={held} onClick={() => setOpen({ what: "rollback", last })}>
+          Go back to {goesBackTo}…
+        </Button>
+      </div>
+    ) : null;
+  // After an update that worked, going back is one of the things that can be done next.
+  const back =
+    mayOperate && last?.kind === "update" && last.ending === "succeeded" && stack.can_update
+      ? last
+      : null;
+
   return (
     <div className={s.stack}>
+      {unfinished && !running && last ? (
+        <section className={s.trouble} role="alert">
+          <h2 className={s.troubleTitle}>
+            <IconAlertTriangle size={18} stroke={1.8} aria-hidden />
+            The {last.kind === "install" ? "first start" : last.kind} to {last.to} did not finish
+          </h2>
+          <Flow label="How far it came" stages={attemptStages(last)} />
+          <p className={s.why}>{last.message || "It was interrupted."}</p>
+          <p>
+            {mayOperate ? "Update again or go back" : "An operator can update again or go back"},
+            and until then nothing can be started by hand.
+          </p>
+          {ways}
+        </section>
+      ) : null}
       <section className={s.now} aria-label="How it is now">
         <div className={s.nowTop}>
           <p className={s.summary} role="status">
             {old || waiting ? (
-              <State>Old</State>
+              <State>Out of date</State>
             ) : report ? (
               <Mark outcome={report.outcome} />
             ) : null}
-            <strong>{report && !waiting ? summary(report) : "Looking at the stack…"}</strong>
+            <strong>{report && !waiting ? summary(report) : "Checking the stack…"}</strong>
           </p>
           <p className={s.facts}>
             {stack.version ? (
@@ -172,7 +208,7 @@ export function StackView({
             {report && !old && !waiting && runningOf(report) ? (
               <span>{runningOf(report)}</span>
             ) : null}
-            {status.seen ? <span>Seen at {clock(status.seen.at)}</span> : null}
+            {status.seen ? <span>Last checked at {clock(status.seen.at)}</span> : null}
           </p>
           {addresses.length > 0 ? (
             <ul className={s.addresses} aria-label="Addresses">
@@ -186,12 +222,9 @@ export function StackView({
         </div>
         <div className={s.nowActs}>
           <div className={s.actions}>
-            {mayOperate && stack.can_update ? (
-              <Button
-                tone={unfinished ? "plain" : "main"}
-                disabled={held}
-                onClick={() => setOpen({ what: "update" })}
-              >
+            {/* An unfinished update offers its own ways out above, and no second one here. */}
+            {mayOperate && stack.can_update && !ways ? (
+              <Button tone="main" disabled={held} onClick={() => setOpen({ what: "update" })}>
                 Update…
               </Button>
             ) : null}
@@ -204,10 +237,15 @@ export function StackView({
               </>
             ) : null}
             <Button tone="quiet" onClick={lookAgain} disabled={status.looking}>
-              {status.looking ? "Looking…" : "Look again"}
+              {status.looking ? "Refreshing…" : "Refresh"}
             </Button>
             {mayOperate ? (
               <span className={s.apart}>
+                {back ? (
+                  <Button disabled={held} onClick={() => setOpen({ what: "rollback", last: back })}>
+                    Go back to {back.from}…
+                  </Button>
+                ) : null}
                 <Button
                   tone="risk"
                   disabled={held}
@@ -228,7 +266,7 @@ export function StackView({
           </div>
           <p className={s.hint}>
             {why ??
-              "Check tests the machine and the application and shows the report. Look again reads this page anew."}
+              "Check tests the machine and the application and shows a report. Refresh reads this page again."}
           </p>
         </div>
       </section>
@@ -239,18 +277,18 @@ export function StackView({
           action={
             mayOperate ? (
               <Button tone="main" onClick={() => setOpen({ what: "job" })}>
-                Show it
+                Show progress
               </Button>
             ) : undefined
           }
         >
           {job.seen?.value.question
             ? "It waits for your answer."
-            : "It goes on when you leave this page."}
+            : "It keeps running if you leave this page."}
         </Callout>
       ) : null}
       {old ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {status.problem}
         </Callout>
       ) : null}
@@ -258,32 +296,6 @@ export function StackView({
         <Callout tone="bad" title="Nothing was started" role="alert">
           {problem}
         </Callout>
-      ) : null}
-      {unfinished && !running && last ? (
-        <section className={s.trouble} role="alert">
-          <h2 className={s.troubleTitle}>
-            <IconAlertTriangle size={18} stroke={1.8} aria-hidden />
-            The {last.kind === "install" ? "first start" : last.kind} to {last.to} did not finish
-          </h2>
-          <Flow label="How far it came" stages={attemptStages(last)} />
-          <p className={s.why}>{last.message || "It was interrupted."}</p>
-          <p>
-            {mayOperate ? "Update again or go back" : "An operator can update again or go back"},
-            and until then nothing can be started by hand.
-          </p>
-          {mayOperate && last.kind !== "install" ? (
-            <div className={s.actions}>
-              {stack.can_update ? (
-                <Button tone="main" disabled={held} onClick={() => setOpen({ what: "update" })}>
-                  Update again…
-                </Button>
-              ) : null}
-              <Button disabled={held} onClick={() => setOpen({ what: "rollback", last })}>
-                Go back to {last.kind === "update" ? last.from : last.to}…
-              </Button>
-            </div>
-          ) : null}
-        </section>
       ) : null}
 
       <div className={s.body} data-old={old || waiting || undefined}>
@@ -329,20 +341,7 @@ export function StackView({
             <Findings report={report} told={unfinished && !running ? "last update" : undefined} />
           </Card>
         ) : null}
-        <Card
-          title={stack.managed ? "Versions and activity" : "Activity"}
-          flush
-          actions={
-            mayOperate &&
-            last?.kind === "update" &&
-            last.ending === "succeeded" &&
-            stack.can_update ? (
-              <Button disabled={held} onClick={() => setOpen({ what: "rollback", last })}>
-                Go back to {last.from}…
-              </Button>
-            ) : null
-          }
-        >
+        <Card title={stack.managed ? "Versions and activity" : "Activity"} flush>
           {activity.problem ? <p className={s.empty}>{activity.problem}</p> : null}
           {history.problem ? <p className={s.empty}>{history.problem}</p> : null}
           {changes.length > 0 ? (
@@ -352,7 +351,7 @@ export function StackView({
               onOutput={mayOperate ? (job) => setOpen({ what: "job", only: job }) : undefined}
             />
           ) : activity.seen && history.seen ? (
-            <p className={s.empty}>Nothing was done yet.</p>
+            <p className={s.empty}>Nothing has been done yet.</p>
           ) : null}
           {moreProblem ? (
             <p className={s.empty} role="alert">
@@ -368,7 +367,12 @@ export function StackView({
               </div>
             </div>
           ) : null}
-          {stack.can_update ? null : (
+          {stack.can_update ? null : stack.managed ? (
+            <p className={s.empty}>
+              This app stays at the version it was made with. Updating an app that was made on this
+              page is not offered yet.
+            </p>
+          ) : (
             <p className={s.empty}>
               Updates are not set up for this environment. Add `update` and `version_setting` to
               orcargo.yaml.
@@ -383,6 +387,21 @@ export function StackView({
           stack={number}
           environment={stack.environment}
           only={open.only}
+          next={
+            ways && !running ? (
+              <>
+                <p>
+                  The {last?.kind} to {last?.to} is not finished, and until it is nothing can be
+                  started by hand.{" "}
+                  {last?.before === null
+                    ? "The database was not reached."
+                    : "The database may have changed, so Orcargo did not go back by itself."}{" "}
+                  Choose what happens next:
+                </p>
+                {ways}
+              </>
+            ) : null
+          }
           onClose={() => {
             setOpen(null);
             onChangeClosed?.();
@@ -399,7 +418,12 @@ export function StackView({
       ) : open?.what === "check" ? (
         <CheckWindow number={number} onClose={() => setOpen(null)} />
       ) : open?.what === "update" ? (
-        <UpdateWindow stack={stack} onClose={() => setOpen(null)} onOrder={begin} />
+        <UpdateWindow
+          stack={stack}
+          before={versionsOf(attempts, stack.version)}
+          onClose={() => setOpen(null)}
+          onOrder={begin}
+        />
       ) : open?.what === "rollback" ? (
         <RollbackWindow
           stack={stack}
@@ -723,7 +747,11 @@ function CheckWindow({ number, onClose }: { number: number; onClose: () => void 
 /** What an update goes through, for who is about to start one. */
 const AHEAD: Stage[] = [
   { name: "Check", state: "waiting", word: "Is the machine ready? If not, nothing is changed." },
-  { name: "Steps", state: "waiting", word: "Backup, migration and start, as orcargo.yaml says." },
+  {
+    name: "Steps",
+    state: "waiting",
+    word: "The update steps written for this stack run, one after the other.",
+  },
   { name: "Wait until healthy", state: "waiting", word: "The new version has to answer well." },
   { name: "New version runs", state: "waiting", word: "Then the update is done." },
 ];
@@ -731,12 +759,21 @@ const AHEAD: Stage[] = [
 /** The form of an image tag, as the program accepts it. */
 const VERSION = "[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,127}";
 
+/** The versions the history names, newest use first, without the one in use. Nothing says which exist still. */
+function versionsOf(attempts: Attempt[], now: string | null): string[] {
+  const all = attempts.flatMap((one) => [one.to, one.from]).reverse();
+  return [...new Set(all)].filter((one) => one && one !== now).slice(0, 6);
+}
+
 function UpdateWindow({
   stack,
+  before,
   onClose,
   onOrder,
 }: {
   stack: Stack;
+  /** Versions this stack was at before, to choose from beside typing. */
+  before: string[];
   onClose: () => void;
   onOrder: (order: Order) => Promise<void>;
 }) {
@@ -769,15 +806,30 @@ function UpdateWindow({
             spellCheck={false}
           />
         </label>
-        {stack.version ? (
-          <p className={s.quiet}>
-            The stack is at {stack.version} now: that is the version its env file names.
-          </p>
+        <p className={s.quiet}>
+          {stack.version
+            ? `The stack is at ${stack.version} now. Write the new version the way this one is written.`
+            : "Write the version as its image names it, for example 1.4.0."}
+        </p>
+        {before.length > 0 ? (
+          <fieldset className={s.choices}>
+            <legend>Versions this stack was at before</legend>
+            {before.map((one) => (
+              <Button key={one} aria-pressed={version === one} onClick={() => setVersion(one)}>
+                {one}
+              </Button>
+            ))}
+            <p className={s.quiet}>
+              They come from the history of this stack. The page does not know which versions exist
+              now, or which is the newest.
+            </p>
+          </fieldset>
         ) : null}
         <p>
-          Orcargo checks the machine, backs up, migrates and starts the new version with the steps
-          in orcargo.yaml. The stack may stop meanwhile. When it fails before the database can
-          change, the old version starts again by itself.
+          Orcargo first checks the machine. Then it runs the update steps written for this stack,
+          and waits until the new version answers well. Whether those steps make a backup or change
+          the database depends on the stack: the page does not know. The stack may stop meanwhile.
+          If it fails before the database can change, the old version starts again by itself.
         </p>
         <Flow label="What an update does" stages={AHEAD} upright />
       </form>
@@ -816,7 +868,7 @@ function RollbackWindow({
           </p>
           <div className={s.choice}>
             <strong>Keep the database as it is now</strong>
-            <p>Nothing is lost. Right only when {to} can work with the changed database.</p>
+            <p>Nothing is lost. Choose this only if {to} can work with the changed database.</p>
             <Button onClick={() => go("keep")}>Go back, keep the data</Button>
           </div>
           <div className={s.choice}>

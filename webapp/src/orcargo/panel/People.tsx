@@ -10,10 +10,20 @@ import { Field } from "./fields";
 import { manages, ROLES, type Role } from "./session";
 import type { Me, Person } from "./types";
 
+/** The same, said to the person who has the role. */
+export const YOU_MAY: Record<Role, string> = {
+  viewer: "You can see the stacks and what happened, but you cannot change anything or read logs.",
+  operator: "You can see everything, read logs, and start, stop, update and go back.",
+  admin:
+    "You can do what an operator can, remove stacks from the list, and manage viewers and operators.",
+  owner:
+    "You can do everything here, including managing admins and owners and requiring an authenticator app.",
+};
+
 export const MAY: Record<Role, string> = {
-  viewer: "Sees the stacks and what happened. Changes nothing and reads no logs.",
-  operator: "Also reads logs, and starts, stops, updates and goes back.",
-  admin: "Also takes stacks off the list, and manages viewers and operators.",
+  viewer: "Sees the stacks and what happened. Cannot change anything or read logs.",
+  operator: "Also reads logs, and can start, stop, update and go back.",
+  admin: "Also removes stacks from the list, and manages viewers and operators.",
   owner: "Also manages admins and owners, and can require an authenticator app.",
 };
 
@@ -98,7 +108,7 @@ export function People({ me }: { me: Me }) {
         }
       />
       {people.problem ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {people.problem}
         </Callout>
       ) : null}

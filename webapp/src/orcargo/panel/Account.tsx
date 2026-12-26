@@ -8,7 +8,7 @@ import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { Authenticator } from "./Authenticator";
 import { CodeField, Field, NewPasswordFields, Problem, useSending } from "./fields";
-import { MAY, RoleField } from "./People";
+import { RoleField, YOU_MAY } from "./People";
 import { atLeast, type Role } from "./session";
 import type { Key, Me } from "./types";
 
@@ -20,7 +20,7 @@ export function Account({ me, meChanged }: { me: Me; meChanged: () => void }) {
         title="My account"
         lead={
           <span>
-            You are <strong>{me.name}</strong>, with the role of {me.role}. {MAY[me.role]}
+            You are <strong>{me.name}</strong>, with the role of {me.role}. {YOU_MAY[me.role]}
           </span>
         }
       />
@@ -85,7 +85,7 @@ function Password({ me, onChanged }: { me: Me; onChanged: () => void }) {
       {/* For a password manager: whose password this is. */}
       <input type="text" autoComplete="username" value={me.name} readOnly hidden />
       <Field
-        label="Password of now"
+        label="Current password"
         type="password"
         value={old}
         onChange={(event) => setOld(event.target.value)}
@@ -296,7 +296,7 @@ function MakeKey({
       {/* A key is never more than an operator, and only an operator or more makes one. */}
       <RoleField value={role} onChange={setRole} roles={["viewer", "operator"]} />
       <Field
-        label="Works for (days)"
+        label="Valid for (days)"
         type="number"
         value={days}
         onChange={(event) => setDays(event.target.value)}

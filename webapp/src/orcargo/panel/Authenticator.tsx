@@ -22,13 +22,13 @@ export function Authenticator({ has, onChanged }: { has: boolean; onChanged: () 
   if (has) {
     return (
       <>
-        <p>Signing in asks for a code of your app, beside the password.</p>
+        <p>Signing in asks for a code from your app as well as your password.</p>
         <div className={s.actions}>
-          <Button onClick={() => setRemoving(true)}>Take it away…</Button>
+          <Button onClick={() => setRemoving(true)}>Turn off…</Button>
         </div>
         {removing ? (
           <Window
-            title="Take your authenticator app away?"
+            title="Turn off your authenticator app?"
             onClose={() => setRemoving(false)}
             footer={
               <Button
@@ -42,7 +42,7 @@ export function Authenticator({ has, onChanged }: { has: boolean; onChanged: () 
                   })()
                 }
               >
-                Take it away
+                Turn off
               </Button>
             }
           >

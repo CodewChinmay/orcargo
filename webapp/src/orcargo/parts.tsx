@@ -62,15 +62,18 @@ export function PageHead({
   back,
   lead,
   actions,
+  after,
 }: {
   title: ReactNode;
   /** The screen above this one. */
   back?: { href: string; words: string };
   lead?: ReactNode;
   actions?: ReactNode;
+  /** On a phone the actions come after what the screen shows, not before it. */
+  after?: boolean;
 }) {
   return (
-    <header className={s.pageHead}>
+    <header className={s.pageHead} data-after={after || undefined}>
       {back ? (
         <p>
           <a className={s.back} href={back.href}>
@@ -90,7 +93,8 @@ export function PageHead({
 
 const STAGES: Record<StageState, { word: string; Shape: typeof IconCheck }> = {
   done: { word: "Done", Shape: IconCheck },
-  current: { word: "Runs now", Shape: IconLoader2 },
+  caution: { word: "Needs care", Shape: IconAlertTriangle },
+  current: { word: "Running now", Shape: IconLoader2 },
   failed: { word: "Stopped here", Shape: IconX },
   waiting: { word: "Not reached", Shape: IconMinus },
   unknown: { word: "Not known", Shape: IconQuestionMark },
@@ -136,6 +140,7 @@ export function Flow({
               <span className={s.stageName}>{one.name}</span>
               <span className={s.stageWord}>{one.word ?? word}</span>
               {one.note ? <span className={s.stageNote}>{one.note}</span> : null}
+              {one.detail ? <code className={s.stageDetail}>{one.detail}</code> : null}
             </span>
           </li>
         );

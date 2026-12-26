@@ -24,11 +24,14 @@ export function Stacks({
   stacks,
   problems,
   addresses,
+  onTally,
 }: {
   me: Me;
   stacks: Look<Stack[]>;
   problems: Watch[] | undefined;
   addresses: Address[] | undefined;
+  /** Tells the menu how the stacks stand, in the words of this screen; null when this screen is left. */
+  onTally?: (tally: Tallied | null) => void;
 }) {
   const all = stacks.seen?.value.filter((stack) => !stack.removed);
   // What each row found: what needs fixing comes first. Rows of the same kind keep the order of the list.
@@ -39,11 +42,24 @@ export function Stacks({
     setRanks((was) => (was[number] === rank ? was : { ...was, [number]: rank }));
   }, []);
   const rankOf = (one: Stack) => ranks[one.number] ?? UNKNOWN;
+  const parts = all && all.length > 0 ? tallyOf(all.map(rankOf)) : null;
+  const said = parts
+    ? parts
+        .filter(([, tone]) => tone !== "good")
+        .map(([number, , words]) => `${number} ${words}`)
+        .join(", ") || "all good"
+    : null;
+  const toFix = parts?.some(([, tone]) => tone === "crit") ?? false;
+  useEffect(() => {
+    onTally?.(said === null ? null : { said, toFix });
+    return () => onTally?.(null);
+  }, [onTally, said, toFix]);
   return (
     <>
       <PageHead
         title="Stacks"
-        lead={all && all.length > 0 ? <Tally all={all.map(rankOf)} /> : undefined}
+        after
+        lead={all && parts ? <Tally count={all.length} parts={parts} /> : undefined}
         actions={
           me.role === "owner" ? (
             <>
@@ -67,12 +83,12 @@ export function Stacks({
       {created !== undefined ? (
         <Callout title="App created" role="status">
           {all?.some((stack) => stack.number === created)
-            ? "App created. Open it and choose Start."
-            : "App created. Waiting for the stack list to refresh."}
+            ? "It is in the list below, not started yet. Open it and choose “Start all”."
+            : "Waiting for it to appear in the list below."}
         </Callout>
       ) : null}
       {stacks.problem ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {stacks.problem}
         </Callout>
       ) : null}
@@ -122,7 +138,7 @@ function NewApp({
 }) {
   const [name, setName] = useState("");
   const [image, setImage] = useState("");
-  const [recipe, setRecipe] = useState("postgresql");
+  const [recipe, setRecipe] = useState<(typeof RECIPES)[number][0]>("postgresql");
   return (
     <ActWindow
       title={kind === "image" ? "New app from an image" : "New app from the catalogue"}
@@ -152,25 +168,52 @@ function NewApp({
           required
         />
       ) : (
-        <label className={s.field}>
-          App
-          <select value={recipe} onChange={(event) => setRecipe(event.target.value)}>
-            <option value="postgresql">PostgreSQL</option>
-            <option value="mariadb">MariaDB</option>
-            <option value="valkey">Valkey</option>
-            <option value="uptime_kuma">Uptime Kuma</option>
-            <option value="gitea">Gitea</option>
-          </select>
-        </label>
+        <fieldset className={s.choices}>
+          <legend>App</legend>
+          {RECIPES.map(([value, title, use]) => (
+            <label key={value} className={s.pick}>
+              <input
+                type="radio"
+                name="recipe"
+                value={value}
+                checked={recipe === value}
+                onChange={() => setRecipe(value)}
+              />
+              <span>
+                <strong>{title}</strong>
+                <span className={s.quiet}>{use}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
       )}
+      <p className={s.quiet}>
+        Orcargo makes the app in a folder of its own and adds it to the list of stacks. It is not
+        started yet: open it there and choose “Start all”.
+      </p>
     </ActWindow>
   );
 }
 
+/** The apps of the catalogue, and what each is for in one line. */
+const RECIPES = [
+  ["postgresql", "PostgreSQL", "A database for the data of other apps."],
+  ["mariadb", "MariaDB", "A database for apps that ask for MySQL or MariaDB."],
+  ["valkey", "Valkey", "A fast store in memory, used by other apps as a cache or a queue."],
+  ["uptime_kuma", "Uptime Kuma", "Watches whether websites and services answer, and tells you."],
+  ["gitea", "Gitea", "Keeps Git repositories, with a web page to read and review them."],
+] as const;
+
+/** How the stacks stand, as the menu says it too. */
+export interface Tallied {
+  said: string;
+  toFix: boolean;
+}
+
 /** How many stacks stand how, worst first, in the words of their rows. */
-function Tally({ all }: { all: number[] }) {
+function tallyOf(all: number[]) {
   const of = (rank: number) => all.filter((one) => one === rank).length;
-  const parts = (
+  return (
     [
       [of(BROKEN), "crit", "to fix"],
       [of(DOUBTFUL), "warn", "to look at"],
@@ -178,10 +221,13 @@ function Tally({ all }: { all: number[] }) {
       [of(WELL), "good", "good"],
     ] as const
   ).filter(([number]) => number > 0);
+}
+
+function Tally({ count, parts }: { count: number; parts: ReturnType<typeof tallyOf> }) {
   return (
     <>
       <span>
-        {all.length} {all.length === 1 ? "stack" : "stacks"}:
+        {count} {count === 1 ? "stack" : "stacks"}:
       </span>
       {parts.map(([number, tone, words]) => (
         <State key={words} tone={tone}>
@@ -232,11 +278,11 @@ function StackRow({
         {unusable ? (
           <State tone="crit">Cannot be used</State>
         ) : old ? (
-          <State>{report ? "Old" : "Not checked"}</State>
+          <State>{report ? "Out of date" : "Not checked"}</State>
         ) : report ? (
           <Mark outcome={report.outcome} />
         ) : (
-          <State>Looking…</State>
+          <State>Checking…</State>
         )}
       </span>
       <span className={s.what}>
@@ -282,7 +328,7 @@ function StackRow({
 function TakeOff({ stack, onDone }: { stack: Stack; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   return (
-    <Card title="Take off the list">
+    <Card title="Remove from this list">
       <div className={s.said}>
         <p>
           The stack leaves this page and its alerts stop. Nothing of the stack is touched: its
@@ -291,13 +337,13 @@ function TakeOff({ stack, onDone }: { stack: Stack; onDone: () => void }) {
         </p>
         <div className={s.actions}>
           <Button tone="risk" onClick={() => setOpen(true)}>
-            Take off the list…
+            Remove from this list…
           </Button>
         </div>
         {open ? (
           <ActWindow
-            title={`Take ${stack.name}, ${stack.environment} off the list?`}
-            yes="Take it off"
+            title={`Take ${stack.name}, ${stack.environment} from this list?`}
+            yes="Remove from the list"
             danger
             onClose={() => setOpen(false)}
             work={async () => {
@@ -438,7 +484,7 @@ export function StackPage({
       {stack && atLeast(me.role, "admin") ? (
         <section className={s.careful} aria-labelledby="careful">
           <h2 id="careful" className={s.sectionTitle}>
-            Taking it away
+            Removing
           </h2>
           {app ? <RemoveApp key={`remove/${stack.number}`} stack={stack} /> : null}
           <TakeOff

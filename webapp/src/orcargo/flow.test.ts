@@ -41,7 +41,10 @@ describe("the stages of a change", () => {
   it("names the step that runs, and counts only what was printed", () => {
     const stages = stagesOf(running, UPDATE.slice(0, 8), 0);
     expect(states(stages)).toEqual(["done", "current", "waiting", "waiting"]);
-    expect(stages?.[1]?.note).toBe("Step 3: docker compose run --rm web migrate");
+    expect(stages?.[1]).toMatchObject({
+      note: "Runs the update steps of this stack, now step 3",
+      detail: "docker compose run --rm web migrate",
+    });
   });
 
   it("waits for health, then is done", () => {
@@ -61,7 +64,10 @@ describe("the stages of a change", () => {
       0,
     );
     expect(states(stages)).toEqual(["done", "failed", "waiting", "waiting"]);
-    expect(stages?.[1]?.note).toBe("Step 3: docker compose run --rm web migrate");
+    expect(stages?.[1]).toMatchObject({
+      note: "Stopped in the update steps of this stack, at step 3",
+      detail: "docker compose run --rm web migrate",
+    });
   });
 
   it("fails at the check when nothing else was said", () => {
@@ -101,7 +107,7 @@ describe("the stages of a change", () => {
       lines,
       0,
     );
-    expect(ended?.[1]?.note).toBe("Step 2: docker compose pull");
+    expect(ended?.[1]?.detail).toBe("docker compose pull");
     expect(ended?.[4]).toMatchObject({ name: "2.4.1 starts again", state: "done" });
     const stuck = stagesOf(
       { ...running, running: false, problem: "then 2.4.1 did not start again" },
@@ -127,9 +133,10 @@ describe("the stages of a change", () => {
       "unknown",
     ]);
     // With lines left out the steps are not counted.
-    expect(stagesOf(running, ["\n> docker compose up -d"], 12)?.[1]?.note).toBe(
-      "docker compose up -d",
-    );
+    expect(stagesOf(running, ["\n> docker compose up -d"], 12)?.[1]).toMatchObject({
+      note: "Runs the update steps of this stack, now a step",
+      detail: "docker compose up -d",
+    });
   });
 
   it("follows going back", () => {
@@ -174,7 +181,7 @@ describe("how far a change of version came", () => {
       finished: null,
       ending: null,
     });
-    expect(stages[1]).toMatchObject({ state: "done", word: "May have changed" });
+    expect(stages[1]).toMatchObject({ state: "caution", word: "May have changed" });
     expect(stages[2]).toMatchObject({ state: "failed", word: "Interrupted" });
   });
 });

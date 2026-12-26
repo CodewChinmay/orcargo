@@ -56,12 +56,12 @@ export function Activity({ me, first }: { me: Me; first: Look<ActivityPage> }) {
               first.again();
             }}
           >
-            Look again
+            Refresh
           </Button>
         }
       />
       {first.problem ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {first.problem}
         </Callout>
       ) : null}
@@ -102,7 +102,7 @@ export function Activity({ me, first }: { me: Me; first: Look<ActivityPage> }) {
           </ul>
         </Card>
       ) : entries.length > 0 ? null : newest ? (
-        <p className={s.quiet}>Nothing was done yet.</p>
+        <p className={s.quiet}>Nothing has been done yet.</p>
       ) : first.problem ? null : (
         <p className={s.quiet} role="status">
           One moment…
@@ -193,7 +193,7 @@ export function deed(what: string, about: string, person: string): string {
     case "authenticator_set":
       return "set up an authenticator app";
     case "authenticator_removed":
-      return "took their authenticator app away";
+      return "turned off their authenticator app";
     case "authenticator_required":
       return about === "on"
         ? "made an authenticator app required"

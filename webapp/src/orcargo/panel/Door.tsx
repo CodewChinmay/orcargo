@@ -103,8 +103,8 @@ export function SignIn({ ended, onIn }: { ended: boolean; onIn: () => void }) {
         </button>
       </form>
       <p className={s.quiet}>
-        No password any more? Ask an admin for a link, or run <code>orcargo reset-password</code>{" "}
-        with your name on the machine.
+        Lost your password? Ask an admin for a link, or run <code>orcargo reset-password</code> with
+        your name on the machine.
       </p>
     </Door>
   );
@@ -192,10 +192,10 @@ export function Arrive({
   }
   if (!look) {
     return (
-      <Door title="Looking at your link">
+      <Door title="Checking your link">
         {unread ? (
           <>
-            <Callout tone="bad" title="The link cannot be looked at now" role="alert">
+            <Callout tone="bad" title="The link cannot be checked now" role="alert">
               {unread}
             </Callout>
             <Button onClick={() => setTries((was) => was + 1)}>Try again</Button>

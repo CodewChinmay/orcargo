@@ -3,17 +3,19 @@ import { moment } from "./parts";
 
 /**
  * Where one stage of a process stands. `waiting` was not reached; `unknown` cannot be told from what the page
- * has, and is never drawn as done.
+ * has, and is never drawn as done. `caution` was passed, and left something that needs care.
  */
-export type StageState = "done" | "current" | "failed" | "waiting" | "unknown";
+export type StageState = "done" | "caution" | "current" | "failed" | "waiting" | "unknown";
 
 export interface Stage {
   name: string;
   state: StageState;
   /** The state in words, when the usual word says too little. */
   word?: string;
-  /** One line about it: the step that runs, a time, a limit. */
+  /** One line about it in plain words: which step runs, a time, a limit. */
   note?: string;
+  /** The exact technical thing the note is about, such as the command of a step. */
+  detail?: string;
 }
 
 /** What a change that the page follows is known by. */
@@ -86,20 +88,26 @@ export function stagesOf(job: Followed, lines: string[], missing: number): Stage
   // With lines left out, a change that is nowhere to be found may be anywhere.
   const lost = missing > 0 && !seen && (job.running || job.problem !== null);
   const numbered = missing === 0 && count > 0;
-  const stepNote = (running: boolean) => {
+  // What the stack's own steps do is said in plain words; the command itself is the detail.
+  const whose = update ? "the update steps of this stack" : "the steps of this stack that go back";
+  const stepOf = (running: boolean): Pick<Stage, "note" | "detail"> => {
     const shown = back ? back.step : command;
-    if (!shown) return running && !job.asks ? "Starting" : undefined;
-    return numbered ? `Step ${count}: ${shown}` : shown;
+    if (!shown) return running && !job.asks ? { note: "Starting" } : {};
+    const where = numbered ? `step ${count}` : "a step";
+    return {
+      note: running ? `Runs ${whose}, now ${where}` : `Stopped in ${whose}, at ${where}`,
+      detail: shown,
+    };
   };
   const stages = names.map((name, place): Stage => {
     if (lost) return { name, state: "unknown" };
     if (place === failed) {
-      return { name, state: "failed", note: place === steps ? stepNote(false) : undefined };
+      return { name, state: "failed", ...(place === steps ? stepOf(false) : {}) };
     }
     if (place < at) {
       const note =
         place === steps && numbered
-          ? `${count} ${count === 1 ? "step" : "steps"}`
+          ? `${count} ${count === 1 ? "step" : "steps"} ran`
           : place === names.length - 1 && version
             ? `${version} runs`
             : undefined;
@@ -109,9 +117,8 @@ export function stagesOf(job: Followed, lines: string[], missing: number): Stage
     if (!job.running) return { name, state: "unknown" };
     if (place > at) return { name, state: "waiting" };
     if (job.asks) return { name, state: "current", word: "Waits for your answer" };
-    const note =
-      place === steps ? stepNote(true) : place === steps + 1 ? `At most ${limit}` : undefined;
-    return { name, state: "current", note };
+    if (place === steps) return { name, state: "current", ...stepOf(true) };
+    return { name, state: "current", note: place === steps + 1 ? `At most ${limit}` : undefined };
   });
   if (back) {
     const runs = job.problem?.trimEnd().endsWith(`Version ${back.version} runs again.`) ?? false;
@@ -144,7 +151,7 @@ export function attemptStages(one: Attempt): Stage[] {
       ? { name: "Database", state: "waiting", word: "Not reached, so not changed" }
       : {
           name: "Database",
-          state: "done",
+          state: "caution",
           word: "May have changed",
           note: `From ${moment(one.before)} on`,
         },
