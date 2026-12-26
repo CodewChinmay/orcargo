@@ -230,12 +230,13 @@ fn answer(stream: &mut TcpStream) -> Option<Answer> {
     if bytes.is_empty() {
         return None;
     }
-    let text = String::from_utf8(bytes).unwrap();
+    // The font is not text: what is not is kept as marks, and its first letters stay as they are.
+    let text = String::from_utf8_lossy(&bytes);
     let (head, body) = text.split_once("\r\n\r\n").unwrap();
     let head = head.to_ascii_lowercase();
     for line in [
         "cache-control: no-store",
-        "content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         "x-content-type-options: nosniff",
         "referrer-policy: no-referrer",
         "connection: close",
@@ -251,6 +252,17 @@ fn answer(stream: &mut TcpStream) -> Option<Answer> {
         head,
         body: body.to_owned(),
     })
+}
+
+#[test]
+fn the_page_brings_its_own_font_and_may_load_no_other() {
+    let page = Page::start("font");
+    let font = page.ask("GET /app.woff2", &["Host: 127.0.0.1"], "");
+    assert_eq!(font.status, 200);
+    assert!(font.head.contains("content-type: font/woff2"));
+    assert!(font.body.starts_with("wOF2"), "not a WOFF2 file");
+    // Only a font of the program itself: no address of another server is allowed.
+    assert!(font.head.contains("; font-src 'self';"));
 }
 
 #[test]

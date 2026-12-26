@@ -39,7 +39,9 @@ export function LogWindow({
           </div>
         ))}
         {seen && lines.length === 0 ? (
-          <p className={s.quiet}>{wanted ? "No line has these words." : "It wrote nothing yet."}</p>
+          <p className={s.quiet}>
+            {wanted ? "No line contains these words." : "It has written nothing yet."}
+          </p>
         ) : null}
       </Lines>
     </Window>

@@ -1,17 +1,23 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { ToneChip } from "@/components/desk/ToneChip";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { problemOf, type Stack, send } from "../api";
 import s from "../page.module.css";
-import { Button, Copy, toScreen, Window } from "../parts";
+import { Button, Copy, Flow, PageHead, State, toScreen, Window } from "../parts";
 import type { Look } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { AddressLink } from "./AddressLinks";
 import { Field, Problem, useSending } from "./fields";
 import { isLocal, readName, unserved, WRONG, wrongName } from "./name";
 import { atLeast } from "./session";
-import { type Address, type DnsRecord, type Names, type Service, stateOf } from "./states";
+import {
+  type Address,
+  type DnsRecord,
+  type Names,
+  publicStages,
+  type Service,
+  stateOf,
+} from "./states";
 import type { Me } from "./types";
 
 const INSTALL = "orcargo gateway install";
@@ -61,7 +67,7 @@ export function Addresses({
       const wait = looked.dns_again_in_seconds;
       if (wait !== undefined) {
         setSaid({
-          title: `Looked at ${one.name}`,
+          title: `Checked ${one.name}`,
           next: `DNS was asked less than a minute ago, and is not asked again for ${wait} s.`,
         });
       }
@@ -73,29 +79,32 @@ export function Addresses({
 
   return (
     <>
-      <div className={s.bar}>
-        <h1 className={s.title}>Addresses</h1>
-        <div className={s.actions}>
-          <Button onClick={look.again} disabled={look.looking}>
-            {look.looking ? "Looking…" : "Look again"}
-          </Button>
-          {admin ? (
-            <Button
-              id="add-address"
-              tone="main"
-              disabled={!names}
-              onClick={() => {
-                setSaid(null);
-                setAct({ what: "add" });
-              }}
-            >
-              Add an address…
+      <PageHead
+        title="Addresses"
+        lead="The names under which people reach your stacks, and the gateway that leads each name to its stack."
+        actions={
+          <>
+            <Button tone="quiet" onClick={look.again} disabled={look.looking}>
+              {look.looking ? "Refreshing…" : "Refresh"}
             </Button>
-          ) : null}
-        </div>
-      </div>
+            {admin ? (
+              <Button
+                id="add-address"
+                tone="main"
+                disabled={!names}
+                onClick={() => {
+                  setSaid(null);
+                  setAct({ what: "add" });
+                }}
+              >
+                Add an address…
+              </Button>
+            ) : null}
+          </>
+        }
+      />
       {look.problem ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {look.problem}
         </Callout>
       ) : null}
@@ -111,7 +120,9 @@ export function Addresses({
       ) : null}
       {names?.seen_seconds_ago !== undefined ? (
         <p className={s.quiet}>
-          {names.seen_seconds_ago < 5 ? "Seen just now" : `Seen ${names.seen_seconds_ago} s ago`}
+          {names.seen_seconds_ago < 5
+            ? "Last checked just now"
+            : `Last checked ${names.seen_seconds_ago} s ago`}
           {names.before_a_change
             ? ". This list is from before the last change, and is looked at again in a moment."
             : null}
@@ -119,7 +130,7 @@ export function Addresses({
       ) : null}
       {names ? <Gateway names={names} /> : null}
       {names?.notes.map((note) => (
-        <Callout key={note} tone="warn" title="Something to do" role="status">
+        <Callout key={note} tone="warn" title="Action needed" role="status">
           {note}
         </Callout>
       ))}
@@ -145,8 +156,8 @@ export function Addresses({
                   </Button>
                 ) : null}
                 {operator && one.id !== undefined && one.state !== "works" ? (
-                  <Button aria-label={`Look at ${one.name} again`} onClick={() => void lookAt(one)}>
-                    Look again
+                  <Button aria-label={`Check ${one.name} again`} onClick={() => void lookAt(one)}>
+                    Check again
                   </Button>
                 ) : null}
                 {admin && one.id !== undefined ? (
@@ -215,12 +226,13 @@ export function Addresses({
 
 function Row({ one, admin, children }: { one: Address; admin: boolean; children: ReactNode }) {
   const { word, tone, todo } = stateOf(one);
+  const onTheWay = publicStages(one);
   // A name that is another stack's, or nobody's, is not a link: it would lead elsewhere.
   const link = !["name_taken", "name_free", "too_many"].includes(one.state);
   return (
     <li className={s.row} aria-label={`${one.name}, ${called(one.stack)}`}>
       <span className={s.mark}>
-        <ToneChip tone={tone}>{word}</ToneChip>
+        <State tone={tone}>{word}</State>
       </span>
       <span className={s.what}>
         <span className={s.name}>
@@ -233,6 +245,7 @@ function Row({ one, admin, children }: { one: Address; admin: boolean; children:
           </a>{" "}
           · {one.service}, port {one.port}
         </span>
+        {onTheWay ? <Flow label={`How far ${one.name} is`} stages={onTheWay} /> : null}
         {todo ? <span className={s.quiet}>{todo}</span> : null}
         {/* For a name that is not served, the program says the same as the line above. */}
         {one.detail && one.state !== "not_served" ? (
@@ -305,7 +318,7 @@ function Gateway({ names }: { names: Names }) {
     <Card title="Gateway">
       <div className={s.said}>
         <p className={s.summary}>
-          <ToneChip tone={tone}>{word}</ToneChip>
+          <State tone={tone}>{word}</State>
           <span>{words[state] ?? "The panel does not know this state."}</span>
         </p>
         {current === false ? <p>A newer version of the gateway is ready.</p> : null}

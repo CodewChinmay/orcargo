@@ -1,3 +1,13 @@
+import {
+  IconBellRinging,
+  IconHistory,
+  IconMenu2,
+  IconSettings,
+  IconStack2,
+  IconUserCircle,
+  IconUsers,
+  IconWorld,
+} from "@tabler/icons-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { api, send } from "../api";
@@ -12,9 +22,9 @@ import { People } from "./People";
 import { Problems } from "./Problems";
 import { type Route, useRoute } from "./route";
 import { Settings } from "./Settings";
-import { StackPage, Stacks } from "./Stacks";
+import { StackPage, Stacks, type Tallied } from "./Stacks";
 import { atLeast } from "./session";
-import type { Me, Watch } from "./types";
+import type { ActivityPage, Me, Watch } from "./types";
 
 /** How often the page looks at the list of stacks and at what the alerts see. */
 export const LIST_EVERY = 30_000;
@@ -47,6 +57,9 @@ export function Shell({
   const [menu, setMenu] = useState(false);
   const listed = useLook(api.stacks, LIST_EVERY);
   const watched = useLook(() => send<Watch[]>("problems", "GET"), LIST_EVERY);
+  // The newest of what was done: the menu says whether a change runs, and the screen of activity shows it.
+  const news = useLook(() => send<ActivityPage>("activity", "GET"), LIST_EVERY);
+  const [tally, setTally] = useState<Tallied | null>(null);
   // While a change waits to be applied, its end is soon.
   const [soon, setSoon] = useState(false);
   const names = useLook(api.addresses, soon ? 5_000 : LIST_EVERY);
@@ -76,7 +89,7 @@ export function Shell({
   const wrong = problems.seen?.value.reduce((sum, one) => sum + one.problems.length, 0) ?? 0;
   const admin = atLeast(me.role, "admin");
   const screens = (
-    ["stacks", "addresses", "activity", "problems", "people", "settings", "account"] as const
+    ["stacks", "problems", "activity", "addresses", "people", "settings", "account"] as const
   ).filter((screen) => admin || (screen !== "people" && screen !== "settings"));
   const here = route.screen === "stack" ? "stacks" : route.screen;
 
@@ -93,6 +106,19 @@ export function Shell({
     // The number too: from one stack to another is a new screen.
     void place;
   }, [place, at, entered]);
+
+  // On a phone the rest of the menu lies over the screen; Escape puts it away.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenu(false);
+      // What had the keyboard is hidden now, so its button takes it back.
+      document.querySelector<HTMLElement>('[aria-controls="menu"]')?.focus();
+    };
+    document.addEventListener("keydown", away);
+    return () => document.removeEventListener("keydown", away);
+  }, [menu]);
 
   let screen: ReactNode;
   if ((route.screen === "people" || route.screen === "settings") && !admin) {
@@ -114,7 +140,7 @@ export function Shell({
   } else if (route.screen === "addresses") {
     screen = <Addresses me={me} look={names} stacks={stacks.seen?.value} />;
   } else if (route.screen === "activity") {
-    screen = <Activity me={me} />;
+    screen = <Activity me={me} first={news} />;
   } else if (route.screen === "problems") {
     screen = <Problems look={problems} />;
   } else if (route.screen === "people") {
@@ -124,50 +150,130 @@ export function Shell({
   } else if (route.screen === "account") {
     screen = <Account me={me} meChanged={meChanged} />;
   } else {
-    screen = <Stacks me={me} stacks={stacks} problems={problems.seen?.value} addresses={current} />;
+    screen = (
+      <Stacks
+        me={me}
+        stacks={stacks}
+        problems={problems.seen?.value}
+        addresses={current}
+        onTally={setTally}
+      />
+    );
   }
+
+  // What the menu says about each place, from what the page asked anyway. What could not be asked is not known.
+  const all = stacks.seen?.value.filter((one) => !one.removed);
+  const watches = problems.seen?.value;
+  const inTime = watches?.filter((one) => one.watch === "on" && one.looked !== null).length ?? 0;
+  const runs =
+    news.seen?.value.entries.filter((one) => one.source === "job" && one.running).length ?? 0;
+  const says: Record<(typeof WORK)[number], string> = {
+    stacks: !all
+      ? unknown(listed)
+      : // How they stand is known only while their list is open and asks each one; then the same words are here.
+        !tally
+        ? count(all.length, "stack", "stacks")
+        : tally.said === "all good"
+          ? `${count(all.length, "stack", "stacks")}, all good`
+          : tally.said,
+    problems: !watches
+      ? unknown(watched)
+      : watched.problem
+        ? "Not known now"
+        : wrong > 0
+          ? count(wrong, "problem", "problems")
+          : watches.length === 0
+            ? "Nothing to watch"
+            : inTime === watches.length
+              ? "No problem seen"
+              : inTime === 0
+                ? "Nothing is watched now"
+                : `No problem seen, ${watches.length - inTime} not known`,
+    activity: !news.seen
+      ? unknown(news)
+      : news.problem
+        ? "Not known now"
+        : runs > 0
+          ? `${runs === 1 ? "A change is" : `${runs} changes are`} running`
+          : "Nothing is running",
+  };
+  const alarm = { stacks: tally?.toFix ?? false, problems: wrong > 0, activity: false };
+
+  const item = (one: (typeof screens)[number], said?: string) => {
+    const Icon = ICONS[one];
+    return (
+      <div key={one} className={s.place}>
+        <a
+          href={`#/${one}`}
+          className={s.item}
+          aria-current={one === here ? "page" : undefined}
+          // The name stays short; how the place stands is said after it.
+          aria-labelledby={`place-${one}`}
+          aria-describedby={said ? `says-${one}` : undefined}
+          data-alarm={(isWork(one) && alarm[one]) || undefined}
+          data-live={(one === "activity" && runs > 0) || undefined}
+          onClick={() => setMenu(false)}
+        >
+          <span className={s.itemNode} aria-hidden>
+            <Icon size={18} stroke={1.7} />
+          </span>
+          <span className={s.itemText}>
+            <span id={`place-${one}`} className={s.itemName}>
+              {TITLES[one]}
+              {one === "problems" && wrong > 0 ? (
+                <span className={s.count}>
+                  {wrong}
+                  <span className={s.hidden}> {wrong === 1 ? "problem" : "problems"}</span>
+                </span>
+              ) : null}
+            </span>
+            {said ? (
+              <span id={`says-${one}`} className={s.itemSays}>
+                {said}
+              </span>
+            ) : null}
+          </span>
+        </a>
+      </div>
+    );
+  };
 
   return (
     <div className={s.shell}>
       <header className={s.side}>
         <p className={s.brand}>Orcargo</p>
-        <button
-          type="button"
-          className={`${s.button} ${s.menuButton}`}
-          aria-expanded={menu}
-          aria-controls="menu"
-          onClick={() => setMenu((was) => !was)}
-        >
-          Menu{wrong > 0 ? <span className={s.count}>{wrong}</span> : null}
-        </button>
-        <div id="menu" className={s.menu} data-open={menu || undefined}>
-          <nav aria-label="Menu" className={s.menuList}>
-            {screens.map((one) => (
-              <a
-                key={one}
-                href={`#/${one}`}
-                className={s.item}
-                aria-current={one === here ? "page" : undefined}
-                onClick={() => setMenu(false)}
+        <nav aria-label="Menu" className={s.nav}>
+          {/* Daily work, one after the other: how the stacks are, what is wrong, what was done about it. */}
+          <div className={s.work}>
+            {WORK.map((one) => item(one, says[one]))}
+            <div className={`${s.place} ${s.menuCell}`}>
+              <button
+                type="button"
+                className={s.menuButton}
+                aria-expanded={menu}
+                aria-controls="menu"
+                onClick={() => setMenu((was) => !was)}
               >
-                {TITLES[one]}
-                {one === "problems" && wrong > 0 ? (
-                  <span className={s.count}>
-                    {wrong}
-                    <span className={s.hidden}> {wrong === 1 ? "problem" : "problems"}</span>
-                  </span>
-                ) : null}
-              </a>
-            ))}
-          </nav>
-          <div className={s.who}>
-            <p>
-              <strong>{me.name}</strong>
-              <span className={s.quiet}> {me.role}</span>
-            </p>
-            <Button onClick={() => void onSignOut()}>Sign out</Button>
+                <span className={s.itemNode} aria-hidden>
+                  <IconMenu2 size={18} stroke={1.7} />
+                </span>
+                <span className={s.itemName}>Menu</span>
+              </button>
+            </div>
           </div>
-        </div>
+          <div id="menu" className={s.menu} data-open={menu || undefined}>
+            <div className={s.menuList}>
+              {screens.filter((one) => !isWork(one)).map((one) => item(one))}
+            </div>
+            <div className={s.who}>
+              <p>
+                <strong>{me.name}</strong>
+                <span className={s.quiet}> {me.role}</span>
+              </p>
+              <Button onClick={() => void onSignOut()}>Sign out</Button>
+            </div>
+          </div>
+        </nav>
       </header>
       <main ref={main} className={s.content} tabIndex={-1}>
         {screen}
@@ -175,3 +281,25 @@ export function Shell({
     </div>
   );
 }
+
+/** The places of daily work. The menu says how each stands. */
+const WORK = ["stacks", "problems", "activity"] as const;
+const isWork = (screen: string): screen is (typeof WORK)[number] =>
+  (WORK as readonly string[]).includes(screen);
+
+const ICONS = {
+  stacks: IconStack2,
+  problems: IconBellRinging,
+  activity: IconHistory,
+  addresses: IconWorld,
+  people: IconUsers,
+  settings: IconSettings,
+  account: IconUserCircle,
+};
+
+const count = (number: number, one: string, many: string) =>
+  `${number} ${number === 1 ? one : many}`;
+
+/** What to say while nothing was seen: that the page looks, or that it could not. */
+const unknown = (look: { problem: string | null }) =>
+  look.problem ? "Not known now" : "Checking…";

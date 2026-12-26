@@ -23,7 +23,7 @@ Programs can do the same through the API, which [api.md](../api.md) describes.
 |---|---|---|---|---|
 | See stacks, status, versions and activity | yes | yes | yes | yes |
 | Read logs; check, start, stop, restart, update, go back | | yes | yes | yes |
-| Take a stack off the list; manage viewers and operators | | | yes | yes |
+| Remove a stack from the list; manage viewers and operators | | | yes | yes |
 | Manage admins and owners; require an authenticator app | | | | yes |
 
 **Invite somebody** on the People screen: give a name and a role, copy the link and send it to them yourself. It is shown once

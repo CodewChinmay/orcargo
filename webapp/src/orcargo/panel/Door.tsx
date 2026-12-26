@@ -27,12 +27,13 @@ function Busy({ is }: { is: boolean }) {
 }
 
 /** One form in the middle of the page, before anybody is signed in. */
-function Door({ title, children }: { title: string; children: ReactNode }) {
+export function Door({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => {
     document.title = `${title} · Orcargo`;
   }, [title]);
   return (
-    <main className={s.page}>
+    <main className={s.door}>
+      <p className={s.brand}>Orcargo</p>
       <div className={s.keyForm}>
         <h1 className={s.title}>{title}</h1>
         {children}
@@ -102,8 +103,8 @@ export function SignIn({ ended, onIn }: { ended: boolean; onIn: () => void }) {
         </button>
       </form>
       <p className={s.quiet}>
-        No password any more? Ask an admin for a link, or run <code>orcargo reset-password</code>{" "}
-        with your name on the machine.
+        Lost your password? Ask an admin for a link, or run <code>orcargo reset-password</code> with
+        your name on the machine.
       </p>
     </Door>
   );
@@ -191,10 +192,10 @@ export function Arrive({
   }
   if (!look) {
     return (
-      <Door title="Looking at your link">
+      <Door title="Checking your link">
         {unread ? (
           <>
-            <Callout tone="bad" title="The link cannot be looked at now" role="alert">
+            <Callout tone="bad" title="The link cannot be checked now" role="alert">
               {unread}
             </Callout>
             <Button onClick={() => setTries((was) => was + 1)}>Try again</Button>
@@ -279,7 +280,9 @@ export function Arrive({
           {first ? "Make the account" : "Save and sign in"}
         </button>
       </form>
-      <Button onClick={onLeave}>Not now</Button>
+      <Button tone="quiet" onClick={onLeave}>
+        Not now
+      </Button>
     </Door>
   );
 }

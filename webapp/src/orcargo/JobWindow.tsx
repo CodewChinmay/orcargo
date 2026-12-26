@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { api, type Job, problemOf, Refused } from "./api";
+import { stagesOf } from "./flow";
 import s from "./page.module.css";
-import { Button, Lines, Window } from "./parts";
+import { Button, Flow, Lines, Window } from "./parts";
 
 /** How often the page asks for new lines. */
 export const JOB_EVERY = 700;
@@ -16,6 +17,7 @@ export function JobWindow({
   environment,
   only,
   onClose,
+  next,
   onEnd,
 }: {
   stack: number;
@@ -23,6 +25,8 @@ export function JobWindow({
   environment: string;
   /** A change from before; the last one when left out. */
   only?: number;
+  /** What can be done after it failed, as buttons; the page of the stack offers the same. */
+  next?: ReactNode;
   onClose: () => void;
   onEnd: () => void;
 }) {
@@ -102,6 +106,14 @@ export function JobWindow({
     }
   };
 
+  const stages = job
+    ? stagesOf(
+        { title: job.title, running: job.running, problem: job.problem, asks: question !== null },
+        lines,
+        missing,
+      )
+    : null;
+
   return (
     <Window
       title={job?.title ?? "Starting…"}
@@ -119,6 +131,9 @@ export function JobWindow({
         ) : null
       }
     >
+      {stages ? (
+        <Flow label="How far it is" stages={stages} live={job?.running && !question} />
+      ) : null}
       {missing > 0 && job ? (
         <p className={s.quiet}>
           The first {missing.toLocaleString("en")} {missing === 1 ? "line is" : "lines are"} not
@@ -140,7 +155,16 @@ export function JobWindow({
       {job && !job.running ? (
         job.problem ? (
           <Callout tone="bad" title="It did not work" role="alert">
-            <pre className={s.output}>{job.problem}</pre>
+            <div className={s.said}>
+              <p className={s.why}>{job.problem.split("\n\n")[0]}</p>
+              {next}
+              {next || job.problem.includes("\n\n") ? (
+                <details className={s.more}>
+                  <summary>Technical details</summary>
+                  <pre className={s.output}>{job.problem}</pre>
+                </details>
+              ) : null}
+            </div>
           </Callout>
         ) : (
           <Callout title="Done" role="status" />

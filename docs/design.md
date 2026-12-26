@@ -382,7 +382,17 @@ name that waits for a certificate, on a thread of its own.
   password again is sent once more after it was given.
 - **It asks for little.** At most five requests are on the way at a time, nothing is asked while the tab is hidden, and a
   `429` is waited out as told. A `503` keeps the session; signing in and a link are tried again by themselves for 15 seconds.
-- **The page uses only the look of the base:** its colours, card and chips, from `webapp/src/orcargo/`. The base expects the
+- **The page has the look of the base, and two things of its own,** decided by the owner on 2026-12-27. The colours, card
+  and chips come from the base. Orcargo adds one accent colour, a deep sea blue-green (`--oc-accent` in
+  `webapp/src/orcargo/brand.css`), for the main button, the place in the menu, the focus ring and the part of a line that
+  is done. It is never a state: good, warning, failed and running keep their own colours, and each has a shape and a word as
+  well. And the page brings its own font, Inter, as one file with Latin letters only (`webapp/page/app.woff2`); other scripts
+  fall back to the font of the system. The program serves that file itself, and the rule for the browser allows fonts from the
+  page's own address only (`font-src 'self'`), so the page still asks nothing of the internet.
+- **One motif, a line with marks:** the menu, the stages of a change and the activity are drawn with it. A stage is shown only
+  when the output of the change or the history says it; the page never guesses how far a change is.
+- **The menu asks once more:** the panel reads the activity every 30 seconds on every screen, to say in the menu whether a
+  change runs. The base expects the
   sign-in and list endpoints of a backbone service; nothing of that is in the built files.
 
 ## Risks

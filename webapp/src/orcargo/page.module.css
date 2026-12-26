@@ -1,3 +1,13 @@
+/*
+ * The look of the page. Colours, radii and shadows are the tokens of the base (`components/theme/tokens.css`),
+ * so both looks follow by themselves. What is the page's own is its type scale, its spacing, and one figure
+ * that every screen repeats: a line with marks on it, for the places of daily work in the menu, the stages of
+ * a change, and what was done over time.
+ *
+ * Spacing is in steps of 4px. Text is 14px; 13px for what explains; 12px for the smallest. A screen has one
+ * title of 28px.
+ */
+
 /* In the full app Mantine sets these; this page does without it. */
 :global(body) {
   margin: 0;
@@ -6,13 +16,31 @@
   font-family: var(--bb-font);
   font-size: 14px;
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
 }
+/* A command, a file or a setting, as it is typed. */
+:global(code) {
+  padding: 1px 5px;
+  border-radius: var(--bb-r-xs);
+  background: var(--bb-chip);
+  font-family: var(--bb-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+/* ── A screen ────────────────────────────────────────────────────────── */
+
 .page {
-  max-width: 1040px;
+  max-width: 1000px;
   margin: 0 auto;
-  padding: 32px 20px 64px;
+  padding: 40px 24px 80px;
 }
-.page p {
+.page p,
+.door p,
+.side p,
+.content p,
+.window p {
   margin: 0;
 }
 .head {
@@ -20,38 +48,51 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 24px;
-  margin-bottom: 24px;
+  margin-bottom: 28px;
+}
+.brand {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.pageHead {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 4px;
 }
 .title {
   margin: 0;
-  font-size: var(--bb-page-title-phone);
-  font-weight: 600;
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.15;
   letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
 }
-.tabs {
+/* How things stand, in a sentence under the title. */
+.lead {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 6px 10px;
+  max-width: 72ch;
+  color: var(--bb-ink-2);
+  font-size: 15px;
 }
-.tab {
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: var(--bb-r-ctl);
-  background: none;
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  margin-left: -4px;
+  padding-right: 6px;
+  border-radius: var(--bb-r-xs);
   color: var(--bb-text);
-  font: inherit;
-  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
 }
-.tab strong {
-  font-weight: 600;
-}
-.tab:hover {
-  background: var(--bb-row-hover);
-}
-.tab[aria-current] {
-  border-color: var(--bb-border-strong);
-  background: var(--bb-surface);
+.back:hover {
   color: var(--bb-ink);
 }
 .stack,
@@ -62,6 +103,7 @@
 }
 .body[data-old] {
   filter: grayscale(1);
+  opacity: 0.72;
 }
 .bar {
   display: flex;
@@ -77,6 +119,7 @@
   gap: 6px 10px;
 }
 .summary strong {
+  font-size: 15px;
   font-weight: 600;
 }
 .quiet {
@@ -84,94 +127,623 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+/* Why a button is off, or what it would do: said beside it, not hidden in a tooltip. */
+.hint {
+  color: var(--bb-text);
+  font-size: 13px;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
+/* What stops or takes away stands apart from what is used every day. */
+.apart {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* ── Buttons and links ───────────────────────────────────────────────── */
+
 .button,
 .link {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   min-height: 36px;
-  padding: 0 12px;
+  padding: 0 14px;
   border: 1px solid var(--bb-border-strong);
   border-radius: var(--bb-r-ctl);
   background: var(--bb-surface);
+  box-shadow: var(--bb-shadow-hair);
   color: var(--bb-ink);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
-.button:hover,
+.button:hover:enabled,
 .link:hover {
   border-color: var(--bb-border-hover);
+  background: var(--bb-surface-alt);
+}
+.button:active:enabled {
+  background: var(--bb-surface-sunken);
 }
 .button[data-tone="main"] {
   border-color: transparent;
-  background: var(--bb-primary-fill);
-  color: var(--bb-on-primary);
+  background: var(--oc-accent);
+  color: var(--oc-on-accent);
+}
+.button[data-tone="main"]:hover:enabled {
+  border-color: transparent;
+  background: var(--oc-accent-hover);
 }
 .button[data-tone="danger"] {
   border-color: transparent;
   background: var(--bb-bad-fill);
   color: var(--bb-on-ink);
 }
+.button[data-tone="danger"]:hover:enabled {
+  border-color: transparent;
+  background: var(--bb-bad-fill-hover);
+}
+.button[data-tone="risk"] {
+  color: var(--bb-bad);
+}
+.button[data-tone="risk"]:hover:enabled {
+  border-color: var(--bb-bad-edge-2, var(--bb-bad));
+  background: var(--bb-bad-wash);
+}
+.button[data-tone="quiet"] {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--bb-ink-2);
+}
+.button[data-tone="quiet"]:hover:enabled {
+  border-color: transparent;
+  background: var(--bb-veil-2);
+}
 .button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  box-shadow: none;
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.button[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--oc-accent);
+  color: var(--oc-on-accent);
+}
+.link {
+  color: var(--bb-accent);
 }
 .button:focus-visible,
 .link:focus-visible,
 .tab:focus-visible,
 .lines:focus-visible,
+.item:focus-visible,
+.menuButton:focus-visible,
+.stackLink:focus-visible,
+.alertLink:focus-visible,
+.back:focus-visible,
 .field input:focus-visible,
-.field textarea:focus-visible {
-  outline: 2px solid var(--bb-accent);
+.field textarea:focus-visible,
+.field select:focus-visible {
+  outline: 2px solid var(--oc-accent);
   outline-offset: 2px;
 }
-.link {
-  color: var(--bb-accent);
+.stackLink {
+  color: var(--bb-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
 }
+.stackLink .quiet {
+  font-size: 14px;
+  font-weight: 400;
+}
+.alertLink {
+  color: var(--bb-accent);
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+.alertLink:hover {
+  text-decoration-color: currentColor;
+}
+
+/* The green of the base's chip is a little too light for small text on its light ground. */
+.state {
+  display: inline-flex;
+}
+:root:not([data-mantine-color-scheme="dark"]) .state[data-tone="good"] > * {
+  color: color-mix(in srgb, var(--bb-good) 82%, black);
+}
+
+/* Versions, times and counts keep the width of their figures, so they do not jump when they change. */
+.facts,
+.meta,
+.itemSays,
+.count,
+.stageWord,
+.stageNote,
+.timeline .quiet,
+.lead {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Lists ───────────────────────────────────────────────────────────── */
+
 .rows {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .row {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 14px 20px;
   border-top: 1px solid var(--bb-rule);
 }
+/* Under the border of a card there is no second line; under its heading there is. */
+.rows > .row:first-child {
+  border-top-color: transparent;
+}
+[data-flush-head] .rows > .row:first-child,
+.note + .rows > .row:first-child {
+  border-top-color: var(--bb-rule);
+}
 .mark {
-  flex: 0 0 104px;
+  display: flex;
+  flex: 0 0 124px;
+  padding-top: 1px;
 }
 .what {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 .name {
-  font-weight: 500;
+  font-weight: 550;
   overflow-wrap: anywhere;
 }
+.container {
+  color: var(--bb-text);
+  font-size: 12.5px;
+  font-weight: 400;
+}
 .row .actions {
+  align-self: center;
   justify-content: flex-end;
+}
+.row .actions:empty {
+  display: none;
+}
+.row .button,
+.row .link {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.row .actions.narrow {
+  display: none;
+}
+/* What a row says at its end: a version, a count. */
+.meta {
+  flex: none;
+  align-self: center;
+  color: var(--bb-text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.meta strong {
+  color: var(--bb-ink);
+  font-weight: 550;
+}
+/* What the end of a row says on a wide screen stands under its name on a narrow one. */
+.narrowOnly {
+  display: none;
+}
+.chevron {
+  flex: none;
+  align-self: center;
+  color: var(--bb-faint);
 }
 .page .empty,
 .content .empty {
   padding: 0 20px 20px;
   color: var(--bb-text);
 }
+[data-flush-head] > .empty:first-child {
+  padding-top: 2px;
+}
+
+/* The whole row opens what its link names. */
+.opens,
+.item,
+.menuButton,
+.chevron,
+.itemNode {
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .link,
+  .opens,
+  .item,
+  .menuButton,
+  .chevron,
+  .itemNode {
+    transition: none;
+  }
+}
+.opens:hover {
+  background: var(--bb-row-hover);
+}
+.opens:hover .chevron {
+  color: var(--bb-ink);
+}
+.opens .stackLink::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.opens .stackLink:focus-visible {
+  outline: none;
+}
+.opens .stackLink:focus-visible::after {
+  border-radius: var(--bb-r-ctl);
+  outline: 2px solid var(--oc-accent);
+  outline-offset: -3px;
+}
+/* A link inside a row that opens as a whole stays a link of its own. */
+.above {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* What was done, newest first: a line down the side, and a mark where each thing happened. */
+.timeline > .row {
+  padding-left: 48px;
+}
+.timeline > .row::before {
+  position: absolute;
+  top: 21px;
+  left: 22px;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--bb-border-hover);
+  border-radius: 50%;
+  background: var(--bb-surface);
+  content: "";
+}
+.timeline > .row[data-tone="good"]::before {
+  border-color: var(--bb-good);
+  background: var(--bb-good);
+}
+.timeline > .row[data-tone="warn"]::before {
+  border-color: var(--bb-warn);
+}
+.timeline > .row[data-tone="accent"]::before {
+  border-color: var(--bb-accent);
+}
+.timeline > .row[data-tone="crit"]::before {
+  border-color: var(--bb-bad);
+  background: var(--bb-bad);
+}
+.timeline > .row:not(:last-child)::after {
+  position: absolute;
+  top: 34px;
+  bottom: -17px;
+  left: 26px;
+  width: 1px;
+  background: var(--bb-border-strong);
+  content: "";
+}
+
+/* ── A process as its stages ─────────────────────────────────────────── */
+
+.flow {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 16px;
+}
+/* The line to the next stage: drawn through once this one is done. */
+.stage:not(:last-child)::after {
+  position: absolute;
+  top: 13px;
+  right: 6px;
+  left: 34px;
+  height: 2px;
+  border-radius: 1px;
+  background: repeating-linear-gradient(
+    to right,
+    var(--bb-border-hover) 0 4px,
+    transparent 4px 8px
+  );
+  content: "";
+}
+.stage[data-state="done"]:not(:last-child)::after {
+  background: var(--oc-accent);
+}
+.node {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--bb-border-hover);
+  border-radius: 50%;
+  background: var(--bb-surface);
+  color: var(--bb-text);
+}
+.stage[data-state="done"] .node {
+  border-color: var(--bb-ink);
+  background: var(--bb-ink);
+  color: var(--bb-on-ink);
+}
+.stage[data-state="current"] .node {
+  border-color: var(--bb-accent);
+  background: var(--bb-accent-wash);
+  color: var(--bb-accent);
+}
+.stage[data-state="failed"] .node {
+  border-color: var(--bb-bad-fill);
+  background: var(--bb-bad-fill);
+  color: var(--bb-on-ink);
+}
+.stage[data-state="caution"] .node {
+  border-color: var(--bb-warn);
+  background: var(--bb-warn-wash, var(--bb-surface));
+  color: var(--bb-warn);
+}
+.stage[data-state="caution"] .stageWord {
+  color: var(--bb-warn);
+  font-weight: 600;
+}
+.stage[data-state="unknown"] .node {
+  border-style: dashed;
+}
+.stageDetail {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.stageText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.stageName {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.stageWord,
+.stageNote {
+  color: var(--bb-text);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.stage[data-state="current"] .stageWord {
+  color: var(--bb-accent);
+  font-weight: 600;
+}
+.stage[data-state="failed"] .stageWord {
+  color: var(--bb-bad);
+  font-weight: 600;
+}
+.stage[data-state="waiting"] .stageName,
+.stage[data-state="unknown"] .stageName {
+  color: var(--bb-text);
+}
+.flow[data-upright] {
+  grid-auto-flow: row;
+}
+.flow[data-upright] .stage {
+  flex-direction: row;
+  gap: 12px;
+  padding: 0 0 16px;
+}
+.flow[data-upright] .stage:last-child {
+  padding-bottom: 0;
+}
+.flow[data-upright] .stage:not(:last-child)::after {
+  top: 31px;
+  right: auto;
+  bottom: 3px;
+  left: 13px;
+  width: 2px;
+  height: auto;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--bb-border-hover) 0 4px,
+    transparent 4px 8px
+  );
+}
+.flow[data-upright] .stage[data-state="done"]:not(:last-child)::after {
+  background: var(--oc-accent);
+}
+.flow[data-upright] .stageText {
+  padding-top: 3px;
+}
+/* Only what really runs moves, and only for who has not asked for stillness. */
+@media (prefers-reduced-motion: no-preference) {
+  .stage[data-live] .node svg {
+    animation: turn 1.4s linear infinite;
+  }
+  .item[data-live] .itemNode {
+    animation: beat 2s ease-out infinite;
+  }
+  .window[open] {
+    animation: arrive 160ms ease-out;
+  }
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes beat {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--bb-accent) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ── How a stack is now, and what can be done ────────────────────────── */
+
+.now {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-card);
+  background: var(--bb-surface);
+}
+.nowTop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+}
+.nowActs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--bb-rule);
+  border-radius: 0 0 var(--bb-r-card) var(--bb-r-card);
+  background: var(--bb-surface-alt);
+}
+.nowActs .actions {
+  width: 100%;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  color: var(--bb-text);
+  font-size: 13px;
+}
+.facts > * {
+  margin: 0;
+}
+.facts dt {
+  display: inline;
+}
+.facts dd {
+  display: inline;
+  margin: 0 0 0 4px;
+  color: var(--bb-ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+/* A notice with the stages of what went wrong, and the ways out of it. */
+.trouble {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--bb-bad-edge);
+  border-radius: var(--bb-r-card);
+  background: var(--bb-bad-wash-2, var(--bb-bad-wash));
+}
+.troubleTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.troubleTitle svg {
+  flex: none;
+  color: var(--bb-bad);
+}
+.trouble .node {
+  background: var(--bb-surface);
+}
+.trouble .stage[data-state="done"] .node {
+  background: var(--bb-ink);
+}
+.trouble .stage[data-state="failed"] .node {
+  background: var(--bb-bad-fill);
+}
+/* Cards that take a stack or an app away come last, under a line of their own. */
+.careful {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+  padding-top: 24px;
+  border-top: 1px solid var(--bb-border-strong);
+}
+.sectionTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bb-text);
+}
+/* A card with words and a button under them. */
+.said {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* ── Windows ─────────────────────────────────────────────────────────── */
+
 .window {
   box-sizing: border-box;
   width: min(560px, calc(100vw - 24px));
@@ -180,6 +752,7 @@
   border: 1px solid var(--bb-border);
   border-radius: var(--bb-r-card);
   background: var(--bb-surface);
+  box-shadow: var(--bb-shadow-float);
   color: var(--bb-ink);
 }
 .window[open] {
@@ -194,27 +767,33 @@
 }
 .windowHead {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 18px 16px 14px 24px;
 }
 .windowTitle {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+  padding-top: 5px;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 .windowBody {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   min-height: 0;
-  padding: 0 20px 20px;
+  padding: 2px 24px 24px;
   overflow: auto;
 }
 .windowBody .row {
   padding-inline: 0;
+}
+.windowBody .flow {
+  padding: 4px 0;
 }
 .windowFoot {
   display: flex;
@@ -222,28 +801,109 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 20px;
+  padding: 14px 24px;
   border-top: 1px solid var(--bb-rule);
+  border-radius: 0 0 var(--bb-r-card) var(--bb-r-card);
   background: var(--bb-surface-sunken);
 }
+.windowFoot .button {
+  min-width: 96px;
+}
 .question {
-  flex: 1 1 240px;
+  flex: 1 1 260px;
+  font-size: 15px;
   font-weight: 600;
 }
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-md);
+}
+.choice strong {
+  font-weight: 600;
+}
+.choice p {
+  color: var(--bb-ink-2);
+}
+
+/* A few things to choose from, kept together under their own words. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.choices > p {
+  flex-basis: 100%;
+}
+.pick {
+  display: flex;
+  flex-basis: 100%;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-ctl);
+  cursor: pointer;
+}
+.pick:has(input:checked) {
+  border-color: var(--oc-accent);
+}
+.pick input {
+  margin-top: 3px;
+  accent-color: var(--oc-accent);
+}
+.pick > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pick strong {
+  font-weight: 600;
+}
+/* The exact words of a program, for who wants them. */
+.more summary {
+  width: fit-content;
+  padding: 4px 0;
+  color: var(--bb-ink-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.more summary:focus-visible {
+  outline: 2px solid var(--oc-accent);
+  outline-offset: 2px;
+}
+
+/* ── Forms ───────────────────────────────────────────────────────────── */
+
 .form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   font-size: 13px;
   font-weight: 500;
 }
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   box-sizing: border-box;
   width: 100%;
   min-height: 40px;
@@ -255,22 +915,100 @@
   font: inherit;
   /* A phone zooms in on a smaller one. */
   font-size: 16px;
+  font-weight: 400;
 }
-.choice {
+.field input:hover,
+.field textarea:hover,
+.field select:hover {
+  border-color: var(--bb-border-hover);
+}
+.field input::placeholder {
+  color: var(--bb-faint);
+}
+.field input[readonly],
+.field textarea[readonly] {
+  background: var(--bb-surface-sunken);
+}
+.field input[aria-invalid="true"] {
+  border-color: var(--bb-bad);
+}
+/* A value that has to be read in full, also on a phone. */
+.field textarea {
+  padding: 8px 12px;
+  field-sizing: content;
+  resize: vertical;
+}
+.field > .quiet {
+  font-weight: 400;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--oc-accent);
+}
+.wrong {
+  color: var(--bb-bad);
+  font-size: 13px;
+  font-weight: 500;
+}
+.command {
+  width: 100%;
+  max-width: 480px;
+}
+.secret {
+  font-family: var(--bb-mono);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+/* The fields of one DNS record, kept together. */
+.record {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: 8px;
-  padding: 14px;
+  min-width: 0;
+  max-width: 480px;
+  margin: 6px 0;
+  padding: 8px 12px 12px;
   border: 1px solid var(--bb-border);
-  border-radius: var(--bb-r-md);
+  border-radius: var(--bb-r-ctl);
 }
+/* The button that copies a field stands beside it, not under it. */
+.record > .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 4px 8px;
+}
+.record legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* ── What a program wrote ────────────────────────────────────────────── */
+
 .lines {
   box-sizing: border-box;
   height: min(50dvh, 480px);
   flex: 0 1 auto;
   min-height: 120px;
-  padding: 12px;
+  padding: 14px 16px;
   overflow: auto;
   border: 1px solid var(--bb-border);
   border-radius: var(--bb-r-md);
@@ -278,9 +1016,10 @@
 }
 .line {
   display: flex;
-  gap: 12px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
+  gap: 14px;
+  font-family: var(--bb-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
 }
 .line time {
   flex: none;
@@ -293,55 +1032,92 @@
 }
 .output {
   margin: 0;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.6;
+  font-family: var(--bb-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.keyForm {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
-  max-width: 440px;
-  margin: 10vh auto 0;
-}
-.keyForm .field {
-  width: 100%;
-}
-@media (max-width: 719px) {
-  .page {
-    padding: 20px 14px 40px;
-  }
-  .row {
-    flex-wrap: wrap;
-    gap: 6px 12px;
-    padding: 14px 16px;
-  }
-  .mark {
-    flex: 0 0 100%;
-  }
-  .what {
-    flex: 1 0 100%;
-  }
-  .row .actions {
-    justify-content: flex-start;
-    margin-top: 4px;
-  }
-  .button,
-  .link {
-    min-height: 40px;
-  }
-}
-
 /* Why a stack cannot be used: often a long path, and a few lines of a settings file. */
 .why {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* The panel: a menu beside the screen, above it on a narrow one. */
+/* ── Before anybody is signed in ─────────────────────────────────────── */
+
+.door {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  min-height: 100dvh;
+  padding: 12vh 16px 64px;
+}
+.keyForm {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  width: min(440px, 100%);
+  padding: 32px;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-card);
+  background: var(--bb-surface);
+  box-shadow: var(--bb-shadow-tile);
+}
+.keyForm .title {
+  font-size: 24px;
+}
+.keyForm .field,
+.keyForm > form,
+.keyForm > div:not(.actions),
+.keyForm > ol {
+  width: 100%;
+}
+.keyForm form > .button[data-tone="main"],
+.keyForm > .button[data-tone="main"] {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+/* ── The page of `orcargo web`: its stacks side by side ──────────────── */
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-md);
+  background: var(--bb-surface);
+}
+.tab {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--bb-r-sm);
+  background: none;
+  color: var(--bb-text);
+  font: inherit;
+  cursor: pointer;
+}
+.tab strong {
+  color: var(--bb-ink);
+  font-weight: 600;
+}
+.tab:hover {
+  background: var(--bb-row-hover);
+}
+.tab[aria-current] {
+  background: var(--bb-row-on);
+  color: var(--bb-ink);
+}
+
+/* ── The panel: a menu beside the screen ─────────────────────────────── */
+
 .shell {
   display: flex;
   align-items: flex-start;
@@ -352,72 +1128,167 @@
   top: 0;
   box-sizing: border-box;
   display: flex;
-  flex: 0 0 216px;
+  flex: 0 0 264px;
   flex-direction: column;
-  gap: 16px;
+  gap: 28px;
   height: 100dvh;
-  padding: 24px 14px 18px;
+  padding: 28px 16px 20px;
   overflow: auto;
   border-right: 1px solid var(--bb-border);
-  background: var(--bb-surface);
+  background: var(--bb-sidebar);
 }
-.side p,
-.content p {
+.side .brand {
+  padding: 0 12px;
+}
+.nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+}
+.work,
+.menuList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.brand {
-  padding: 0 10px;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+.work > .place {
+  position: relative;
 }
-.menuButton {
+/* The line from one place of daily work to the next. */
+.work > .place:not(.menuCell):not(:nth-last-child(2))::after {
+  position: absolute;
+  top: 47px;
+  bottom: -11px;
+  left: 28px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--bb-border-strong);
+  content: "";
+}
+.menuCell {
   display: none;
 }
+.item,
+.menuButton {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--bb-r-md);
+  background: none;
+  color: var(--bb-ink-2);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.item:hover,
+.menuButton:hover {
+  background: var(--bb-row-hover);
+}
+.item[aria-current] {
+  background: var(--bb-row-on);
+  color: var(--bb-ink);
+}
+.itemNode {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--bb-border-strong);
+  border-radius: 50%;
+  background: var(--bb-surface);
+  color: var(--bb-text);
+}
+.item[aria-current] .itemNode {
+  border-color: var(--oc-accent);
+  background: var(--oc-accent);
+  color: var(--oc-on-accent);
+}
+.item[data-alarm]:not([aria-current]) .itemNode {
+  border-color: var(--bb-bad);
+  color: var(--bb-bad);
+}
+.item[data-live]:not([aria-current]) .itemNode {
+  border-color: var(--bb-accent);
+  color: var(--bb-accent);
+}
+.itemText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 1px;
+}
+.itemName {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 550;
+  line-height: 1.3;
+}
+.item[aria-current] .itemName {
+  font-weight: 650;
+}
+.itemSays {
+  color: var(--bb-text);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.item[data-alarm] .itemSays {
+  color: var(--bb-bad);
+  font-weight: 500;
+}
+.item[data-live] .itemSays {
+  color: var(--bb-accent);
+  font-weight: 500;
+}
+/* The places that are not daily work: plain, without the line. */
 .menu {
   display: flex;
   flex: 1;
   flex-direction: column;
   justify-content: space-between;
   gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--bb-border);
 }
-.menuList {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.item {
-  display: flex;
+.menuList .item {
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--bb-r-ctl);
-  color: var(--bb-text);
-  text-decoration: none;
+  padding-block: 5px;
 }
-.item:hover {
-  background: var(--bb-row-hover);
+.menuList .itemNode {
+  border-color: transparent;
+  background: none;
 }
-.item[aria-current] {
-  border-color: var(--bb-border-strong);
-  background: var(--bb-surface-sunken);
+.menuList .item[aria-current] .itemNode {
+  border-color: transparent;
+  background: none;
   color: var(--bb-ink);
-  font-weight: 600;
+}
+.menuList .itemText {
+  padding-top: 0;
 }
 .count {
   display: inline-block;
-  min-width: 20px;
-  margin-left: 6px;
-  padding: 0 6px;
   box-sizing: border-box;
+  min-width: 20px;
+  padding: 0 6px;
   border-radius: 10px;
   background: var(--bb-bad-fill);
   color: var(--bb-on-ink);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 20px;
   text-align: center;
 }
@@ -431,184 +1302,32 @@
 }
 .who {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 0 10px;
+  padding: 0 4px 0 12px;
   overflow-wrap: anywhere;
 }
 .content {
+  box-sizing: border-box;
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   min-width: 0;
-  max-width: 960px;
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 28px 24px 64px;
+  padding: 40px 40px 96px;
 }
-.content:focus {
+.content:focus,
+.page:focus {
   outline: none;
-}
-.stackLink {
-  color: var(--bb-ink);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.alertLink,
-.back {
-  color: var(--bb-accent);
 }
 .note {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 12px 20px 16px;
-}
-.secret {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-.field select {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 40px;
-  padding: 0 10px;
-  border: 1px solid var(--bb-border-strong);
-  border-radius: var(--bb-r-ctl);
-  background: var(--bb-surface);
-  color: var(--bb-ink);
-  font: inherit;
-  font-size: 16px;
-}
-.field input[readonly],
-.field textarea[readonly] {
-  background: var(--bb-surface-sunken);
-}
-/* A value that has to be read in full, also on a phone. */
-.field textarea {
-  padding: 8px 12px;
-  field-sizing: content;
-  resize: vertical;
-}
-.item:focus-visible,
-.stackLink:focus-visible,
-.alertLink:focus-visible,
-.back:focus-visible,
-.field select:focus-visible {
-  outline: 2px solid var(--bb-accent);
-  outline-offset: 2px;
-}
-@media (max-width: 719px) {
-  .shell {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .side {
-    position: static;
-    flex: none;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    height: auto;
-    padding: 10px 14px;
-    border-right: 0;
-    border-bottom: 1px solid var(--bb-border);
-  }
-  .menuButton {
-    display: inline-flex;
-    min-height: 40px;
-  }
-  .menu {
-    display: none;
-    flex-basis: 100%;
-  }
-  .menu[data-open] {
-    display: flex;
-  }
-  /* As wide as the screen, also when what is on it is short. */
-  .content {
-    margin: 0;
-    padding: 20px 14px 40px;
-  }
-  .note {
-    padding-inline: 16px;
-  }
-}
-
-/* A window is outside the page when nothing around it sets this. */
-.window p {
-  margin: 0;
-}
-
-/* The forms before signing in are as wide as their column. */
-.keyForm > form,
-.keyForm > div:not(.actions) {
-  width: 100%;
-}
-.row .actions:empty {
-  display: none;
-}
-
-/* The whole row opens what its link names. */
-.opens {
-  position: relative;
-}
-.opens:hover {
-  background: var(--bb-row-hover);
-}
-.opens .stackLink::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-}
-.opens .stackLink:focus-visible {
-  outline: none;
-}
-.opens .stackLink:focus-visible::after {
-  outline: 2px solid var(--bb-accent);
-  outline-offset: -3px;
-}
-.container {
-  color: var(--bb-text);
-  font-size: 12px;
-  font-weight: 400;
-}
-.filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.button[aria-pressed="true"] {
-  border-color: var(--bb-ink);
-  font-weight: 600;
-}
-.row .actions.narrow {
-  display: none;
-}
-/* A card with words and a button under them. */
-.said {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-}
-@media (max-width: 719px) {
-  .row .actions.wide {
-    display: none;
-  }
-  .row .actions.narrow {
-    display: flex;
-  }
-  .page .empty,
-  .content .empty {
-    padding-inline: 16px;
-  }
 }
 
 /* The names that lead to a stack. */
@@ -627,36 +1346,290 @@
   margin-left: 4px;
   vertical-align: -2px;
 }
-/* A link inside a row that opens as a whole stays a link of its own. */
-.above {
-  position: relative;
-  z-index: 1;
-  align-self: flex-start;
-  max-width: 100%;
-}
-.wrong {
-  color: var(--bb-bad);
-  font-size: 13px;
-  font-weight: 500;
-}
-.command {
-  width: 100%;
-  max-width: 440px;
-}
-.field input[aria-invalid="true"] {
-  border-color: var(--bb-bad);
-}
-/* The fields of one DNS record, kept together. */
-.record {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  margin: 4px 0;
-  padding: 8px 12px 12px;
-  border: 1px solid var(--bb-border);
-  border-radius: var(--bb-r-ctl);
-}
-.record legend {
-  padding: 0 4px;
+
+/* ── A narrow screen ─────────────────────────────────────────────────── */
+
+@media (max-width: 719px) {
+  .page {
+    padding: 20px 16px 48px;
+  }
+  .title {
+    font-size: 24px;
+  }
+  .lead {
+    font-size: 14px;
+  }
+  /* A finger needs more than a pointer. */
+  .button,
+  .link,
+  .row .button,
+  .row .link,
+  .tab {
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  .back {
+    min-height: 44px;
+  }
+  .field input,
+  .field select {
+    min-height: 44px;
+  }
+  .row {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 16px;
+  }
+  .mark {
+    flex: 0 0 100%;
+  }
+  .what {
+    flex: 1 0 100%;
+  }
+  .opens .what {
+    flex: 1 1 0;
+  }
+  .meta {
+    display: none;
+  }
+  .narrowOnly {
+    display: inline;
+  }
+  .row .actions {
+    align-self: flex-start;
+    justify-content: flex-start;
+    width: 100%;
+    margin-top: 4px;
+  }
+  .row .actions.wide {
+    display: none;
+  }
+  .row .actions.narrow {
+    display: flex;
+  }
+  .timeline > .row {
+    padding-left: 44px;
+  }
+  .timeline > .row::before {
+    top: 24px;
+    left: 18px;
+  }
+  .timeline > .row:not(:last-child)::after {
+    top: 37px;
+    bottom: -20px;
+    left: 22px;
+  }
+  .page .empty,
+  .content .empty,
+  .note {
+    padding-inline: 16px;
+  }
+  .nowTop,
+  .nowActs,
+  .trouble {
+    padding-inline: 16px;
+  }
+  /* What stops or goes back keeps a row of its own, away from what is pressed every day. */
+  .apart {
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--bb-rule);
+  }
+  /* How things stand comes before what can be made new. */
+  .pageHead > .bar {
+    display: contents;
+  }
+  .pageHead > .lead {
+    order: 1;
+  }
+  .pageHead > .bar > .actions {
+    order: 2;
+  }
+  /* What can be made new waits under the list, so the list is seen first. */
+  .pageHead[data-after],
+  .pageHead[data-after] > .bar {
+    display: contents;
+  }
+  .pageHead[data-after] > .lead {
+    order: 0;
+    margin-top: -10px;
+  }
+  .pageHead[data-after] > .bar > .actions {
+    order: 1;
+  }
+  /* One stage under the other: side by side they would not be read. */
+  .flow {
+    grid-auto-flow: row;
+  }
+  .flow .stage {
+    flex-direction: row;
+    gap: 12px;
+    padding: 0 0 16px;
+  }
+  .flow .stage:last-child {
+    padding-bottom: 0;
+  }
+  .flow .stage:not(:last-child)::after {
+    top: 31px;
+    right: auto;
+    bottom: 3px;
+    left: 13px;
+    width: 2px;
+    height: auto;
+    background: repeating-linear-gradient(
+      to bottom,
+      var(--bb-border-hover) 0 4px,
+      transparent 4px 8px
+    );
+  }
+  .flow .stage[data-state="done"]:not(:last-child)::after {
+    background: var(--oc-accent);
+  }
+  .flow .stageText {
+    padding-top: 3px;
+  }
+  .window,
+  .window[data-wide] {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+  .windowHead {
+    padding: 14px 8px 10px 16px;
+  }
+  .windowBody {
+    padding: 2px 16px 16px;
+  }
+  .windowFoot {
+    padding: 12px 16px;
+  }
+  .windowFoot .button {
+    flex: 1 1 auto;
+  }
+  .door {
+    padding: 32px 12px 48px;
+  }
+  .keyForm {
+    padding: 24px 20px;
+  }
+
+  /* The panel: the places of daily work stay under the thumb, the rest opens from "Menu". */
+  .shell {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .side {
+    position: static;
+    flex: none;
+    height: auto;
+    padding: 16px 16px 0;
+    overflow: visible;
+    border-right: 0;
+    background: none;
+  }
+  .side .brand {
+    padding: 0;
+    font-size: 17px;
+  }
+  .work {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--bb-border);
+    background: var(--bb-surface);
+  }
+  .work > .place:not(.menuCell):not(:nth-last-child(2))::after {
+    top: 22px;
+    right: calc(-50% + 24px);
+    bottom: auto;
+    left: calc(50% + 24px);
+    width: auto;
+    height: 2px;
+  }
+  .menuCell {
+    display: block;
+  }
+  .work .item,
+  .menuButton {
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    min-height: 56px;
+    padding: 4px 2px;
+    text-align: center;
+  }
+  .work .item[aria-current] {
+    background: none;
+  }
+  .work .itemText {
+    align-items: center;
+    width: 100%;
+    padding: 0;
+  }
+  .work .itemName,
+  .menuButton .itemName {
+    justify-content: center;
+    font-size: 11.5px;
+    font-weight: 550;
+  }
+  /* Said to a screen reader still; too long to be read here. */
+  .work .itemSays {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .work .count {
+    position: absolute;
+    top: 0;
+    left: calc(50% + 6px);
+    min-width: 18px;
+    padding: 0 5px;
+    border: 2px solid var(--bb-surface);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .menuButton[aria-expanded="true"] .itemNode {
+    border-color: var(--oc-accent);
+    background: var(--oc-accent);
+    color: var(--oc-on-accent);
+  }
+  .menu {
+    display: none;
+  }
+  .menu[data-open] {
+    position: fixed;
+    right: 8px;
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    left: 8px;
+    z-index: 19;
+    display: flex;
+    padding: 8px 8px 12px;
+    border: 1px solid var(--bb-border);
+    border-radius: var(--bb-r-card);
+    background: var(--bb-surface);
+    box-shadow: var(--bb-shadow-float);
+  }
+  .menuList .item {
+    min-height: 48px;
+  }
+  .who {
+    padding-top: 12px;
+    border-top: 1px solid var(--bb-rule);
+  }
+  /* As wide as the screen, also when what is on it is short; and clear of the bar at its foot. */
+  .content {
+    max-width: none;
+    margin: 0;
+    padding: 12px 16px calc(104px + env(safe-area-inset-bottom));
+  }
 }

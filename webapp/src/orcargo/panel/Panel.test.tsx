@@ -199,7 +199,7 @@ describe("signing in", () => {
     server["POST session"] = (body: unknown) =>
       (body as { code?: string }).code ? { token: "s1", device: "d1" } : { needs: "code" };
     await signIn();
-    fireEvent.change(await screen.findByLabelText(/Code of/), { target: { value: "123 456" } });
+    fireEvent.change(await screen.findByLabelText(/Code from/), { target: { value: "123 456" } });
     click("Sign in");
     await screen.findByRole("navigation", { name: "Menu" });
     expect(sent("POST session")[1]?.body).toEqual({
@@ -371,12 +371,12 @@ describe("the menu and the roles", () => {
     expect(screen.getByText(role)).toBeTruthy();
     // The rarest act is not on the list, only on the page of the stack.
     fireEvent.click(await screen.findByRole("link", { name: "shop dev" }));
-    none(/off the list/);
+    none(/from this list/);
     act(() => {
       location.hash = "#/stacks/3";
     });
     await screen.findByRole("heading", { name: "shop, dev" });
-    expect(screen.queryByRole("button", { name: /off the list/ }) !== null).toBe(admin);
+    expect(screen.queryByRole("button", { name: /from this list/ }) !== null).toBe(admin);
   });
 
   it("does not open the people of others for an operator", async () => {
@@ -404,7 +404,7 @@ describe("the menu and the roles", () => {
       "Stop all",
       "Update…",
       "Check",
-      "Show it",
+      "Show progress",
       "Log of shop-app-1",
       "Stop shop-app-1",
       "Restart shop-app-1",
@@ -437,7 +437,7 @@ describe("the menu and the roles", () => {
   it("keeps the session when the panel cannot say who asks", async () => {
     await signedIn("operator", "#/activity");
     server["GET activity"] = refused(503, "the panel cannot say who you are at the moment");
-    click("Look again");
+    click("Refresh");
     await screen.findByText("the panel cannot say who you are at the moment");
     expect(localStorage.getItem("orcargo.session")).toBe("s1");
     expect(screen.getByRole("navigation", { name: "Menu" })).toBeTruthy();
@@ -471,7 +471,7 @@ describe("the menu and the roles", () => {
   it("returns to sign-in when the session ends, and then to where the person was", async () => {
     await signedIn("operator", "#/activity");
     server["GET activity"] = refused(401, "401 Unauthorized");
-    click("Look again");
+    click("Refresh");
     await screen.findByText("You are signed out");
     expect(localStorage.getItem("orcargo.session")).toBeNull();
     server["GET activity"] = { entries: [], next: null, unread: [] };
@@ -505,20 +505,20 @@ describe("an important act", () => {
       return {};
     };
     await signedIn("admin", "#/stacks/3", { authenticator });
-    fireEvent.click(await screen.findByRole("button", { name: "Take off the list…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from this list…" }));
     expect(dialog().getByText(/Nothing of the stack is touched/)).toBeTruthy();
-    fireEvent.click(dialog().getByRole("button", { name: "Take it off" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Remove from the list" }));
     await screen.findByRole("dialog", { name: "Give your password again" });
   };
 
   it("asks for the password, and the code, and then does it once more", async () => {
     await takeOff(true);
     type("Password", "wrong password", dialog());
-    type(/Code of/, "123456", dialog());
-    fireEvent.click(dialog().getByRole("button", { name: "Go on" }));
+    type(/Code from/, "123456", dialog());
+    fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
     await screen.findByText("Wrong.");
     type("Password", "right password", dialog());
-    fireEvent.click(dialog().getByRole("button", { name: "Go on" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(sent("DELETE stacks/3")).toHaveLength(2);
     expect(sent("POST me/confirm")[1]?.body).toEqual({
@@ -540,7 +540,7 @@ describe("an important act", () => {
     await takeOff();
     server["POST me/confirm"] = refused(401, "sign in again");
     type("Password", "wrong password", dialog());
-    fireEvent.click(dialog().getByRole("button", { name: "Go on" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
     await screen.findByText("You are signed out");
   });
 
@@ -548,7 +548,7 @@ describe("an important act", () => {
     await takeOff();
     server["POST me/confirm"] = refused(429, "wait", { "Retry-After": "8" });
     type("Password", "right password", dialog());
-    fireEvent.click(dialog().getByRole("button", { name: "Go on" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
     await screen.findByText(/Try again in 8 seconds/);
   });
 });
@@ -614,7 +614,7 @@ describe("a required authenticator app", () => {
     click("Set up an authenticator app");
     await screen.findByRole("img", { name: "Picture for your authenticator app" });
     expect(screen.getByText("ABCD EFGH IJKL MNOP")).toBeTruthy();
-    type(/Code of/, "123456");
+    type(/Code from/, "123456");
     click("Finish");
     await screen.findByRole("navigation", { name: "Menu" });
     expect(sent("POST me/authenticator")[1]?.body).toEqual({ code: "123456" });
@@ -624,7 +624,7 @@ describe("a required authenticator app", () => {
     await signedIn("viewer", "#/activity");
     server["GET me"] = me("viewer", { must_set_up: true });
     server["GET activity"] = refused(403, '{"needs":"authenticator"}');
-    click("Look again");
+    click("Refresh");
     await screen.findByRole("heading", { name: "Set up an authenticator app" });
   });
 });
@@ -722,7 +722,7 @@ describe("my account", () => {
     server["GET keys"] = [KEY];
     server["DELETE keys/9"] = {};
     await signedIn("operator", "#/account");
-    type("Password of now", "the old password");
+    type("Current password", "the old password");
     type("New password", "a new long password");
     type("New password, once more", "a new long password");
     click("Change the password");
@@ -742,7 +742,7 @@ describe("my account", () => {
     click("Make a key…");
     type("Name", "ci", dialog());
     type("Role", "operator", dialog());
-    type("Works for (days)", "30", dialog());
+    type("Valid for (days)", "30", dialog());
     fireEvent.click(dialog().getByRole("button", { name: "Make it" }));
     expect(((await screen.findByLabelText("Key")) as HTMLInputElement).value).toBe("orc_secret");
     expect(sent("POST keys")[0]?.body).toEqual({ name: "ci", role: "operator", days: 30 });
@@ -770,8 +770,8 @@ describe("my account", () => {
   it("takes the authenticator app away", async () => {
     server["DELETE me/authenticator"] = {};
     await signedIn("viewer", "#/account", { authenticator: true });
-    click("Take it away…");
-    fireEvent.click(dialog().getByRole("button", { name: "Take it away" }));
+    click("Turn off…");
+    fireEvent.click(dialog().getByRole("button", { name: "Turn off" }));
     await waitFor(() => expect(sent("DELETE me/authenticator")).toHaveLength(1));
   });
 });
@@ -827,7 +827,7 @@ describe("problems and activity", () => {
   it.each([
     [{ watch: "off" }, "Not known"],
     [{ watch: "unset", looked: null }, "Not watched"],
-    [{ watch: "behind" }, "Old"],
+    [{ watch: "behind" }, "Out of date"],
     [{ watch: "paused" }, "Not known"],
     [{ looked: null }, "Not known"],
     [{}, "No problem"],
@@ -927,6 +927,22 @@ describe("problems and activity", () => {
     expect(button("People and sign-ins").getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("says in the menu whether a change runs now", async () => {
+    await signedIn("viewer");
+    const menu = within(screen.getByRole("navigation", { name: "Menu" }));
+    await menu.findByText("Nothing is running");
+    cleanup();
+    server["GET activity"] = {
+      entries: [{ ...job, finished: null, running: true }],
+      next: null,
+      unread: [],
+    };
+    await signedIn("viewer");
+    await within(screen.getByRole("navigation", { name: "Menu" })).findByText(
+      "A change is running",
+    );
+  });
+
   it("opens no output for a viewer", async () => {
     server["GET activity"] = { entries: [job], next: null, unread: [] };
     await signedIn("viewer", "#/activity");
@@ -983,7 +999,7 @@ describe("the list and the page of a stack", () => {
     };
     await signedIn("viewer");
     await screen.findByText("db has stopped");
-    expect(screen.getByText("1.4.0 · 1 of 2 services run")).toBeTruthy();
+    expect(screen.getByText("1.4.0 · 1 of 2 services are running")).toBeTruthy();
     await waitFor(() =>
       expect(screen.getAllByRole("listitem").map((one) => one.getAttribute("aria-label"))).toEqual([
         "zoo dev",
@@ -1083,8 +1099,8 @@ describe("a panel under load", () => {
     await screen.findByText("shop-app-1");
     // The list is read again slowly: the old one still names the stack.
     server["GET stacks"] = () => new Promise(() => {});
-    click("Take off the list…");
-    fireEvent.click(dialog().getByRole("button", { name: "Take it off" }));
+    click("Remove from this list…");
+    fireEvent.click(dialog().getByRole("button", { name: "Remove from the list" }));
     await screen.findByRole("heading", { name: "Stacks" });
     const before = asked.filter((one) => one.what.includes("stacks/3")).length;
     await act(() => new Promise((done) => setTimeout(done, 50)));
@@ -1132,7 +1148,7 @@ describe("answers that come in parts", () => {
     none("Show older changes");
     // A new change pushes one out of the newest ones: it stays shown.
     server["GET stacks/3/history"] = { attempts: [attempt(4), attempt(5)], next: 3 };
-    click("Look again");
+    click("Refresh");
     await screen.findByText("Update from 1.4 to 1.5");
     expect(screen.getAllByText(/^Update from/)).toHaveLength(5);
   });
@@ -1264,7 +1280,7 @@ describe("addresses", () => {
     ]);
     server["POST addresses/9/look"] = names([]);
     await signedIn("operator", "#/addresses");
-    fireEvent.click(await screen.findByRole("button", { name: "Look at f.localhost again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check f.localhost again" }));
     await waitFor(() => expect(sent("POST addresses/9/look")).toHaveLength(1));
     for (const name of [/Add an address/, /^Remove/, /^Look at a/]) none(name);
   });
@@ -1332,7 +1348,7 @@ describe("addresses", () => {
     click("Remove");
     await screen.findByText("Give your password again");
     type("Password", "a long password", dialog());
-    click("Go on");
+    click("Continue");
     await screen.findByText("The name stops answering.");
     expect(sent("DELETE addresses/7")).toHaveLength(2);
     // The button that was pressed is gone, so the keyboard goes on from a control that shows it.
@@ -1444,7 +1460,7 @@ describe("addresses", () => {
     server["GET addresses"] = names([waiting], PUBLIC);
     server["POST addresses/9/look"] = { ...names([waiting], PUBLIC), dns_again_in_seconds: 42 };
     await signedIn("operator", "#/addresses");
-    fireEvent.click(await screen.findByRole("button", { name: "Look at d.example.com again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check d.example.com again" }));
     await screen.findByText(/not asked again for 42 s/);
   });
 
@@ -1500,7 +1516,7 @@ describe("addresses", () => {
       before_a_change: true,
     };
     await signedIn("viewer", "#/addresses");
-    await screen.findByText(/Seen 40 s ago/);
+    await screen.findByText(/Last checked 40 s ago/);
     expect(screen.getByText(/from before the last change/)).toBeTruthy();
   });
 });

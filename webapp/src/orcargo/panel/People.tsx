@@ -1,20 +1,29 @@
 import { useId, useState } from "react";
-import { ToneChip } from "@/components/desk/ToneChip";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { send } from "../api";
 import s from "../page.module.css";
-import { Button, Copy, moment, toScreen, Window } from "../parts";
+import { Button, Copy, moment, PageHead, State, toScreen, Window } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { Field } from "./fields";
 import { manages, ROLES, type Role } from "./session";
 import type { Me, Person } from "./types";
 
+/** The same, said to the person who has the role. */
+export const YOU_MAY: Record<Role, string> = {
+  viewer: "You can see the stacks and what happened, but you cannot change anything or read logs.",
+  operator: "You can see everything, read logs, and start, stop, update and go back.",
+  admin:
+    "You can do what an operator can, remove stacks from the list, and manage viewers and operators.",
+  owner:
+    "You can do everything here, including managing admins and owners and requiring an authenticator app.",
+};
+
 export const MAY: Record<Role, string> = {
-  viewer: "Sees the stacks and what happened. Changes nothing and reads no logs.",
-  operator: "Also reads logs, and starts, stops, updates and goes back.",
-  admin: "Also takes stacks off the list, and manages viewers and operators.",
+  viewer: "Sees the stacks and what happened. Cannot change anything or read logs.",
+  operator: "Also reads logs, and can start, stop, update and go back.",
+  admin: "Also removes stacks from the list, and manages viewers and operators.",
   owner: "Also manages admins and owners, and can require an authenticator app.",
 };
 
@@ -89,14 +98,17 @@ export function People({ me }: { me: Me }) {
 
   return (
     <>
-      <div className={s.bar}>
-        <h1 className={s.title}>People</h1>
-        <Button tone="main" onClick={() => setAct({ what: "invite" })}>
-          Invite somebody…
-        </Button>
-      </div>
+      <PageHead
+        title="People"
+        lead="Who may sign in here, and what each may do."
+        actions={
+          <Button tone="main" onClick={() => setAct({ what: "invite" })}>
+            Invite somebody…
+          </Button>
+        }
+      />
       {people.problem ? (
-        <Callout tone="bad" title="This may no longer be true" role="alert">
+        <Callout tone="bad" title="This may be out of date" role="alert">
           {people.problem}
         </Callout>
       ) : null}
@@ -108,9 +120,9 @@ export function People({ me }: { me: Me }) {
               return (
                 <li key={one.id} className={s.row} aria-label={one.name}>
                   <span className={s.mark}>
-                    <ToneChip tone={one.shut_out ? "crit" : one.invited ? "warn" : "neutral"}>
+                    <State tone={one.shut_out ? "crit" : one.invited ? "warn" : "good"}>
                       {one.shut_out ? "Shut out" : one.invited ? "Invited" : "Active"}
-                    </ToneChip>
+                    </State>
                   </span>
                   <span className={s.what}>
                     <span className={s.name}>

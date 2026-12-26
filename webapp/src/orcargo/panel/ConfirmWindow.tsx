@@ -55,13 +55,13 @@ export function ConfirmWindow({
           data-tone="main"
           disabled={sending.held}
         >
-          Go on
+          Continue
         </button>
       }
     >
       <p>
-        This is an important act, and it is a while since you last gave it. Five wrong ones end your
-        session.
+        This is an important action, and it is a while since you last gave it. Five wrong ones end
+        your session.
       </p>
       <form id="confirm" className={s.form} onSubmit={give}>
         <Field

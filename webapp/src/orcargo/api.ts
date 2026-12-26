@@ -15,6 +15,8 @@ export interface Stack {
   /** The version in the env file; null when the settings file names no setting for it. */
   version: string | null;
   can_update: boolean;
+  /** A backup can be ordered for the stack. It does not say that an update makes one. */
+  can_backup?: boolean;
   /** Whether going back can also put the database back. */
   can_restore: boolean;
   /** Why it cannot be used now; then there is nothing to ask about it. */

@@ -184,8 +184,8 @@ describe("a stack", () => {
     await shown();
     server["stacks/0/status"] = undefined;
     await act(() => vi.advanceTimersByTimeAsync(EVERY));
-    await screen.findByText("This may no longer be true");
-    expect(screen.getByText("Old")).toBeTruthy();
+    await screen.findByText("This may be out of date");
+    expect(screen.getByText("Out of date")).toBeTruthy();
     for (const name of ["Start all", "Stop all", "Update…", "Restart shop-app-1", "Start jobs"]) {
       expect(button(name).disabled, name).toBe(true);
     }
@@ -243,8 +243,20 @@ describe("a change", () => {
       };
       return {};
     };
+    // The stages say where it is: it waits, and nothing later is called reached.
+    const stages = () =>
+      within(screen.getByRole("list", { name: "How far it is" }))
+        .getAllByRole("listitem")
+        .map((one) => one.textContent);
+    expect(stages()).toEqual([
+      "CheckWaits for your answer",
+      "StepsNot reached",
+      "Wait until healthyNot reached",
+      "New version runsNot reached",
+    ]);
     click("Yes, go on");
     await screen.findByText("`migrate` failed");
+    expect(stages()[0]).toBe("CheckStopped here");
     expect(posted[1]?.body).toEqual({ job: 1, question: 1, yes: true });
     expect(screen.getByText(/checking\s+migrating/)).toBeTruthy();
   });
@@ -258,7 +270,7 @@ describe("a change", () => {
     click("Start all");
     await screen.findByText("Done");
     expect(screen.queryByText("1 to fix, 1 not checked.")).toBeNull();
-    expect(screen.getByText("Old")).toBeTruthy();
+    expect(screen.getByText("Out of date")).toBeTruthy();
     answer(new Response(JSON.stringify({ ...REPORT, services: [], findings: [] })));
     await screen.findByText("Everything is good.");
   });
@@ -268,7 +280,7 @@ describe("a change", () => {
     render(<App />);
     await screen.findByText("Stop everything is running");
     expect(button("Start all").disabled).toBe(true);
-    click("Show it");
+    click("Show progress");
     expect(await screen.findByRole("dialog", { name: "Stop everything" })).toBeTruthy();
   });
 });
@@ -306,11 +318,46 @@ describe("after a failed migration", () => {
     await waitFor(() => expect(button("Stop all").disabled).toBe(false));
     expect(button("Start all").disabled).toBe(true);
     expect(button("Start jobs").disabled).toBe(true);
+    // How far the update came is said as stages, and both ways out are offered.
+    const far = within(screen.getByRole("list", { name: "How far it came" }));
+    expect(far.getByText("May have changed")).toBeTruthy();
+    expect(far.getByText("Failed")).toBeTruthy();
+    expect(button("Update again…").disabled).toBe(false);
+    // The failed update has its own ways out, so no second "Update…" stands beside them.
+    expect(screen.queryByRole("button", { name: "Update…" })).toBeNull();
+    // A version from the history can be chosen instead of typed.
+    click("Update again…");
+    // The window promises no backup: it says only what the list of stacks told.
+    expect(screen.getByText("No backup command is set for this stack in Orcargo.")).toBeTruthy();
+    click("1.5.0");
+    expect((screen.getByLabelText("To version") as HTMLInputElement).value).toBe("1.5.0");
+    click("Close");
     click("Go back to 1.4.0…");
     // This stack has no steps that put the database back.
     expect(button("Go back, lose what is newer").disabled).toBe(true);
     click("Go back, keep the data");
     await waitFor(() => expect(posted[0]?.body).toEqual({ do: "rollback", database: "keep" }));
+  });
+  it("the window of the failed change offers the same ways out, and keeps the full message one step away", async () => {
+    const job = {
+      ...IDLE,
+      id: 7,
+      title: "Update to 1.5.0",
+      started: 100,
+      problem: "it broke\n\nRun orcargo rollback",
+    };
+    server["stacks/0/history"] = { attempts: [failed] };
+    server["stacks/0/jobs"] = [job];
+    server["stacks/0/job"] = { ...job, lines: ["migrating"], next: 1 };
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Output of Update/ }));
+    const window = within(await screen.findByRole("dialog"));
+    await window.findByText("it broke");
+    expect(window.getByRole("button", { name: "Update again…" })).toBeTruthy();
+    expect(window.getByRole("button", { name: "Go back to 1.4.0…" })).toBeTruthy();
+    const details = window.getByText("Technical details").closest("details");
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain("Run orcargo rollback");
   });
 });
 
