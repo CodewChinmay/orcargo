@@ -439,20 +439,41 @@ function TakeOff({ stack, onDone }: { stack: Stack; onDone: () => void }) {
   );
 }
 
+/**
+ * Removing an app made in the panel. What comes first depends on the app: one with a backup command is
+ * backed up, always; one without is removed only after the owner says that there is no backup. The
+ * server decides which it is, so a refusal of it is shown as it comes.
+ */
 function RemoveApp({ stack }: { stack: Stack }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [agreed, setAgreed] = useState(false);
+  const backup = stack.can_backup === true;
   return (
     <Card title="Remove app">
       <div className={s.said}>
-        <p>
-          Orcargo must finish a final backup before it removes the containers. Files, backups and
-          volumes are kept.
-        </p>
+        {backup ? (
+          <p>
+            Orcargo must finish a final backup before it removes the containers. Files, backups and
+            volumes are kept.
+          </p>
+        ) : (
+          <>
+            <p>
+              <strong>Orcargo has no backup of this app</strong>, and cannot make one: the app has
+              no backup command.
+            </p>
+            <p>
+              Removing it deletes its containers, and what is stored only inside them is lost. Its
+              files and volumes are kept.
+            </p>
+          </>
+        )}
         <Button
           tone="risk"
           onClick={() => {
             setName("");
+            setAgreed(false);
             setOpen(true);
           }}
         >
@@ -461,25 +482,61 @@ function RemoveApp({ stack }: { stack: Stack }) {
       </div>
       {open ? (
         <ActWindow
-          title="Remove app"
-          yes="Back up and remove"
+          title={backup ? `Remove ${stack.name}?` : `Remove ${stack.name} without a backup?`}
+          yes={backup ? "Back up and remove" : "Remove without a backup"}
           danger
           onClose={() => setOpen(false)}
           work={async () => {
-            const job = await send<{ id: number }>(`stacks/${stack.number}/remove`, "POST", {
-              name,
-            });
+            const job = await send<{ id: number }>(
+              `stacks/${stack.number}/remove`,
+              "POST",
+              backup ? { name } : { name, without_backup: true },
+            );
             setOpen(false);
             go(`stacks/${stack.number}/change/${job.id}`);
           }}
         >
-          <p>Type {stack.name} to confirm.</p>
+          {backup ? (
+            <p>
+              Orcargo makes a final backup first. If that backup fails, nothing is removed. Then the
+              containers are deleted; files, backups and volumes are kept.
+            </p>
+          ) : (
+            <>
+              <Callout tone="bad" title="Orcargo has no backup of this app">
+                This app has no backup command, so none is made before it is removed. This cannot be
+                taken back.
+              </Callout>
+              <ul className={s.points}>
+                <li>
+                  <strong>Lost:</strong> the containers of {stack.name}, and everything stored only
+                  inside them.
+                </li>
+                <li>
+                  <strong>Kept:</strong> the files of the app on this machine, and its volumes.
+                </li>
+              </ul>
+              <label className={`${s.check} ${s.pledge}`}>
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(event) => setAgreed(event.target.checked)}
+                  required
+                  data-first
+                />
+                <span>I know that there is no backup of {stack.name}.</span>
+              </label>
+            </>
+          )}
           <Field
-            label="App name"
+            label={`Type ${stack.name} to confirm`}
             value={name}
             onChange={(event) => setName(event.target.value)}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
             required
-            autoFocus
+            data-first={backup ? true : undefined}
           />
         </ActWindow>
       ) : null}

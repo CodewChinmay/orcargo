@@ -1303,6 +1303,79 @@ describe("a new app", () => {
   });
 });
 
+describe("removing an app made in the panel", () => {
+  const app = (more: object) => {
+    server["GET stacks"] = [{ ...STACK, name: "site", managed: true, can_update: false, ...more }];
+    server["GET stacks/3/variables"] = [];
+  };
+  const begin = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Remove app…" }));
+  };
+
+  it("without a backup needs the word of the owner besides the name", async () => {
+    app({ can_backup: false });
+    server["POST stacks/3/remove"] = { id: 8 };
+    await signedIn("owner", "#/stacks/3");
+    expect(await screen.findByText("Orcargo has no backup of this app")).toBeTruthy();
+    expect(screen.getByText(/what is stored only inside them is lost/)).toBeTruthy();
+    await begin();
+    expect(dialog().getByText("Remove site without a backup?")).toBeTruthy();
+    expect(dialog().getByText(/everything stored only\s+inside them/)).toBeTruthy();
+    expect(
+      dialog().getByText(/the files of the app on this machine, and its volumes/),
+    ).toBeTruthy();
+    // No button promises a backup that is not made.
+    expect(dialog().queryByRole("button", { name: /Back up/ })).toBeNull();
+    const word = dialog().getByRole("checkbox", {
+      name: "I know that there is no backup of site.",
+    }) as HTMLInputElement;
+    expect(word.checked).toBe(false);
+    expect(word.required).toBe(true);
+    expect(document.activeElement).toBe(word);
+    const form = word.closest("form") as HTMLFormElement;
+    type("Type site to confirm", "site", dialog());
+    // The name alone does not send it.
+    expect(form.checkValidity()).toBe(false);
+    fireEvent.click(word);
+    expect(form.checkValidity()).toBe(true);
+    click("Remove without a backup");
+    await waitFor(() =>
+      expect(sent("POST stacks/3/remove")[0]?.body).toEqual({ name: "site", without_backup: true }),
+    );
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/8"));
+  });
+
+  it("with a backup command says that the backup comes first, and sends no such word", async () => {
+    app({ can_backup: true });
+    server["POST stacks/3/remove"] = { id: 8 };
+    await signedIn("owner", "#/stacks/3");
+    expect(await screen.findByText(/must finish a final backup/)).toBeTruthy();
+    expect(screen.queryByText("Orcargo has no backup of this app")).toBeNull();
+    await begin();
+    expect(dialog().getByText(/If that backup fails, nothing is removed/)).toBeTruthy();
+    expect(dialog().queryByRole("checkbox")).toBeNull();
+    type("Type site to confirm", "site", dialog());
+    click("Back up and remove");
+    await waitFor(() => expect(sent("POST stacks/3/remove")[0]?.body).toEqual({ name: "site" }));
+  });
+
+  it("shows what the server says when it sees the backup differently", async () => {
+    app({ can_backup: true });
+    server["POST stacks/3/remove"] = () =>
+      new Response(
+        JSON.stringify({ error: "Orcargo has no backup of this app, as it has no backup command" }),
+        { status: 409 },
+      );
+    await signedIn("owner", "#/stacks/3");
+    await begin();
+    type("Type site to confirm", "site", dialog());
+    click("Back up and remove");
+    expect(await dialog().findByText(/Orcargo has no backup of this app, as it has/)).toBeTruthy();
+    // Nothing was removed, and the window stays for another try.
+    expect(location.hash).toBe("#/stacks/3");
+  });
+});
+
 it("reads where it is from the address", () => {
   expect(routeOf("")).toEqual({ screen: "stacks" });
   expect(routeOf("#/stacks/3/change/7")).toEqual({ screen: "stack", number: 3, change: 7 });

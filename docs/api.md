@@ -423,12 +423,25 @@ A confirmed owner removes a variable from future starts.
 
 ### `POST stacks/<id>/remove`
 
-A freshly confirmed owner orders removal of a managed app. The job makes the final backup first.
-Its ID is used with the stack's usual job endpoint.
+A freshly confirmed owner orders removal of a managed app. Its ID is used with the stack's usual
+job endpoint. What comes before the containers go is decided by Orcargo from the app's settings
+file, when the request comes and again under the lock of the change:
+
+- An app with `backup.command` gets a verified final backup first, always. A failed backup ends
+  the job and leaves the containers. `"without_backup": true` is refused for it with `400`.
+- An app without one, such as an app made from an image, is removed only with
+  `"without_backup": true` besides its name. Without that field the answer is `409`, says that
+  Orcargo has no backup of this app, and nothing begins. With it no backup is made: what is stored
+  only inside the containers is lost. The job is named `Remove app without a backup` in the list of
+  changes, with who asked.
+
+Files and volumes stay in both cases.
 
 ```json request
 {"name":"database"}
 ```
+
+For an app without a backup command the request is `{"name":"site","without_backup":true}`.
 
 ```json answer
 {"id":1}

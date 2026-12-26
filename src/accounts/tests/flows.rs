@@ -8,12 +8,15 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::{send, Folder, Member, World, OTHER, PASSWORD, T};
+use super::{send, Folder, Member, Pretend, World, OTHER, PASSWORD, T};
 use crate::accounts::Accounts;
 use crate::asker::Asker;
 use crate::asker::Role::{Admin, Operator, Viewer};
 use crate::job::Jobs;
+use crate::panel::Panel;
 use crate::people::Gate;
+use crate::stacks::{Listed, State};
+use crate::store::Number;
 use crate::{serve, store};
 
 const WRONG: &str = "not the password at all";
@@ -756,4 +759,134 @@ fn an_app_from_an_image_with_a_tag_can_be_updated_and_one_with_a_digest_stays() 
         "{compose}"
     );
     assert_eq!(std::fs::read_to_string(folder.join(".env")).unwrap(), "");
+}
+
+/// A panel that knows one app made in it, whose settings are this text. What it would start is kept.
+fn panel_of_an_app(
+    folder: &Folder,
+    backup: &str,
+) -> (Panel<Pretend>, Arc<std::sync::Mutex<Vec<String>>>) {
+    let path = folder.0.join(crate::config::FILE_NAME);
+    let text = format!(
+        "version: 1\nname: site\nenvironments:\n  apps:\n    compose_file: compose.yaml\n    env_file: .env\n{backup}"
+    );
+    std::fs::write(&path, text).unwrap();
+    let stack = crate::config::load(&path, None).unwrap();
+    let listed = Listed {
+        number: Number(3),
+        name: stack.name.clone(),
+        environment: stack.environment.clone(),
+        folder: stack.folder.clone(),
+        file: path,
+        managed: true,
+        state: State::Ok,
+        stack: Some(stack),
+    };
+    let orders = Arc::<std::sync::Mutex<Vec<String>>>::default();
+    let kept = orders.clone();
+    let panel = Panel::listed(
+        vec![listed],
+        &|_| Pretend::default(),
+        Box::new(move |_, _, order, _| {
+            kept.lock().unwrap().push(order.to_owned());
+            Ok(())
+        }),
+    );
+    (panel, orders)
+}
+
+fn ann() -> Asker {
+    Asker::Person {
+        id: 1,
+        name: "ann".to_owned(),
+    }
+}
+
+#[test]
+fn an_app_without_a_backup_is_removed_only_when_the_owner_says_that_there_is_none() {
+    let folder = Folder::new();
+    let (panel, orders) = panel_of_an_app(&folder, "");
+    let begun = || crate::job::Jobs::of(&folder.stack()).read(1).is_ok();
+
+    // Typing the name is not enough: nothing begins, and the answer says what is missing.
+    let refused = panel
+        .remove_app(Number(3), &ann(), "site".to_owned(), false)
+        .unwrap_err();
+    assert_eq!(refused.status, 409, "{}", refused.message);
+    assert!(refused.message.contains("no backup of this app"));
+    assert!(refused.message.contains("without_backup"));
+    // The word does not stand in for the name.
+    let refused = panel
+        .remove_app(Number(3), &ann(), "shop".to_owned(), true)
+        .unwrap_err();
+    assert_eq!(refused.status, 400, "{}", refused.message);
+    assert!(!begun() && orders.lock().unwrap().is_empty());
+
+    panel
+        .remove_app(Number(3), &ann(), "site".to_owned(), true)
+        .unwrap();
+    assert_eq!(
+        *orders.lock().unwrap(),
+        [r#"{"do":"remove_app","name":"site","without_backup":true}"#]
+    );
+    // The activity names it as what it is, with who asked.
+    let begun = crate::job::Jobs::of(&folder.stack()).read(1).unwrap();
+    assert_eq!(begun.title, "Remove app without a backup");
+    assert_eq!(begun.by, Some(ann()));
+}
+
+#[test]
+fn an_app_with_a_backup_command_refuses_a_removal_that_asks_for_none() {
+    let folder = Folder::new();
+    let backup =
+        "    backup: {max_age: 1d, last_backup_command: ./last.sh, command: ./backup.sh}\n";
+    let (panel, orders) = panel_of_an_app(&folder, backup);
+    let refused = panel
+        .remove_app(Number(3), &ann(), "site".to_owned(), true)
+        .unwrap_err();
+    assert_eq!(refused.status, 400, "{}", refused.message);
+    assert!(refused.message.contains("always made"));
+    assert!(orders.lock().unwrap().is_empty());
+
+    panel
+        .remove_app(Number(3), &ann(), "site".to_owned(), false)
+        .unwrap();
+    // The order of a removal with a backup is what it always was.
+    assert_eq!(
+        *orders.lock().unwrap(),
+        [r#"{"do":"remove_app","name":"site"}"#]
+    );
+    let begun = crate::job::Jobs::of(&folder.stack()).read(1).unwrap();
+    assert_eq!(begun.title, "Remove app");
+}
+
+#[test]
+fn only_an_owner_who_gave_the_password_again_may_ask_for_a_removal_without_a_backup() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let image = json!({ "name": "site", "image": "nginx:1.28" });
+    let made = world.ok("POST", "apps/image", &ann, &image);
+    let path = format!("stacks/{}/remove", made["number"]);
+    let body = json!({ "name": "site", "without_backup": true }).to_string();
+    for (name, role) in [("adam", Admin), ("otto", Operator), ("vera", Viewer)] {
+        let member = world.add(&ann, name, role);
+        let reply = world.send("POST", &path, Some(&member.token), &body);
+        assert_eq!(reply.status, 403, "{name}: {}", reply.body);
+    }
+    // A key is no person, and never more than an operator.
+    let (key, _) = world.key(&ann, Operator);
+    let reply = world.send("POST", &path, Some(&key), &body);
+    assert_eq!(reply.status, 403, "{}", reply.body);
+    // Long after signing in, the owner gives the password again first.
+    world.clock.fetch_add(3600, Ordering::SeqCst);
+    let reply = world.send("POST", &path, Some(&ann.token), &body);
+    assert_eq!(reply.status, 403, "{}", reply.body);
+    assert_eq!(reply.json(), json!({ "needs": "confirm" }));
+    // Only the word itself is taken: another type is no request at all.
+    let confirm = json!({ "password": PASSWORD });
+    world.ok("POST", "me/confirm", &ann, &confirm);
+    let odd = json!({ "name": "site", "without_backup": "yes" }).to_string();
+    let reply = world.send("POST", &path, Some(&ann.token), &odd);
+    assert_eq!(reply.status, 400, "{}", reply.body);
+    std::fs::remove_dir_all(app_folder(&world)).unwrap();
 }

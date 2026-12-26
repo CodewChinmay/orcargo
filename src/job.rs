@@ -54,6 +54,9 @@ pub enum ChangeOrder {
     RemoveApp {
         /// The name the owner typed.
         name: String,
+        /// The owner said that there is no backup. Only an app without a backup command takes it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        without_backup: bool,
     },
     /// `orcargo update`.
     Update {
@@ -97,7 +100,15 @@ impl Order {
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Rollback { .. }) => "Go back".to_owned(),
-            Self::Change(ChangeOrder::RemoveApp { .. }) => "Remove app".to_owned(),
+            Self::Change(ChangeOrder::RemoveApp {
+                without_backup: false,
+                ..
+            }) => "Remove app".to_owned(),
+            // The activity keeps this name with who asked.
+            Self::Change(ChangeOrder::RemoveApp {
+                without_backup: true,
+                ..
+            }) => "Remove app without a backup".to_owned(),
             Self::Change(ChangeOrder::Backup {}) => "Back up".to_owned(),
         }
     }
@@ -124,9 +135,11 @@ impl Order {
                 update::rollback(stack, machine, person, database)
                     .map_err(|error| error.to_string())
             }
-            Self::Change(ChangeOrder::RemoveApp { name }) => {
-                act::remove(stack, machine, person, name).map_err(|error| error.to_string())
-            }
+            Self::Change(ChangeOrder::RemoveApp {
+                name,
+                without_backup,
+            }) => act::remove(stack, machine, person, name, *without_backup)
+                .map_err(|error| error.to_string()),
             Self::Change(ChangeOrder::Backup {}) => {
                 person.show("Making a backup.");
                 let made = backup::under_lock(stack, machine, person.asker(), false)

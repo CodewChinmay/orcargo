@@ -137,6 +137,8 @@ The design for managed apps is in [apps.md](apps.md).
   its containers. The app files, backups and data volumes stay on the host. `core`
   *Proof:* a wrong name and an ordinary stack order were refused. A failed backup left its container
   running. A successful removal kept the app folder, the archive and the named data volume.
+  An app without a backup command, such as one made from an image, is removed only when the owner
+  says in the request that there is no backup.
 
 ## 0.8.0: your code, built
 

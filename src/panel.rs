@@ -397,7 +397,13 @@ impl<M: Machine + Sync> Panel<M> {
             .clone()
     }
 
-    pub(crate) fn remove_app(&self, number: Number, who: &Asker, name: String) -> Answer {
+    pub(crate) fn remove_app(
+        &self,
+        number: Number,
+        who: &Asker,
+        name: String,
+        without_backup: bool,
+    ) -> Answer {
         let sites = self.sites();
         let site = sites
             .iter()
@@ -418,10 +424,21 @@ impl<M: Machine + Sync> Panel<M> {
         if act::removed(&ready.stack, &ready.machine) {
             return Err(refuse(StatusCode::CONFLICT, "the app was removed already"));
         }
+        // Said before anything is written down. The change decides it again under the lock.
+        act::before_removal(&ready.stack, without_backup).map_err(|error| {
+            let status = match error {
+                act::RemovalError::NoBackup => StatusCode::CONFLICT,
+                _ => StatusCode::BAD_REQUEST,
+            };
+            refuse(status, error.to_string())
+        })?;
         ready.begin_order(
             &self.launch,
             who,
-            &Order::Change(job::ChangeOrder::RemoveApp { name }),
+            &Order::Change(job::ChangeOrder::RemoveApp {
+                name,
+                without_backup,
+            }),
         )
     }
 
