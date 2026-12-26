@@ -117,10 +117,31 @@
       "description": "How to watch, and whom to tell.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["telegram"],
+      "anyOf": [
+        { "required": ["telegram"] },
+        { "required": ["logs"], "properties": { "logs": { "required": ["webhook"] } } }
+      ],
       "properties": {
         "every": { "description": "The time between two looks, at least 10s.", "$ref": "#/definitions/length" },
-        "telegram": { "$ref": "#/definitions/telegram" }
+        "telegram": { "$ref": "#/definitions/telegram" },
+        "logs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["services"],
+          "properties": {
+            "services": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+            "include_excerpt": { "type": "boolean", "default": false },
+            "webhook": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["url_setting", "token_setting"],
+              "properties": {
+                "url_setting": { "type": "string" },
+                "token_setting": { "type": "string" }
+              }
+            }
+          }
+        }
       }
     },
     "telegram": {

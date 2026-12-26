@@ -19,6 +19,10 @@ const STOP_LIMIT: Duration = Duration::from_mins(5);
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Container {
+    /// Full container ID as Compose reports it.
+    #[serde(default)]
+    #[serde(rename = "ID", alias = "Id")]
+    pub(crate) id: String,
     /// Its own name.
     pub name: String,
     /// Its service in the Compose file.
@@ -287,13 +291,24 @@ fn compose_output(
 /// # Errors
 /// The message of Docker, or why its answer cannot be read. It can hold values of settings.
 pub fn containers(stack: &Stack, machine: &dyn Machine) -> Result<Vec<Container>, String> {
-    parse_containers(&compose(
+    listed(stack, machine, &["ps", "-a", "--format", "json"])
+}
+
+/// The same list with the full IDs needed to match a container to its log cursor.
+pub(crate) fn log_containers(
+    stack: &Stack,
+    machine: &dyn Machine,
+) -> Result<Vec<Container>, String> {
+    listed(
         stack,
         machine,
-        &["ps", "-a", "--format", "json"],
-        LIMIT,
-    )?)
-    .map_err(|error| format!("cannot read the answer of docker compose ps: {error}"))
+        &["ps", "-a", "--no-trunc", "--format", "json"],
+    )
+}
+
+fn listed(stack: &Stack, machine: &dyn Machine, args: &[&str]) -> Result<Vec<Container>, String> {
+    parse_containers(&compose(stack, machine, args, LIMIT)?)
+        .map_err(|error| format!("cannot read the answer of docker compose ps: {error}"))
 }
 
 /// The Compose file with its settings filled in.
@@ -475,6 +490,32 @@ pub fn logs(machine: &dyn Machine, container: &str, lines: u32) -> Result<Vec<St
     // A program writes to two streams; the times, all of one length, put them back in order.
     all.sort_by(|a, b| a.split(' ').next().cmp(&b.split(' ').next()));
     Ok(all)
+}
+
+/// Read a bounded batch without exposing Docker's raw output to the caller on failure.
+pub(crate) fn log_window(
+    machine: &dyn Machine,
+    container: &str,
+    since: &str,
+    until: &str,
+    tail: &str,
+) -> Result<Output, String> {
+    docker(
+        machine,
+        &[
+            "logs",
+            "--timestamps",
+            "--since",
+            since,
+            "--until",
+            until,
+            "--tail",
+            tail,
+            "--",
+            container,
+        ],
+        LIMIT,
+    )
 }
 
 /// Compose writes one object per line; before version 2.21 it wrote one list.
