@@ -41,5 +41,27 @@ history remain available.
 orcargo preview close example/site 42 --directory /srv/site-previews
 ```
 
+For example, a GitHub Actions workflow on the default branch can run the close
+command on a dedicated preview controller. This job runs the installed
+Orcargo and never checks out the PR's code.
+
+```yaml
+name: Close preview
+on:
+  pull_request_target:
+    types: [closed]
+permissions:
+  pull-requests: read
+jobs:
+  close:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, preview-controller]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - run: orcargo preview close "$GITHUB_REPOSITORY" "$PR_NUMBER" --directory /srv/site-previews
+```
+
 See [GitHub's container image attestation setup](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations#generating-build-provenance-for-container-images)
 for the workflow permissions and the attestation step.
