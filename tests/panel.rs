@@ -29,6 +29,8 @@ struct Docker {
     refuses: AtomicBool,
     /// This program fails in a way nobody planned.
     panics: AtomicBool,
+    /// The steps of the settings file work.
+    steps_work: AtomicBool,
 }
 
 impl Docker {
@@ -82,6 +84,10 @@ impl Machine for Shared {
                 stderr: "2026-12-25T10:00:02.000000000Z \u{1b}[31msecond\u{1b}[0m\n".to_owned(),
             });
         }
+        // The backup command of the settings file made one just now.
+        if line == "sh -c ./last.sh" {
+            return Ok(good("1800000000\n"));
+        }
         if line.contains("df -Pk") {
             return Ok(good("head\n/dev/a 100 41 59 41% /\n"));
         }
@@ -113,7 +119,7 @@ impl Machine for Shared {
     ) -> Result<bool, RunError> {
         show("working with topsecret1");
         self.0.did.lock().unwrap().push(line.to_owned());
-        Ok(false)
+        Ok(self.0.steps_work.load(Ordering::Relaxed))
     }
     fn read(&self, path: &Path) -> std::io::Result<String> {
         if path.ends_with(".env") {
@@ -160,9 +166,16 @@ fn stack(name: &str) -> Stack {
         std::env::temp_dir().join(format!("orcargo-panel-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let path = folder.join(config::FILE_NAME);
+    // Only the stacks of the tests about backups can make one.
+    let backup = if name.starts_with("backup") {
+        "    backup: {max_age: 26h, last_backup_command: ./last.sh, command: ./backup.sh}\n"
+    } else {
+        ""
+    };
     std::fs::write(
         &path,
-        "
+        format!(
+            "
 version: 1
 name: shop
 environments:
@@ -174,7 +187,8 @@ environments:
       before_migrate: [stop]
       migrate: [migrate]
       after_migrate: [start]
-",
+{backup}"
+        ),
     )
     .unwrap();
     config::load(&path, None).unwrap()
@@ -673,4 +687,90 @@ fn what_an_older_orcargo_wrote_still_reads() {
         let history = page("stacks/0/history", None).unwrap();
         assert!(history["attempts"][0].get("by").is_none());
     });
+}
+
+#[test]
+fn a_backup_is_ordered_like_any_change_and_written_down() {
+    let docker = Arc::<Docker>::default();
+    docker.steps_work.store(true, Ordering::Relaxed);
+    drop(std::fs::remove_dir_all(stack("backup-works").folder));
+    let panel = Panel::new(
+        vec![(stack("backup-works"), Shared(docker.clone()))],
+        launch("backup-works", &docker),
+    );
+    let page: Page = &|path, body| ask(&panel, path, body);
+    let all = page("stacks", None).unwrap();
+    assert_eq!(all[0]["can_backup"], true);
+    // Somebody else wrote this command, so what it stops is not known.
+    assert!(all[0].get("backup_stops_app").is_none());
+    assert_eq!(
+        page("stacks/0/history", None).unwrap()["last_backup"],
+        Value::Null
+    );
+
+    ask_as(
+        &key_of(4),
+        &panel,
+        "stacks/0/act",
+        Some(r#"{"do":"backup"}"#),
+    )
+    .unwrap();
+    let ended = job(page);
+    assert_eq!(ended["title"], "Back up");
+    assert_eq!(ended["problem"], Value::Null);
+    assert_eq!(ended["by"]["kind"], "key");
+    assert_eq!(
+        ended["lines"],
+        serde_json::json!(["Making a backup.", "Backup made at 2027-01-15 08:00:00+00."])
+    );
+    // Only the command of the settings file ran.
+    assert_eq!(docker.did(), ["./backup.sh"]);
+    let last = &page("stacks/0/history", None).unwrap()["last_backup"];
+    assert_eq!(last["finished"], 1_800_000_000_u64);
+    assert_eq!(last["succeeded"], true);
+    assert_eq!(last["by"]["id"], 4);
+    // A viewer may know when, and gets nothing a program said.
+    let seen = ask_as(&viewer(), &panel, "stacks/0/history", None).unwrap();
+    assert_eq!(seen["last_backup"]["finished"], 1_800_000_000_u64);
+    assert!(!ask_as(&viewer(), &panel, "stacks/0/jobs", None)
+        .unwrap()
+        .to_string()
+        .contains("Making a backup"));
+    drop(std::fs::remove_dir_all(stack("backup-works").folder));
+}
+
+#[test]
+fn a_backup_that_fails_says_so_and_is_no_last_backup() {
+    let docker = Arc::<Docker>::default();
+    with_page("backup-fails", &docker, |page| {
+        let ended = act(page, r#"{"do":"backup"}"#);
+        assert_eq!(ended["problem"], "the backup command failed");
+        // What the command printed can be the data itself.
+        assert!(!ended.to_string().contains("topsecret1"));
+        let history = page("stacks/0/history", None).unwrap();
+        assert_eq!(history["last_backup"], Value::Null);
+        // The next change can begin.
+        assert_eq!(act(page, r#"{"do":"stop_all"}"#)["problem"], Value::Null);
+    });
+}
+
+#[test]
+fn a_stack_without_a_backup_command_refuses_before_anything_begins() {
+    let docker = Arc::<Docker>::default();
+    with_page("plain", &docker, |page| {
+        assert_eq!(page("stacks", None).unwrap()[0]["can_backup"], false);
+        let refused = page("stacks/0/act", Some(r#"{"do":"backup"}"#)).unwrap_err();
+        assert_eq!(refused.status, StatusCode::CONFLICT);
+        assert!(refused.message.contains("backup.command"));
+        assert_eq!(page("stacks/0/jobs", None).unwrap(), serde_json::json!([]));
+        // An order names nothing of its own: no command, and no other field.
+        for order in [
+            r#"{"do":"backup","command":"rm -rf /"}"#,
+            r#"{"do":"backup","name":"shop-app-1"}"#,
+        ] {
+            let refused = page("stacks/0/act", Some(order)).unwrap_err();
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{order}");
+        }
+    });
+    assert_eq!(docker.did(), Vec::<String>::new());
 }

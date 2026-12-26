@@ -300,7 +300,8 @@ terminal or a crash ends the page and not a migration.
 - The last 50 changes are kept, with at most 50,000 lines each. The history of versions stays a file of its own, because an update in a
   terminal has no such file.
 
-Builds and backups will run the same way.
+A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
+`orcargo.yaml`. Builds will run the same way.
 
 ### One program for every stack
 

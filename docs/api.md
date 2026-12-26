@@ -38,6 +38,23 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
 - `GET stacks/<n>/job` gives the newest lines that fit in 256 KiB, from the number asked for with `after=` on. `left_out` says
   how many lines before them are not in the answer. A line longer than a whole answer is cut and says so; `next` is still what to ask with `after=` for what comes later.
 
+## A backup from the page
+
+- `GET stacks` says for each stack whether it can be asked for: `"can_backup": true` when `backup.command` is set. A stack
+  whose command is the one Orcargo wrote for a catalogue app also has `"backup_stops_app": true`: the app is stopped while the
+  backup is made, and started again if it ran. Without that field it is **not known** what the command stops, because
+  somebody else wrote it: say so, and do not say that the app keeps running.
+- `POST stacks/<n>/act` with exactly `{"do": "backup"}` starts it, for an operator or a key of one, and answers
+  `{"id": <number of the change>}`. Any other field is refused with 400. Without a backup command it is refused with 409 and
+  nothing is written down; while another change of the page runs, with 409 too.
+- It is a change like a restart: follow it with `GET stacks/<n>/job?id=<id>`. Its `title` is `Back up`. It ends with
+  `"problem": null` only when the command worked and `backup.last_backup_command` reported a backup made during it. What
+  the command prints is never kept. It is in `GET activity` as a `job`, with who asked.
+- `GET stacks/<n>/history` has `last_backup`: the newest backup made by `orcargo backup`, the page or the removal of an app
+  that ended well, as `{"started": 1800000000, "finished": 1800000060, "succeeded": true, "by": <who, or null>}`. `null`
+  means that no such backup is written down, **not** that there is no backup: one made by an update or by a timer of the
+  system is not in it. The line `backup` of `GET stacks/<n>/status` asks the stack itself how old its newest backup is.
+
 ## Before signing in
 
 ### `GET hello`
