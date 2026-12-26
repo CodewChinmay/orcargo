@@ -605,6 +605,107 @@ An important act. Nothing of the stack is touched; an address of a settings file
 { "next": "a sentence about what happens now" }
 ```
 
+## What uses the disk
+
+Docker's own totals, and the images that no container uses. Nothing here removes anything, and volumes are never listed as
+something to remove.
+
+Asking Docker makes it measure every image and every volume, which takes seconds on a small machine and minutes on a full
+one. So `GET disk` asks Docker nothing: it gives the last look, and how old it is. Only `POST disk/look` takes a look. A page
+reads `GET disk` as often as it likes, and posts only when a person asks for it.
+
+### `GET disk`
+
+Before the first look since the panel started there is no answer:
+
+```json answer
+{ "looking": null, "rest": 0, "age": null, "answer": null }
+```
+
+After a look:
+
+```json answer
+{
+  "looking": null,
+  "rest": 18,
+  "age": 42,
+  "answer": {
+    "format": 1,
+    "looked": 1800000000,
+    "took": 17,
+    "disk": { "folder": "/var/lib/docker", "total": 250000000000, "free": 35000000000, "used_percent": 86 },
+    "disk_problem": null,
+    "docker": {
+      "images": { "count": 55, "active": 40, "size": 16790000000, "reclaimable": 2194000000 },
+      "containers": { "count": 105, "active": 23, "size": 1759000000, "reclaimable": 659000000 },
+      "volumes": { "count": 177, "active": 62, "size": 90320000000, "reclaimable": 15980000000 },
+      "build_cache": { "count": 363, "active": 0, "size": 0, "reclaimable": 0 }
+    },
+    "docker_problem": null,
+    "unused_images": [
+      { "id": "sha256:0f5c…", "names": ["shop:1.3.0"], "size": 726000000, "unique": 12290000,
+        "stacks": [{ "number": 1, "name": "shop", "environment": "production", "need": "previous" }] },
+      { "id": "sha256:77aa…", "names": [], "size": 505000000, "unique": null, "stacks": [] }
+    ],
+    "images_problem": null,
+    "stacks_not_read": [{ "number": 2, "name": "blog", "environment": "production" }]
+  }
+}
+```
+
+- `looking` is the time since when a look runs, or `null`. While it is set, read `GET disk` again every few seconds.
+- `age` is how many seconds ago the look in `answer` began. `rest` is how many seconds a new look still has to wait: a
+  look that began less than 60 seconds ago is given again.
+- Sizes are bytes, as Docker rounds them to four digits. **`null` means not known, never zero.** `disk`, `docker` and
+  `unused_images` are `null` as a whole when that part could not be read, and `disk_problem`, `docker_problem` or
+  `images_problem` then says why. `disk` is not known when Docker runs in a virtual machine, as Docker Desktop does:
+  its disk is not visible from the panel.
+- `reclaimable` is what Docker calls reclaimable. It is Docker's estimate, and nothing that Orcargo promises.
+- **The sizes of images must not be added up.** Images share layers, which `docker.images.size` counts once and every
+  `size` in `unused_images` counts again. `unique` is what only that image holds: what removing it alone would free.
+  Layers that two unused images share are in neither `unique`, so those do not add up either. Show each image by
+  itself, and Docker's totals as the only totals.
+- `unused_images` has the largest first. `stacks` names every stack of the list whose Compose file names the image's
+  repository, with `need`: `"current"` when the files of the stack name this image now, so its next start uses it;
+  `"previous"` when its tag is a version of the stack's last change, so `orcargo rollback` may start it; `null` for
+  another version. **An image with no `stacks` is not Orcargo's to judge:** it may belong to another stack or program
+  on the machine. No value here means "safe to remove".
+- `stacks_not_read` names the stacks whose Compose file or history could not be read. While there is one, an image
+  without `stacks` may still be needed by it.
+- A viewer reads "an operator can read why" in `id`, in every name of `names` and in the three `..._problem` fields:
+  names of images tell what runs on the machine. The numbers, and which of the listed stacks needs an image, stay.
+
+### `POST disk/look`
+
+Takes a look now and answers as `GET disk`, when the look is over. It takes no body. While a look of somebody else runs,
+or when the last one began less than 60 seconds ago, it starts nothing and answers at once with what is known; `looking`
+then says that one runs. The look goes on when the connection is closed, and waits at most two minutes for Docker.
+
+A look in which Docker did not answer is still an answer. Each part is known or not by itself; here the totals and
+the disk are not known, and Docker listed no image:
+
+```json answer
+{
+  "looking": null,
+  "rest": 60,
+  "age": 0,
+  "answer": {
+    "format": 1,
+    "looked": 1800000000,
+    "took": 0,
+    "disk": null,
+    "disk_problem": "Docker does not answer",
+    "docker": null,
+    "docker_problem": "cannot read the answer of docker system df",
+    "unused_images": [],
+    "images_problem": null,
+    "stacks_not_read": []
+  }
+}
+```
+
+When no stack of the page can be used, Docker cannot be asked from the panel, and both addresses answer `503`.
+
 ## The stacks
 
 `stacks`, `stacks/<id>/...` and `problems` answer as for `orcargo web`; their shapes are typed in
