@@ -27,6 +27,7 @@ pub mod machine;
 pub mod manifest;
 pub mod panel;
 pub mod people;
+pub mod preview;
 pub mod probe;
 pub mod report;
 pub mod restore_drill;

@@ -35,6 +35,7 @@ use orcargo::{apps, check, compose_app, config, job, lock, review, status, trust
 
 mod drill_command;
 mod gateway_command;
+mod preview_command;
 mod service_command;
 mod tunnel_command;
 
@@ -140,6 +141,11 @@ enum Command {
         /// Send a test message and stop
         #[arg(long, conflicts_with = "once")]
         test: bool,
+    },
+    /// Work with previews of GitHub pull requests
+    Preview {
+        #[command(subcommand)]
+        command: preview_command::Command,
     },
     /// A page in a browser on this machine: see, start, stop, update and read the logs of stacks
     Web {
@@ -1007,15 +1013,19 @@ fn review_settings(options: &Look, schema: bool) -> anyhow::Result<ExitCode> {
     show(&report, options.json)
 }
 
+fn show_status(options: &Look) -> anyhow::Result<ExitCode> {
+    look(options, |stack, machine| {
+        let data = store::data_folder_here().ok();
+        status::run_with_names(stack, machine, data.as_deref())
+    })
+}
+
 fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     match cli.command {
         Command::Init { folder } => start(&folder),
         Command::Config { options, schema } => review_settings(&options, schema),
         Command::Check(options) => check_one(&options),
-        Command::Status(options) => look(&options, |stack, machine| {
-            let data = store::data_folder_here().ok();
-            status::run_with_names(stack, machine, data.as_deref())
-        }),
+        Command::Status(options) => show_status(&options),
         Command::History(options) => {
             let (stack, machine) = open(&options.place)?;
             let history = History::read(&stack, &machine)?;
@@ -1085,6 +1095,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             deploy(&options, server.as_deref(), follow, plan.as_ref())
         }
         Command::Watch { place, once, test } => watch(&place, once, test),
+        Command::Preview { command } => command.run(),
         Command::Web {
             stacks,
             env,
