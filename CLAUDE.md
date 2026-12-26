@@ -5,7 +5,7 @@ A command that checks, shows and updates Docker Compose stacks. Read `docs/desig
 ## Rules
 
 - **This repository is public.** No product names, addresses, clients or real settings in code, tests, docs or commits.
-- Only `stacks`, and `web` when it shows the list, open the store: looking at and changing a stack work without it.
+- The workspace setup, stack list and panel commands use the store. Looking at and changing a stack work without it.
 - A program is started with `machine::program`, which keeps the passphrase from it.
 - Never print the value of a setting. A message of another program goes through `probe::message_of`.
 - `check`, `status`, `history`, `config` and `watch` change nothing in a stack. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. Only `src/update.rs` and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in

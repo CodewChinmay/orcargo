@@ -92,6 +92,35 @@ pub fn run<M>(
 where
     M: Machine + Send + Sync + 'static,
 {
+    run_panel(listener, identity, options, machine, true)
+}
+
+/// Serves the local workspace panel without starting alert listeners.
+///
+/// # Errors
+/// When the panel cannot start.
+pub fn run_workspace<M>(
+    listener: TcpListener,
+    identity: impl Identity,
+    options: Options,
+    machine: impl Fn(&Stack) -> M + Send + 'static,
+) -> io::Result<()>
+where
+    M: Machine + Send + Sync + 'static,
+{
+    run_panel(listener, identity, options, machine, false)
+}
+
+fn run_panel<M>(
+    listener: TcpListener,
+    identity: impl Identity,
+    options: Options,
+    machine: impl Fn(&Stack) -> M + Send + 'static,
+    watch: bool,
+) -> io::Result<()>
+where
+    M: Machine + Send + Sync + 'static,
+{
     let Options {
         data,
         reread,
@@ -119,7 +148,7 @@ where
         let panel = panel.clone();
         std::thread::Builder::new()
             .name("alerts".to_owned())
-            .spawn(move || supervise(&data, &panel, &machine, reread, &stopped))?
+            .spawn(move || supervise(&data, &panel, &machine, reread, watch, &stopped))?
     };
     let gateway = gateway
         .map(|follow| {
@@ -166,6 +195,7 @@ fn supervise<M>(
     panel: &Panel<M>,
     machine: &dyn Fn(&Stack) -> M,
     reread: Duration,
+    watch: bool,
     stopped: &mpsc::Receiver<()>,
 ) where
     M: Machine + Send + Sync + 'static,
@@ -187,7 +217,9 @@ fn supervise<M>(
                 }
             }
         }
-        keep(&mut watchers, &panel.sites(), data);
+        if watch {
+            keep(&mut watchers, &panel.sites(), data);
+        }
         if !matches!(stopped.recv_timeout(reread), Err(RecvTimeoutError::Timeout)) {
             break;
         }
