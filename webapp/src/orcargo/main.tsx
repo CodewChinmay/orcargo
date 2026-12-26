@@ -1,4 +1,6 @@
 import "@/components/theme/tokens.css";
+import "./brand.css";
+import "./font.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { chooseAppearance } from "@/lib/appearance";
