@@ -28,7 +28,7 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
 | 404 | No such address, or no person, key or stack with this number |
 | 409 | It does not fit what is there now, such as a name that is taken |
 | 410 | The link does not work any more |
-| 429 | Wait as many seconds as `Retry-After` says: too many wrong tries, too many requests of one person at once (8, of which 4 by keys), or a stack that answers slowly |
+| 429 | Wait as many seconds as `Retry-After` says: too many wrong tries, too many requests of one person at once (8, of which 4 by keys), a stack that answers slowly, or a test message of the alerts too soon after the last one |
 | 503 | With `Retry-After`: too many requests or strangers at this moment, or who asks cannot be told now; try again, and keep the session. Without: a stack that cannot be used |
 
 ## Answers that come in parts
@@ -297,7 +297,7 @@ Newest first, 50 at a time. `next` is what to ask for the older ones with `?befo
 stacks whose files cannot be read. `by` says who: a person, a key and its person, the user of a terminal, `{"kind":"web_key"}`,
 or `null` for somebody unknown. An entry is one of three, told apart by `source`:
 
-- `panel`: signing in, and changes to people, keys and the list. `what` is a word such as `invited`; `person` is the person of
+- `panel`: signing in, and changes to people, keys, the list and the chat of the alerts. `what` is a word such as `invited`; `person` is the person of
   a key, else empty. Only admins and owners get those about people. `taken_back` is the terminal shutting everybody out.
 - `version`: an update, rollback or first start, from the history of a stack. `finished` and `ending` are `null` when it was
   interrupted or runs; `job` is the change of the page that did it, else `null`.
@@ -422,6 +422,62 @@ Takes the stack off the list. Nothing of the stack is touched.
 {}
 ```
 
+## Alerts for apps made in the panel
+
+`serve` watches every app that was made in the panel, and tells one Telegram chat when a problem starts and when it is over.
+A stack that was added in the terminal keeps the `watch` part of its own settings file and never uses this chat.
+The token and the chat are sealed in the database. No address gives them back, and the activity names neither.
+
+### `GET alerts`
+
+For everybody, also a key. `readable` is `false` when what is kept does not open with the key of this panel; nobody is told
+then, and setting it again repairs it.
+
+```json answer
+{ "set": false }
+```
+
+```json answer
+{ "set": true, "kind": "telegram", "since": 1800000000, "readable": true }
+```
+
+### `POST alerts`
+
+For an owner who gave the password a short while ago. It takes the place of what was set before. `token` is what BotFather
+showed; `chat` is the number of the chat as text, with its minus sign for a group, or the name of a public channel with its
+`@`. `400` says which of the two cannot be right, without repeating it. Nothing is sent: test it after.
+
+```json request
+{ "token": "123456:invented-token", "chat": "-1001234567890" }
+```
+
+```json answer
+{}
+```
+
+### `POST alerts/test`
+
+For an owner. It sends one message to the chat, at most once in 30 seconds: sooner gives `429` with `Retry-After`. The answer
+is `200` also when the message did not arrive. `reason` is then one of `not_set`, `unreadable`, `wrong_token`, `wrong_chat`,
+`not_started`, `blocked`, `not_a_member`, `moved`, `too_many`, `no_network`, `no_curl` and `other`, and `advice` says in a
+sentence or two what to do next. Neither holds what Telegram answered; that is in the log of the panel, without the token.
+
+```json answer
+{ "sent": true }
+```
+
+```json answer
+{ "sent": false, "reason": "wrong_chat", "advice": "what to do next" }
+```
+
+### `DELETE alerts`
+
+For an owner who gave the password a short while ago. The apps are watched on, and nobody is told.
+
+```json answer
+{}
+```
+
 ## Addresses
 
 The names under which visitors reach the stacks of the list; [addresses.md](addresses.md) has the rules. A change is only kept
@@ -520,6 +576,10 @@ An important act. Nothing of the stack is touched; an address of a settings file
 
 `stacks`, `stacks/<id>/...` and `problems` answer as for `orcargo web`; their shapes are typed in
 `webapp/src/orcargo/api.ts`. A stack created by Orcargo includes `"managed": true` in the list.
+
+Each entry of `problems` that is watched has `told`: whether somebody is told when it has a problem. An app made in the
+panel is watched without a `watch` part, and has `"told": false` until `POST alerts` sets a chat. A stack that is not to be
+watched has `"watch": "unset"` and no `told`.
 
 `GET stacks/<id>/services`, for an admin, lists the services of the Compose file with the ports it names, to choose from:
 `[{"name": "web", "ports": [8080], "on_host": false}]`.

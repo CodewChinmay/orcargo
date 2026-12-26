@@ -54,6 +54,12 @@ An image app passes these variables to its service. In an imported Compose file,
 them for interpolation or give a service `env_file: .env`. Keep ordinary Compose variable
 precedence in mind when setting variables in the host shell.
 
+## Problems and alerts
+
+`orcargo serve` watches every managed app once a minute, without a `watch` part in its files. **Problems** shows what it sees.
+To be told in Telegram, an owner gives the panel one bot token and one chat; see
+[alerts for apps made in the panel](guide/alerts.md#apps-made-in-the-panel). Until then the app is watched and nobody is told.
+
 ## Adopt or remove a stack
 
 Orcargo uses its ordinary stack commands for the generated files. Adopting a stack registers its
