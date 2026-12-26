@@ -30,8 +30,8 @@ project-owned build and test script across them. A local run can be as simple as
 
 ```sh
 version=1.2.3
-./scripts/test
-./scripts/build-and-push "$version"
+./scripts/test &&
+./scripts/build-and-push "$version" &&
 orcargo deploy "$version" --env production
 ```
 
