@@ -40,6 +40,7 @@ const RUNS = /^(\S+) runs\.$/;
  * `unknown`.
  */
 export function stagesOf(job: Followed, lines: string[], missing: number): Stage[] | null {
+  if (job.title === "Back up") return backupStages(job, lines, missing);
   const update = job.title.startsWith("Update to ");
   if (!update && job.title !== "Go back") return null;
   const names = [
@@ -129,6 +130,44 @@ export function stagesOf(job: Followed, lines: string[], missing: number): Stage
     });
   }
   return stages;
+}
+
+const MADE = /^Backup made at (.+)\.$/;
+
+/**
+ * The two things a backup says of itself: that the command of the stack runs, and that a backup was made. What
+ * the command prints is not kept, so there is nothing between the two to show.
+ */
+function backupStages(job: Followed, lines: string[], missing: number): Stage[] {
+  const all = lines.join("\n").split("\n");
+  const began = missing > 0 || all.some((line) => line.trimEnd() === "Making a backup.");
+  const made = all.map((line) => MADE.exec(line.trimEnd())?.[1]).find((at) => at !== undefined);
+  const command = "Backup command of the stack";
+  if (made !== undefined) {
+    return [
+      { name: command, state: "done", word: "Ran" },
+      { name: "Backup made", state: "done", word: "Made", note: made },
+    ];
+  }
+  if (job.running) {
+    return [
+      began
+        ? { name: command, state: "current", note: "What it prints is not shown or kept" }
+        : { name: command, state: "current", word: "Starting" },
+      { name: "Backup made", state: "waiting" },
+    ];
+  }
+  // It ended and names no backup. With a problem, the command failed or what it made could not be confirmed:
+  // the message below says which, so neither is claimed here.
+  return job.problem !== null
+    ? [
+        { name: command, state: "unknown", word: "Ended, see below" },
+        { name: "Backup made", state: "failed", word: "Not confirmed" },
+      ]
+    : [
+        { name: command, state: "unknown" },
+        { name: "Backup made", state: "unknown" },
+      ];
 }
 
 /**

@@ -185,9 +185,9 @@ export function deed(what: string, about: string, person: string): string {
     case "signed_out":
       return "signed out everywhere else";
     case "shut_out":
-      return `shut out ${about}`;
+      return `blocked ${about}`;
     case "taken_back":
-      return `shut everybody out and made ${about} the owner`;
+      return `blocked everybody else and made ${about} the owner`;
     case "password_changed":
       return "changed their password";
     case "authenticator_set":
@@ -213,6 +213,12 @@ export function deed(what: string, about: string, person: string): string {
       return `added the stack ${about.replace(/^\d+: /, "")} to the list`;
     case "stack_removed":
       return `took the stack ${about.replace(/^\d+: /, "")} off the list`;
+    case "alerts_set":
+      return "set the chat that is told of problems";
+    case "alerts_removed":
+      return "removed the chat that is told of problems";
+    case "alerts_tested":
+      return "sent a test message to the chat of the alerts";
     case "app_variable":
       return `changed the app variable ${about}`;
     default:

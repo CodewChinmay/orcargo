@@ -328,7 +328,7 @@ describe("after a failed migration", () => {
     // A version from the history can be chosen instead of typed.
     click("Update again…");
     // The window promises no backup: it says only what the list of stacks told.
-    expect(screen.getByText("No backup command is set for this stack in Orcargo.")).toBeTruthy();
+    expect(screen.getByText(/No backup command is set for this stack in Orcargo\./)).toBeTruthy();
     click("1.5.0");
     expect((screen.getByLabelText("To version") as HTMLInputElement).value).toBe("1.5.0");
     click("Close");

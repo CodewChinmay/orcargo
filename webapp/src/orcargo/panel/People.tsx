@@ -70,7 +70,7 @@ function choices(person: Person): [Choice, string, string][] {
     person.invited
       ? ["link", "New link…", `New link for ${person.name}`]
       : ["link", "Reset link…", `Reset link for ${person.name}`],
-    ["shut-out", "Shut out…", `Shut out ${person.name}`],
+    ["shut-out", "Block…", `Block ${person.name}`],
     ["remove", "Remove…", `Remove ${person.name}`],
   ];
   return all.filter(([what]) => what !== "shut-out" || !person.shut_out);
@@ -121,7 +121,7 @@ export function People({ me }: { me: Me }) {
                 <li key={one.id} className={s.row} aria-label={one.name}>
                   <span className={s.mark}>
                     <State tone={one.shut_out ? "crit" : one.invited ? "warn" : "good"}>
-                      {one.shut_out ? "Shut out" : one.invited ? "Invited" : "Active"}
+                      {one.shut_out ? "Blocked" : one.invited ? "Invited" : "Active"}
                     </State>
                   </span>
                   <span className={s.what}>
@@ -213,8 +213,8 @@ export function People({ me }: { me: Me }) {
         </ActWindow>
       ) : act?.what === "shut-out" ? (
         <ActWindow
-          title={`Shut out ${act.person.name}?`}
-          yes="Shut out"
+          title={`Block ${act.person.name}?`}
+          yes="Block"
           danger
           onClose={() => setAct(null)}
           work={async () => {
@@ -223,8 +223,10 @@ export function People({ me }: { me: Me }) {
           }}
         >
           <p>
-            For an account in wrong hands. Their password, authenticator app, sessions, keys and the
-            links they made end at once. They stay in the list, and get back in with a reset link.
+            <strong>{act.person.name} cannot sign in any more, from this moment.</strong> Use it
+            when an account may be in wrong hands. Their password, authenticator app, sessions, keys
+            and the links they made end at once. They stay in the list; a reset link from you lets
+            them back in.
           </p>
         </ActWindow>
       ) : act?.what === "remove" ? (

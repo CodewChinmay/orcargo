@@ -11,7 +11,7 @@ import { EVERY, StackView } from "../StackView";
 import { type Look, useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { AddressLink } from "./AddressLinks";
-import { Field } from "./fields";
+import { Field, Problem, useSending } from "./fields";
 import { go, type Route } from "./route";
 import { atLeast } from "./session";
 import { type Address, addressesOf } from "./states";
@@ -37,7 +37,8 @@ export function Stacks({
   // What each row found: what needs fixing comes first. Rows of the same kind keep the order of the list.
   const [ranks, setRanks] = useState<Record<number, number>>({});
   const [creating, setCreating] = useState<"image" | "catalogue">();
-  const [created, setCreated] = useState<number>();
+  const [created, setCreated] = useState<Created>();
+  const starting = useSending();
   const onRank = useCallback((number: number, rank: number) => {
     setRanks((was) => (was[number] === rank ? was : { ...was, [number]: rank }));
   }, []);
@@ -73,19 +74,44 @@ export function Stacks({
         <NewApp
           kind={creating}
           onClose={() => setCreating(undefined)}
-          onCreated={(number) => {
+          onCreated={(app) => {
             setCreating(undefined);
-            setCreated(number);
+            setCreated(app);
             stacks.again();
           }}
         />
       ) : null}
-      {created !== undefined ? (
-        <Callout title="App created" role="status">
-          {all?.some((stack) => stack.number === created)
-            ? "It is in the list below, not started yet. Open it and choose “Start all”."
-            : "Waiting for it to appear in the list below."}
-        </Callout>
+      {created ? (
+        <>
+          <Callout
+            tone="warn"
+            title={`${created.name} is made, and not started yet`}
+            role="status"
+            action={
+              <Button
+                tone="main"
+                disabled={starting.held}
+                onClick={starting.submit(async () => {
+                  const { id } = await api.act(created.number, { do: "start_all" });
+                  setCreated(undefined);
+                  go(`stacks/${created.number}/change/${id}`);
+                })}
+              >
+                {starting.sending ? "Starting…" : `Start ${created.name} now`}
+              </Button>
+            }
+          >
+            Nothing runs until you start it. An app that is not started counts as a problem after
+            about two minutes, and it is told to the alert chat if one is set.
+            {created.kind === "image" && !created.can_update
+              ? " This app stays at the image it was made with: no update will be offered for it."
+              : ""}
+            {created.kind === "image"
+              ? " Orcargo makes no backup of an app made from an image."
+              : ""}
+          </Callout>
+          <Problem state={starting} />
+        </>
       ) : null}
       {stacks.problem ? (
         <Callout tone="bad" title="This may be out of date" role="alert">
@@ -134,10 +160,11 @@ function NewApp({
 }: {
   kind: "image" | "catalogue";
   onClose: () => void;
-  onCreated: (number: number) => void;
+  onCreated: (app: Created) => void;
 }) {
   const [name, setName] = useState("");
   const [image, setImage] = useState("");
+  const tag = tagOf(image.trim());
   const [recipe, setRecipe] = useState<(typeof RECIPES)[number][0]>("postgresql");
   return (
     <ActWindow
@@ -146,8 +173,13 @@ function NewApp({
       onClose={onClose}
       work={async () => {
         const body = kind === "image" ? { name, image } : { name, recipe };
-        const app = await send<{ number: number }>(`apps/${kind}`, "POST", body);
-        onCreated(app.number);
+        const app = await send<{ number: number; can_update?: boolean }>(
+          `apps/${kind}`,
+          "POST",
+          body,
+        );
+        // An answer without the field is from an older program: nothing is known, so nothing is claimed.
+        onCreated({ number: app.number, name, kind, can_update: app.can_update !== false });
       }}
     >
       <Field
@@ -164,6 +196,9 @@ function NewApp({
           value={image}
           onChange={(event) => setImage(event.target.value)}
           placeholder="nginx:1.28"
+          hint="The name of the image, a colon, and its tag. The tag is the version of the app: an update later moves it to another tag."
+          autoCapitalize="off"
+          autoCorrect="off"
           maxLength={512}
           required
         />
@@ -187,12 +222,56 @@ function NewApp({
           ))}
         </fieldset>
       )}
+      {kind !== "image" || tag.kind === "none" ? null : tag.kind === "version" ? (
+        <p className={s.quiet} role="status">
+          Version: <strong>{tag.tag}</strong>.
+        </p>
+      ) : (
+        <Callout tone="warn" title={TAG_TITLES[tag.kind]} role="status">
+          {tag.kind === "digest"
+            ? "The app will stay at exactly this image: Orcargo offers no update for it. To get a newer one, you make a new app."
+            : `${tag.kind === "missing" ? "Without a tag the version is “latest”" : "It always names the newest image"}, and an update cannot refresh it: Orcargo refuses to update to the version that is already in use. Name a version instead, such as nginx:1.28.`}
+        </Callout>
+      )}
+      {kind === "image" ? (
+        <p className={s.quiet}>
+          Orcargo makes no backup of an app made from an image, as it does not know where the image
+          keeps its data. Back up that data yourself.
+        </p>
+      ) : null}
       <p className={s.quiet}>
         Orcargo makes the app in a folder of its own and adds it to the list of stacks. It is not
-        started yet: open it there and choose “Start all”.
+        started by this: the next step offers to start it.
       </p>
     </ActWindow>
   );
+}
+
+/** An app that was just made here. */
+interface Created {
+  number: number;
+  name: string;
+  kind: "image" | "catalogue";
+  can_update: boolean;
+}
+
+type Tag = { kind: "none" | "missing" | "latest" | "digest" } | { kind: "version"; tag: string };
+
+const TAG_TITLES = {
+  missing: "This image has no tag",
+  latest: "The tag “latest” is not a version",
+  digest: "This image is named by its digest",
+};
+
+/** What the reference of an image says about its version. A colon before the last slash is a port, not a tag. */
+export function tagOf(image: string): Tag {
+  if (image === "") return { kind: "none" };
+  if (image.includes("@")) return { kind: "digest" };
+  const last = image.slice(image.lastIndexOf("/") + 1);
+  const at = last.indexOf(":");
+  const tag = at < 0 ? "" : last.slice(at + 1);
+  if (tag === "") return { kind: "missing" };
+  return tag === "latest" ? { kind: "latest" } : { kind: "version", tag };
 }
 
 /** The apps of the catalogue, and what each is for in one line. */

@@ -4,7 +4,7 @@ import s from "../page.module.css";
 import { Button, moment, PageHead, State } from "../parts";
 import { hiddenOnce } from "../report";
 import type { Look } from "../useLook";
-import type { Watch } from "./types";
+import type { Me, Watch } from "./types";
 
 const WATCH = {
   on: "Watched.",
@@ -24,8 +24,11 @@ function state(one: Watch): { word: string; tone: "good" | "warn" | "crit" | "ne
 }
 
 /** What the alerts see now. */
-export function Problems({ look }: { look: Look<Watch[]> }) {
+export function Problems({ me, look }: { me: Me; look: Look<Watch[]> }) {
   const all = look.seen?.value;
+  const owner = me.role === "owner";
+  // Watched, and no chat hears of it: a problem here is seen only by who opens this screen.
+  const untold = (all ?? []).filter((one) => one.watch !== "unset" && one.told === false);
   return (
     <>
       <PageHead
@@ -40,6 +43,30 @@ export function Problems({ look }: { look: Look<Watch[]> }) {
       {look.problem ? (
         <Callout tone="bad" title="This may be out of date" role="alert">
           {look.problem}
+        </Callout>
+      ) : null}
+      {untold.length > 0 ? (
+        <Callout
+          tone="warn"
+          title={
+            untold.length === 1
+              ? `Nobody is told about problems of ${untold[0]?.name}`
+              : `Nobody is told about problems of ${untold.length} stacks`
+          }
+          role="status"
+          action={
+            owner ? (
+              <a className={s.link} href="#/settings">
+                Set up alerts
+              </a>
+            ) : undefined
+          }
+        >
+          {untold.length === 1 ? "It is" : "They are"} watched, but no chat hears of it, so a
+          problem shows only on this screen.{" "}
+          {owner
+            ? "For apps made in this panel, set a Telegram chat in Settings."
+            : "For apps made in this panel, an owner can set a Telegram chat in Settings."}
         </Callout>
       ) : null}
       {all?.length === 0 ? (
@@ -71,7 +98,14 @@ export function Problems({ look }: { look: Look<Watch[]> }) {
               }
             >
               <div className={s.note}>
-                <p>{WATCH[one.watch]}</p>
+                <p>
+                  {WATCH[one.watch]}
+                  {one.watch === "unset" || one.told === undefined ? null : one.told ? (
+                    " A chat is told when a problem starts and when it is over."
+                  ) : (
+                    <strong> Nobody is told when it has a problem.</strong>
+                  )}
+                </p>
                 {why ? <p className={`${s.quiet} ${s.why}`}>{why}</p> : null}
                 {one.watch !== "unset" ? (
                   <p className={s.quiet}>

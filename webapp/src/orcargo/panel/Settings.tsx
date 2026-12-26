@@ -6,6 +6,7 @@ import s from "../page.module.css";
 import { Button, PageHead } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
+import { Alerts } from "./Alerts";
 import type { Me } from "./types";
 
 interface Now {
@@ -27,7 +28,10 @@ export function Settings({ me }: { me: Me }) {
     : "";
   return (
     <>
-      <PageHead title="Settings" lead="Rules for everybody who signs in here." />
+      <PageHead
+        title="Settings"
+        lead="Rules for everybody who signs in here, and who is told when an app has a problem."
+      />
       {look.problem ? (
         <Callout tone="bad" title="This may be out of date" role="alert">
           {look.problem}
@@ -68,6 +72,7 @@ export function Settings({ me }: { me: Me }) {
           One moment…
         </p>
       )}
+      <Alerts me={me} />
       {asking ? (
         <ActWindow
           title={
