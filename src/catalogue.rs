@@ -100,7 +100,7 @@ impl Recipe {
         };
         let service = service.replace("{entrypoint}", VALKEY_ENTRY);
         let compose = format!(
-            "services:\n  app:\n    image: {image}:${{APP_VERSION:?}}\n    env_file: .env\n    volumes: [data:{path}]\n{service}\n  snapshot:\n    image: busybox:1.37\n    profiles: [backup]\n    network_mode: none\n    volumes: [data:/data]\nvolumes:\n  data: {{}}\n"
+            "services:\n  app:\n    image: {image}:${{APP_VERSION:?}}\n    restart: unless-stopped\n    env_file: .env\n    volumes: [data:{path}]\n{service}\n  snapshot:\n    image: busybox:1.37\n    profiles: [backup]\n    network_mode: none\n    volumes: [data:/data]\nvolumes:\n  data: {{}}\n"
         );
         let env = format!("APP_VERSION={version}\n{env}");
         Ok(Draft {
@@ -135,4 +135,27 @@ fn password(name: &str) -> Result<String, SealError> {
         BASE64URL_NOPAD.encode(value.as_bytes())
     );
     Ok(setting)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_app_starts_again_with_docker_and_the_backup_helper_does_not() {
+        for recipe in [
+            Recipe::Postgresql,
+            Recipe::Mariadb,
+            Recipe::Valkey,
+            Recipe::UptimeKuma,
+            Recipe::Gitea,
+        ] {
+            let compose = recipe.generate().unwrap().compose;
+            let read: serde_json::Value = serde_saphyr::from_str(&compose).unwrap();
+            let services = &read["services"];
+            assert_eq!(services["app"]["restart"], "unless-stopped", "{compose}");
+            assert!(services["snapshot"].is_object(), "{compose}");
+            assert!(services["snapshot"].get("restart").is_none(), "{compose}");
+        }
+    }
 }

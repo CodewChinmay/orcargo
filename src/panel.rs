@@ -16,7 +16,7 @@ use serde_json::json;
 use crate::addresses::AddressBook;
 use crate::asker::{Asker, Caller, Role};
 use crate::config::Stack;
-use crate::history::{Attempt, History};
+use crate::history::{Attempt, Backup, History};
 use crate::job::{self, Jobs, Order};
 use crate::lock;
 use crate::machine::Machine;
@@ -25,7 +25,7 @@ use crate::report::Report;
 use crate::stacks::{Listed, State};
 use crate::store::Number;
 use crate::text::{self, ProgramText};
-use crate::{act, check, compose, status, version, watch};
+use crate::{act, backup, check, compose, status, version, watch};
 
 /// Pages that ask at the same time get one look: it runs Docker and the commands of the stack.
 const FRESH: Duration = Duration::from_secs(5);
@@ -602,6 +602,7 @@ impl<M: Machine + Sync> Site<M> {
             "version": version,
             "can_update": set.is_some_and(|set| set.update.is_some() && set.version_setting.is_some()),
             "can_restore": set.is_some_and(|set| !set.rollback.restore_database.is_empty()),
+            "can_backup": ready.is_some_and(|ready| backup::command(&ready.stack).is_some()),
         });
         let why = self.ready.as_ref().err().and_then(State::sentence);
         if let Some(fields) = overview.as_object_mut() {
@@ -610,6 +611,10 @@ impl<M: Machine + Sync> Site<M> {
                 if ready.is_some_and(|ready| act::removed(&ready.stack, &ready.machine)) {
                     fields.insert("removed".to_owned(), json!(true));
                 }
+            }
+            // Absent means not known, never that the app keeps running.
+            if ready.is_some_and(|ready| backup::stops_app(&ready.stack)) {
+                fields.insert("backup_stops_app".to_owned(), json!(true));
             }
             if let Some(why) = why {
                 fields.insert("problem".to_owned(), json!(ProgramText::from(why)));
@@ -751,6 +756,9 @@ impl<M: Machine + Sync> Ready<M> {
         struct Page<'a> {
             attempts: &'a [Attempt],
             next: Option<usize>,
+            /// The newest backup that was made by itself and written down as made. Nothing means
+            /// that none is written down, not that there is no backup.
+            last_backup: Option<&'a Backup>,
         }
         let history =
             History::read(&self.stack, &self.machine).map_err(|error| failed(error.to_string()))?;
@@ -762,6 +770,11 @@ impl<M: Machine + Sync> Ready<M> {
         text_of(&Page {
             attempts: all.get(start..end).unwrap_or_default(),
             next: (start > 0).then_some(start),
+            last_backup: history
+                .backups
+                .iter()
+                .rev()
+                .find(|backup| backup.succeeded == Some(true)),
         })
     }
 
@@ -817,6 +830,13 @@ impl<M: Machine + Sync> Ready<M> {
             .ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "this is not something to do"))?;
         if order.is_removal() {
             return Err(refuse(StatusCode::FORBIDDEN, "use the app removal form"));
+        }
+        // Said before anything is written down, as the page says it before the button.
+        if order.is_backup() && backup::command(&self.stack).is_none() {
+            return Err(refuse(
+                StatusCode::CONFLICT,
+                backup::BackupError::NoCommand.to_string(),
+            ));
         }
         self.begin_order(launch, asker, &order)
     }

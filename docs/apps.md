@@ -20,6 +20,48 @@ For a private image, use the full reference, such as `registry.example.com/team/
 the registry with `docker login registry.example.com` as the system account that runs `orcargo serve`,
 with its Docker context and credential store. Compose uses that sign-in when it pulls the image.
 
+The tag is the app's version. Orcargo keeps it as `APP_VERSION` in the app's `.env`, so **Update**
+or `orcargo update 1.29` pulls the image with that tag and starts it, and **Go back** starts the
+earlier tag again. Three things to know:
+
+- **No backup is made.** Orcargo does not know where an image keeps its data, so an update says so
+  before it changes anything, and going back starts the earlier image on the data as it is then.
+  Back up the data yourself before an update that can change it.
+- **Without a tag, the version is `latest`,** as Docker reads it. An update to `latest` again is
+  refused as the version in use, so it cannot fetch a newer `latest`. Give a tag to follow
+  versions.
+- **A reference with a digest stays at that image.** `nginx:1.28@sha256:…` names exactly one
+  image, so no update or going back is offered for it. To move on, make a new app from another
+  reference.
+
+## After a restart of the machine
+
+The app of an image and of the catalogue has `restart: unless-stopped`. Docker starts it again
+after the machine or Docker restarts, and also when the app ends by itself. An app that you, an
+update or a backup stopped stays stopped. A new version that ends as soon as it starts is started
+again and again by Docker until you go back or stop it; the update reports that it did not become
+healthy.
+
+## Apps made by an earlier version
+
+Orcargo never rewrites the files of an app that exists. An app made before these changes keeps
+working as it did: it does not start again by itself, and an app from an image has no update.
+To change that by hand, as the account that runs `orcargo serve`, in the app's folder:
+
+1. Add `restart: unless-stopped` under `app:` in `compose.yaml`.
+2. For an app from an image with a tag such as `nginx:1.28`: write `image: "nginx:${APP_VERSION:?}"`
+   in `compose.yaml`, add a line `APP_VERSION=1.28` at the top of `.env`, above the variables
+   that Orcargo manages, and add to the environment in `orcargo.yaml`:
+
+   ```yaml
+       version_setting: APP_VERSION
+       update:
+         before_migrate: [docker compose pull app]
+         after_migrate: [docker compose up -d app]
+   ```
+
+3. Choose **Start**. Docker makes the container again with the new settings.
+
 ## Import Compose in the terminal
 
 Run `orcargo stacks compose site compose.yaml` to import a self-contained file. Read the preview

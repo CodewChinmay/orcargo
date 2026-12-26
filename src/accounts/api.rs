@@ -407,7 +407,7 @@ fn create_app(accounts: &Accounts, request: &Request<'_>) -> Answer {
     let by = session(request.caller)?;
     let now = accounts.now();
     accounts.change(|change, now| change.may_create_app(by, now))?;
-    let (name, draft) = if matches!(request.endpoint, Endpoint::CatalogueApp) {
+    let (name, draft, can_update) = if matches!(request.endpoint, Endpoint::CatalogueApp) {
         let asked: CatalogueApp = read(request.body)?;
         let draft = asked.recipe.generate().map_err(|_| {
             refuse(
@@ -415,15 +415,14 @@ fn create_app(accounts: &Accounts, request: &Request<'_>) -> Answer {
                 "the app files could not be prepared",
             )
         })?;
-        (asked.name, draft)
+        (asked.name, draft, true)
     } else {
         let asked: ImageApp = read(request.body)?;
-        let draft = apps::Draft {
-            compose: asked.image.compose(),
-            env: String::new(),
-            settings: String::new(),
-        };
-        (asked.name, draft)
+        (
+            asked.name,
+            asked.image.draft(),
+            asked.image.follows_updates(),
+        )
     };
     let name = apps::Name::parse(name).map_err(|error| bad(&error))?;
     let actor = &request.caller.ok_or_else(unknown)?.asker;
@@ -447,7 +446,7 @@ fn create_app(accounts: &Accounts, request: &Request<'_>) -> Answer {
                 "the app files could not be made",
             ),
         })?;
-    text(&serde_json::json!({"number": app.number}))
+    text(&serde_json::json!({"number": app.number, "can_update": can_update}))
 }
 
 fn remove_app<M: Machine + Sync>(
