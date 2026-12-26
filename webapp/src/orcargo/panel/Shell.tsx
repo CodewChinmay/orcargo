@@ -142,7 +142,7 @@ export function Shell({
   } else if (route.screen === "activity") {
     screen = <Activity me={me} first={news} />;
   } else if (route.screen === "problems") {
-    screen = <Problems look={problems} />;
+    screen = <Problems me={me} look={problems} />;
   } else if (route.screen === "people") {
     screen = <People me={me} />;
   } else if (route.screen === "settings") {
@@ -244,7 +244,7 @@ export function Shell({
         <p className={s.brand}>Orcargo</p>
         <nav aria-label="Menu" className={s.nav}>
           {/* Daily work, one after the other: how the stacks are, what is wrong, what was done about it. */}
-          <div className={s.work}>
+          <div className={s.work} data-behind={menu || undefined}>
             {WORK.map((one) => item(one, says[one]))}
             <div className={`${s.place} ${s.menuCell}`}>
               <button

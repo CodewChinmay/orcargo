@@ -111,7 +111,16 @@ Creating an image or catalogue app in the panel requires a freshly confirmed own
 A pasted Compose file is reviewed and approved in the terminal, where Orcargo shows its host
 access and published ports.
 
-To remove a managed app, choose **Remove app** and type its name. The background job must verify
-a final backup before it removes the containers. A failed backup ends the job and leaves the
-containers in place. The active stack list drops the app after successful removal, and the activity
-still links to the job. Its files, backups and volumes stay on the host.
+To remove a managed app, choose **Remove app** and type its name. For an app that has a backup
+command, such as one from the catalogue, the background job must verify a final backup before it
+removes the containers. A failed backup ends the job and leaves the containers in place, and
+nothing in the request can skip that backup.
+
+An app made from an image has no backup command, so Orcargo has no backup of it and cannot make
+one. The page says so, and removes it only after you tick **I know that there is no backup** and
+type its name. What is stored only inside its containers is lost then. The change is listed as
+**Remove app without a backup**, with who asked.
+
+A removal that was interrupted goes on when it is ordered again, without a second backup. The
+active stack list drops the app after successful removal, and the activity still links to the job.
+Its files, volumes and the backups that were made stay on the host.

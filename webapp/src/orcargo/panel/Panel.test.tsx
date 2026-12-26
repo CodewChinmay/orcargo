@@ -2,9 +2,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AT_ONCE, request, sendWith } from "../api";
 import { Root } from "../Root";
+import { deed } from "./Activity";
 import { arrived, forgetArrival, takeCode } from "./arrival";
 import { ME_EVERY } from "./Panel";
 import { routeOf } from "./route";
+import { tagOf } from "./Stacks";
 import type { Role } from "./session";
 
 type Give = unknown | ((body: unknown) => unknown);
@@ -118,6 +120,7 @@ beforeEach(() => {
     "GET activity": { entries: [], next: null, unread: [] },
     "GET people": PEOPLE,
     "GET keys": [],
+    "GET alerts": { set: false },
     "GET settings": { authenticator_required: false, would_stop: { people: 2, keys: 1 } },
   };
   vi.stubGlobal(
@@ -647,7 +650,7 @@ describe("people", () => {
       "Close",
       "Role…",
       "Reset link…",
-      "Shut out…",
+      "Block…",
       "Remove…",
     ]);
     fireEvent.click(manage.getByRole("button", { name: "Close" }));
@@ -684,7 +687,7 @@ describe("people", () => {
     expect(JSON.stringify({ ...localStorage })).not.toContain("c0de");
   });
 
-  it("changes a role, makes a reset link, shuts out and removes", async () => {
+  it("changes a role, makes a reset link, blocks and removes", async () => {
     server["PATCH people/3"] = {};
     server["POST people/3/link"] = { code: "r3set" };
     server["POST people/3/shut-out"] = {};
@@ -700,7 +703,11 @@ describe("people", () => {
     await go("Reset link for cat", "Make the link", "POST people/3/link");
     expect(await screen.findByText(/for 30 minutes, and is shown only now/)).toBeTruthy();
     fireEvent.click(dialog().getByRole("button", { name: "Close" }));
-    await go("Shut out cat", "Shut out", "POST people/3/shut-out");
+    click("Block cat");
+    // What it does is said before it is done.
+    expect(dialog().getByText("cat cannot sign in any more, from this moment.")).toBeTruthy();
+    fireEvent.click(dialog().getByRole("button", { name: "Close" }));
+    await go("Block cat", "Block", "POST people/3/shut-out");
     await go("Remove cat", "Remove", "DELETE people/3");
   });
 });
@@ -965,6 +972,418 @@ describe("problems and activity", () => {
     await signedIn("operator", "#/stacks/3/change/7");
     await screen.findByRole("dialog", { name: "Start everything" });
     await screen.findByText("done it");
+  });
+});
+
+describe("a backup now", () => {
+  const RUNS = {
+    id: 5,
+    title: "Back up",
+    started: 100,
+    finished: null,
+    running: true,
+    question: null,
+    lines: ["Making a backup."],
+    next: 1,
+    problem: null,
+  };
+
+  const askBackup = async () => {
+    await waitFor(() => expect(button("Back up now…").disabled).toBe(false));
+    click("Back up now…");
+  };
+
+  it("says that the app stops, sends only the order, and shows what the change reports", async () => {
+    server["GET stacks"] = [{ ...STACK, can_backup: true, backup_stops_app: true }];
+    server["POST stacks/3/act"] = () => {
+      server["GET stacks/3/job"] = RUNS;
+      return { id: 5 };
+    };
+    await signedIn("operator", "#/stacks/3");
+    await askBackup();
+    expect(sent("POST stacks/3/act")).toEqual([]);
+    expect(dialog().getByText("The app stops while the backup is made.")).toBeTruthy();
+    fireEvent.click(dialog().getByRole("button", { name: "Back up now" }));
+    await waitFor(() => expect(sent("POST stacks/3/act")[0]?.body).toEqual({ do: "backup" }));
+    const far = within(await screen.findByRole("list", { name: "How far it is" }));
+    expect(far.getByText("Backup command of the stack")).toBeTruthy();
+    expect(far.getByText("Not reached")).toBeTruthy();
+    // It ends with the time the program names, and with nothing the page made up.
+    server["GET stacks/3/job"] = {
+      ...RUNS,
+      running: false,
+      finished: 130,
+      lines: ["Backup made at 2026-12-27 09:14 UTC."],
+      next: 2,
+    };
+    await screen.findByText("2026-12-27 09:14 UTC", undefined, { timeout: 4000 });
+    expect(dialog().getByText("Made")).toBeTruthy();
+  });
+
+  it("says that it is not known whether the app stops when the stack's own command does it", async () => {
+    server["GET stacks"] = [{ ...STACK, can_backup: true }];
+    await signedIn("operator", "#/stacks/3");
+    await askBackup();
+    expect(dialog().getByText(/Whether the app stops meanwhile is not known here/)).toBeTruthy();
+    expect(dialog().queryByText(/The app stops while/)).toBeNull();
+  });
+
+  it("says when another change runs, and stays open", async () => {
+    server["GET stacks"] = [{ ...STACK, can_backup: true }];
+    server["POST stacks/3/act"] = refused(409, '"Update to 2" still runs');
+    await signedIn("operator", "#/stacks/3");
+    await askBackup();
+    fireEvent.click(dialog().getByRole("button", { name: "Back up now" }));
+    expect(await dialog().findByText(/"Update to 2" still runs/)).toBeTruthy();
+  });
+
+  it("shows a failed one as not confirmed, and claims no more", async () => {
+    server["GET stacks"] = [{ ...STACK, can_backup: true }];
+    server["GET stacks/3/job"] = {
+      ...RUNS,
+      running: false,
+      finished: 120,
+      problem: "the backup command failed",
+    };
+    await signedIn("operator", "#/stacks/3/change/5");
+    const far = within(await screen.findByRole("list", { name: "How far it is" }));
+    expect(far.getByText("Not confirmed")).toBeTruthy();
+    expect(screen.queryByText("Made")).toBeNull();
+  });
+
+  it("says what is written down, and never that there is no backup", async () => {
+    server["GET stacks"] = [{ ...STACK, can_backup: true }];
+    server["GET stacks/3/history"] = { attempts: [], last_backup: null };
+    await signedIn("viewer", "#/stacks/3");
+    await screen.findByText("No backup is written down here.");
+    expect(screen.getByText(/That does not mean there is none/)).toBeTruthy();
+    // A viewer starts none, and is told who can.
+    none("Back up now…");
+    expect(screen.getByText("An operator can start a backup.")).toBeTruthy();
+    cleanup();
+    server["GET stacks/3/history"] = {
+      attempts: [],
+      last_backup: {
+        started: 1_800_000_000,
+        finished: 1_800_000_042,
+        succeeded: true,
+        by: { kind: "person", id: 2, name: "olga" },
+      },
+    };
+    await signedIn("viewer", "#/stacks/3");
+    await screen.findByText(/^Last backup made here: /);
+    expect(screen.getByText(/Asked for by olga\. It took 42 s\./)).toBeTruthy();
+  });
+
+  it("says why there is no button when the stack has no backup command", async () => {
+    await signedIn("operator", "#/stacks/3");
+    await screen.findByText("Orcargo cannot back up this stack.");
+    none("Back up now…");
+    cleanup();
+    server["GET stacks"] = [{ ...STACK, managed: true, can_update: false }];
+    server["GET stacks/3/variables"] = [];
+    await signedIn("operator", "#/stacks/3");
+    await screen.findByText("Orcargo cannot back up this app.");
+    none("Back up now…");
+  });
+});
+
+describe("alerts", () => {
+  const SET = { set: true, kind: "telegram", since: 1_800_000_000, readable: true };
+  const TOKEN = "123456:invented-token";
+  const fill = () => {
+    const field = dialog().getByLabelText("Bot token") as HTMLInputElement;
+    // Hidden as it is typed or pasted, until the person asks to see it, and hidden again on the next press.
+    expect(field.type).toBe("password");
+    fireEvent.click(dialog().getByRole("button", { name: "Show the bot token" }));
+    expect(field.type).toBe("text");
+    fireEvent.click(dialog().getByRole("button", { name: "Hide the bot token" }));
+    expect(field.type).toBe("password");
+    type("Bot token", TOKEN, dialog());
+    type("Chat number", "-1001234567890", dialog());
+  };
+
+  it("shows an admin how it stands, and gives only an owner the buttons", async () => {
+    server["GET alerts"] = SET;
+    await signedIn("admin", "#/settings");
+    await screen.findByText("A Telegram chat is told");
+    expect(screen.getByText("Only an owner can set, test or remove the chat.")).toBeTruthy();
+    for (const name of ["Send a test message", "Replace…", "Remove…", "Set up alerts…"]) none(name);
+    cleanup();
+    server["GET alerts"] = { set: false };
+    await signedIn("owner", "#/settings");
+    await screen.findByText("No chat is set, so nobody is told.");
+    expect(button("Set up alerts…")).toBeTruthy();
+    none("Send a test message");
+    none("Remove…");
+  });
+
+  it("sets a chat, keeps nothing of the token, and offers the test at once", async () => {
+    server["POST alerts"] = () => {
+      server["GET alerts"] = SET;
+      return {};
+    };
+    server["POST alerts/test"] = {
+      sent: false,
+      reason: "not_started",
+      advice: "The bot may not write first. Open the bot in Telegram and test again.",
+    };
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Set up alerts…" }));
+    // The way to a token and a chat number is on the page, for who never made a bot.
+    expect(dialog().getByRole("link", { name: "@BotFather" })).toBeTruthy();
+    expect(dialog().getByText(/getUpdates/)).toBeTruthy();
+    const token = dialog().getByLabelText("Bot token") as HTMLInputElement;
+    expect(token.autocomplete).toBe("off");
+    fill();
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await screen.findByRole("dialog", { name: "The chat is set" });
+    expect(sent("POST alerts")[0]?.body).toEqual({ token: TOKEN, chat: "-1001234567890" });
+    expect(dialog().getByText("Nothing was sent yet.")).toBeTruthy();
+    expect(dialog().getByText(/existed before now are not sent/)).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    expect(sent("POST alerts/test")).toEqual([]);
+    fireEvent.click(dialog().getByRole("button", { name: "Send a test message" }));
+    // What the program advises is shown as it comes.
+    await screen.findByText(
+      "The bot may not write first. Open the bot in Telegram and test again.",
+    );
+    expect(dialog().getByText("The test message did not arrive")).toBeTruthy();
+    server["POST alerts/test"] = { sent: true };
+    fireEvent.click(dialog().getByRole("button", { name: "Send another test message" }));
+    await screen.findByText("The test message was sent");
+    fireEvent.click(dialog().getByRole("button", { name: "Done" }));
+    await screen.findByText("A Telegram chat is told");
+  });
+
+  it("empties the token field when the answer is no, and says which part is wrong", async () => {
+    server["POST alerts"] = refused(400, "That cannot be a chat.");
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Set up alerts…" }));
+    fill();
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await screen.findByText("That cannot be a chat.");
+    expect((dialog().getByLabelText("Bot token") as HTMLInputElement).value).toBe("");
+    expect((dialog().getByLabelText("Chat number") as HTMLInputElement).value).toBe(
+      "-1001234567890",
+    );
+    expect(dialog().getByText(/The token field was emptied/)).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+  });
+
+  it("asks for the password again, and sends the token once more only then", async () => {
+    let confirmed = false;
+    server["POST alerts"] = () =>
+      confirmed ? {} : new Response('{"needs":"confirm"}', { status: 403 });
+    server["POST me/confirm"] = () => {
+      confirmed = true;
+      return {};
+    };
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Set up alerts…" }));
+    fill();
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await screen.findByRole("dialog", { name: "Give your password again" });
+    type("Password", "right password", dialog());
+    fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
+    await screen.findByRole("dialog", { name: "The chat is set" });
+    expect(sent("POST alerts")).toHaveLength(2);
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+  });
+
+  it("says that nobody is told when what is kept cannot be read", async () => {
+    server["GET alerts"] = { ...SET, readable: false };
+    await signedIn("owner", "#/settings");
+    await screen.findByText("Nobody is told now");
+    expect(screen.getByText("Cannot be read")).toBeTruthy();
+    expect(button("Set them again…")).toBeTruthy();
+    // A test cannot arrive, so none is offered before it is repaired.
+    none("Send a test message");
+    expect(screen.queryByText("A Telegram chat is told")).toBeNull();
+  });
+
+  it("counts down the wait between two tests", async () => {
+    server["GET alerts"] = SET;
+    server["POST alerts/test"] = refused(429, "wait", { "Retry-After": "21" });
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Send a test message" }));
+    await screen.findByText(/once in 30 seconds\. Try again in 21 seconds/);
+    // Off, and still a button the keyboard is on: pressing it again sends nothing.
+    expect(button("Send a test message").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Send a test message").disabled).toBe(false);
+    click("Send a test message");
+    expect(sent("POST alerts/test")).toHaveLength(1);
+  });
+
+  it("removes the chat after asking", async () => {
+    server["GET alerts"] = SET;
+    server["DELETE alerts"] = () => {
+      server["GET alerts"] = { set: false };
+      return {};
+    };
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove…" }));
+    expect(sent("DELETE alerts")).toEqual([]);
+    expect(dialog().getByText(/nobody is told\s+any more/)).toBeTruthy();
+    fireEvent.click(dialog().getByRole("button", { name: "Remove" }));
+    await screen.findByText("No chat is set, so nobody is told.");
+    expect(sent("DELETE alerts")).toHaveLength(1);
+  });
+
+  it("says on Problems that a watched app tells nobody, and leads only an owner to the settings", async () => {
+    const watched = {
+      number: 3,
+      name: "shop",
+      environment: "apps",
+      watch: "on",
+      looked: 100,
+      waiting: 0,
+      problems: [],
+    };
+    server["GET problems"] = [{ ...watched, told: false }];
+    await signedIn("owner", "#/problems");
+    await screen.findByText("Nobody is told about problems of shop");
+    expect(screen.getByText("Nobody is told when it has a problem.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Set up alerts" }).getAttribute("href")).toBe(
+      "#/settings",
+    );
+    cleanup();
+    await signedIn("viewer", "#/problems");
+    await screen.findByText("Nobody is told about problems of shop");
+    expect(screen.queryByRole("link", { name: "Set up alerts" })).toBeNull();
+    expect(screen.getByText(/an owner can set a Telegram chat in Settings/)).toBeTruthy();
+    cleanup();
+    server["GET problems"] = [{ ...watched, told: true }];
+    await signedIn("viewer", "#/problems");
+    await screen.findByText(/A chat is told when a problem starts/);
+    expect(screen.queryByText(/Nobody is told/)).toBeNull();
+  });
+
+  it("has words for what was done with the chat", () => {
+    expect(deed("alerts_set", "telegram", "")).toBe("set the chat that is told of problems");
+    expect(deed("alerts_removed", "telegram", "")).toBe(
+      "removed the chat that is told of problems",
+    );
+    expect(deed("alerts_tested", "telegram", "")).toBe(
+      "sent a test message to the chat of the alerts",
+    );
+  });
+});
+
+describe("a new app", () => {
+  it("reads the version from the tag of an image", () => {
+    expect(tagOf("")).toEqual({ kind: "none" });
+    expect(tagOf("nginx:1.28")).toEqual({ kind: "version", tag: "1.28" });
+    expect(tagOf("registry.example:5000/team/app")).toEqual({ kind: "missing" });
+    expect(tagOf("registry.example:5000/team/app:2")).toEqual({ kind: "version", tag: "2" });
+    expect(tagOf("nginx:latest")).toEqual({ kind: "latest" });
+    expect(tagOf("nginx@sha256:abc")).toEqual({ kind: "digest" });
+  });
+
+  it("warns about an image without a version, and says that no backup is made", async () => {
+    await signedIn("owner");
+    fireEvent.click(await screen.findByRole("button", { name: "New app from an image" }));
+    expect(dialog().getByText(/Orcargo makes no backup of an app made from an image/)).toBeTruthy();
+    type("Image", "nginx", dialog());
+    expect(dialog().getByText("This image has no tag")).toBeTruthy();
+    expect(dialog().getByText(/an update cannot refresh it/)).toBeTruthy();
+    type("Image", "nginx:latest", dialog());
+    expect(dialog().getByText("The tag “latest” is not a version")).toBeTruthy();
+    type("Image", "nginx@sha256:abc", dialog());
+    expect(dialog().getByText(/will stay at exactly this image/)).toBeTruthy();
+    type("Image", "nginx:1.28", dialog());
+    expect(dialog().getByText("1.28")).toBeTruthy();
+    expect(dialog().queryByText(/an update cannot refresh it/)).toBeNull();
+  });
+
+  it("is not started, and one button starts it and shows the change", async () => {
+    server["POST apps/image"] = { number: 3, can_update: false };
+    server["POST stacks/3/act"] = { id: 9 };
+    await signedIn("owner");
+    fireEvent.click(await screen.findByRole("button", { name: "New app from an image" }));
+    type("App name", "site", dialog());
+    type("Image", "nginx@sha256:abc", dialog());
+    fireEvent.click(dialog().getByRole("button", { name: "Create app" }));
+    await screen.findByText("site is made, and not started yet");
+    expect(screen.getByText(/counts as a problem after\s+about two minutes/)).toBeTruthy();
+    expect(screen.getByText(/stays at the image it was made with/)).toBeTruthy();
+    expect(sent("POST stacks/3/act")).toEqual([]);
+    click("Start site now");
+    await waitFor(() => expect(sent("POST stacks/3/act")[0]?.body).toEqual({ do: "start_all" }));
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/9"));
+  });
+});
+
+describe("removing an app made in the panel", () => {
+  const app = (more: object) => {
+    server["GET stacks"] = [{ ...STACK, name: "site", managed: true, can_update: false, ...more }];
+    server["GET stacks/3/variables"] = [];
+  };
+  const begin = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Remove app…" }));
+  };
+
+  it("without a backup needs the word of the owner besides the name", async () => {
+    app({ can_backup: false });
+    server["POST stacks/3/remove"] = { id: 8 };
+    await signedIn("owner", "#/stacks/3");
+    expect(await screen.findByText("Orcargo has no backup of this app")).toBeTruthy();
+    expect(screen.getByText(/what is stored only inside them is lost/)).toBeTruthy();
+    await begin();
+    expect(dialog().getByText("Remove site without a backup?")).toBeTruthy();
+    expect(dialog().getByText(/everything stored only\s+inside them/)).toBeTruthy();
+    expect(
+      dialog().getByText(/the files of the app on this machine, and its volumes/),
+    ).toBeTruthy();
+    // No button promises a backup that is not made.
+    expect(dialog().queryByRole("button", { name: /Back up/ })).toBeNull();
+    const word = dialog().getByRole("checkbox", {
+      name: "I know that there is no backup of site.",
+    }) as HTMLInputElement;
+    expect(word.checked).toBe(false);
+    expect(word.required).toBe(true);
+    expect(document.activeElement).toBe(word);
+    const form = word.closest("form") as HTMLFormElement;
+    type("Type site to confirm", "site", dialog());
+    // The name alone does not send it.
+    expect(form.checkValidity()).toBe(false);
+    fireEvent.click(word);
+    expect(form.checkValidity()).toBe(true);
+    click("Remove without a backup");
+    await waitFor(() =>
+      expect(sent("POST stacks/3/remove")[0]?.body).toEqual({ name: "site", without_backup: true }),
+    );
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/8"));
+  });
+
+  it("with a backup command says that the backup comes first, and sends no such word", async () => {
+    app({ can_backup: true });
+    server["POST stacks/3/remove"] = { id: 8 };
+    await signedIn("owner", "#/stacks/3");
+    expect(await screen.findByText(/must finish a final backup/)).toBeTruthy();
+    expect(screen.queryByText("Orcargo has no backup of this app")).toBeNull();
+    await begin();
+    expect(dialog().getByText(/If that backup fails, nothing is removed/)).toBeTruthy();
+    expect(dialog().queryByRole("checkbox")).toBeNull();
+    type("Type site to confirm", "site", dialog());
+    click("Back up and remove");
+    await waitFor(() => expect(sent("POST stacks/3/remove")[0]?.body).toEqual({ name: "site" }));
+  });
+
+  it("shows what the server says when it sees the backup differently", async () => {
+    app({ can_backup: true });
+    server["POST stacks/3/remove"] = () =>
+      new Response(
+        JSON.stringify({ error: "Orcargo has no backup of this app, as it has no backup command" }),
+        { status: 409 },
+      );
+    await signedIn("owner", "#/stacks/3");
+    await begin();
+    type("Type site to confirm", "site", dialog());
+    click("Back up and remove");
+    expect(await dialog().findByText(/Orcargo has no backup of this app, as it has/)).toBeTruthy();
+    // Nothing was removed, and the window stays for another try.
+    expect(location.hash).toBe("#/stacks/3");
   });
 });
 

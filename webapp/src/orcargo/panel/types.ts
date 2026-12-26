@@ -81,5 +81,7 @@ export interface Watch {
   why?: string;
   looked: number | null;
   waiting: number;
+  /** Whether a chat is told of its problems. Left out for a stack that is not watched. */
+  told?: boolean;
   problems: { label: string; since: number; detail: string }[];
 }

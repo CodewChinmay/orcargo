@@ -17,6 +17,8 @@ export interface Stack {
   can_update: boolean;
   /** A backup can be ordered for the stack. It does not say that an update makes one. */
   can_backup?: boolean;
+  /** The backup command is the one Orcargo wrote: the app stops while it runs. Left out when that is not known. */
+  backup_stops_app?: boolean;
   /** Whether going back can also put the database back. */
   can_restore: boolean;
   /** Why it cannot be used now; then there is nothing to ask about it. */
@@ -66,6 +68,16 @@ export interface JobHead {
 export interface History {
   attempts: Attempt[];
   next?: number | null;
+  /** The newest backup that is written down as made. Null says that none is written down, not that there is none. */
+  last_backup?: Backup | null;
+}
+
+/** A backup made by `orcargo backup`, the page or the removal of an app. Times are seconds since 1970. */
+export interface Backup {
+  started: number;
+  finished: number;
+  succeeded: boolean;
+  by?: Asker | null;
 }
 
 export interface Job extends JobHead {
@@ -79,7 +91,7 @@ export interface Job extends JobHead {
 
 export type Order =
   | { do: "start" | "stop" | "restart"; name: string }
-  | { do: "start_all" | "stop_all" }
+  | { do: "start_all" | "stop_all" | "backup" }
   | { do: "update"; version: string }
   | { do: "rollback"; database: "keep" | "restore" | null };
 

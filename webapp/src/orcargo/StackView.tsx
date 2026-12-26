@@ -5,6 +5,7 @@ import { Card } from "@/components/page/Card";
 import {
   type Attempt,
   api,
+  type Backup,
   type History,
   type Job,
   type JobHead,
@@ -16,6 +17,7 @@ import { attemptStages, type Stage } from "./flow";
 import { JobWindow } from "./JobWindow";
 import { LogWindow } from "./LogWindow";
 import s from "./page.module.css";
+import { ActWindow } from "./panel/ActWindow";
 import { AddressLink } from "./panel/AddressLinks";
 import type { Address } from "./panel/states";
 import { who } from "./panel/who";
@@ -33,6 +35,7 @@ type Open =
   | { what: "log"; name: string }
   | { what: "check" }
   | { what: "update" }
+  | { what: "backup" }
   | { what: "rollback"; last: Attempt }
   | { what: "sure"; order: Order; title: string; text: string; yes: string };
 
@@ -341,6 +344,13 @@ export function StackView({
             <Findings report={report} told={unfinished && !running ? "last update" : undefined} />
           </Card>
         ) : null}
+        <BackupCard
+          stack={stack}
+          last={history.seen ? (history.seen.value.last_backup ?? null) : undefined}
+          mayOperate={mayOperate}
+          held={held}
+          onAsk={() => setOpen({ what: "backup" })}
+        />
         <Card title={stack.managed ? "Versions and activity" : "Activity"} flush>
           {activity.problem ? <p className={s.empty}>{activity.problem}</p> : null}
           {history.problem ? <p className={s.empty}>{history.problem}</p> : null}
@@ -370,9 +380,8 @@ export function StackView({
           {stack.can_update ? null : stack.managed ? (
             <p className={s.empty}>
               This app stays at the image it was made with, so no update is offered. That is so for
-              an image named by its digest, and for an app made by an earlier version of Orcargo.
-              The page “Apps made by Orcargo” of the documentation (docs/apps.md) says how to move
-              on.
+              an image named by its digest, and for an app made by an earlier version of Orcargo. To
+              move to another version, make a new app from the image you want.
             </p>
           ) : (
             <p className={s.empty}>
@@ -426,6 +435,35 @@ export function StackView({
           onClose={() => setOpen(null)}
           onOrder={begin}
         />
+      ) : open?.what === "backup" ? (
+        <ActWindow
+          title={`Back up ${stack.managed ? stack.name : `${stack.name}, ${stack.environment}`} now?`}
+          yes="Back up now"
+          onClose={() => setOpen(null)}
+          work={async () => {
+            setProblem(null);
+            await api.act(number, { do: "backup" });
+            setOpen({ what: "job" });
+            job.again();
+          }}
+        >
+          {stack.backup_stops_app ? (
+            <p>
+              <strong>The app stops while the backup is made.</strong> Nobody can use it for that
+              time. It starts again afterwards if it was running.
+            </p>
+          ) : (
+            <p>
+              Orcargo runs the backup command that is written for this stack.{" "}
+              <strong>Whether the app stops meanwhile is not known here:</strong> that command
+              decides it, and Orcargo did not write it.
+            </p>
+          )}
+          <p className={s.quiet}>
+            The next window shows when it runs and when a backup was made. What the command prints
+            is not shown or kept.
+          </p>
+        </ActWindow>
       ) : open?.what === "rollback" ? (
         <RollbackWindow
           stack={stack}
@@ -447,6 +485,87 @@ export function StackView({
         </Window>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The backup of a stack: what is written down about the last one, and the button that makes one now. Nothing
+ * here says that a stack has no backup, only what Orcargo itself made and wrote down.
+ */
+function BackupCard({
+  stack,
+  last,
+  mayOperate,
+  held,
+  onAsk,
+}: {
+  stack: Stack;
+  /** Undefined while the history was not read yet. */
+  last: Backup | null | undefined;
+  mayOperate: boolean;
+  held: boolean;
+  onAsk: () => void;
+}) {
+  const took = last ? Math.max(0, last.finished - last.started) : 0;
+  return (
+    <Card title="Backup">
+      <div className={s.form}>
+        {last ? (
+          <p>
+            <strong>Last backup made here: {moment(last.finished)}.</strong>{" "}
+            <span className={s.quiet}>
+              {last.by ? `Asked for by ${who(last.by)}. ` : ""}
+              It took {took < 90 ? `${took} s` : `${Math.round(took / 60)} min`}.
+            </span>
+          </p>
+        ) : last === null && stack.can_backup ? (
+          <p>
+            <strong>No backup is written down here.</strong>{" "}
+            <span className={s.quiet}>
+              That does not mean there is none: a backup made by an update, or by a timer of the
+              machine, is not written down here.
+            </span>
+          </p>
+        ) : null}
+        {stack.can_backup ? (
+          <>
+            <p className={s.quiet}>
+              Listed are backups made with this button, with <code>orcargo backup</code>, or when an
+              app is removed. The line “backup” under “Machine and application” asks the stack
+              itself how old its newest backup is.
+            </p>
+            {mayOperate ? (
+              <div className={s.actions}>
+                <Button disabled={held} onClick={onAsk}>
+                  Back up now…
+                </Button>
+              </div>
+            ) : (
+              <p className={s.quiet}>An operator can start a backup.</p>
+            )}
+          </>
+        ) : (
+          <>
+            <p>
+              <strong>Orcargo cannot back up this {stack.managed ? "app" : "stack"}.</strong>{" "}
+              {stack.managed ? (
+                "It has no backup command for it: of an app made from an image, it does not know where the data is kept. Back up that data yourself."
+              ) : (
+                <>
+                  Its orcargo.yaml names no backup command (<code>backup.command</code>), so there
+                  is no “Back up now” here.
+                </>
+              )}
+            </p>
+            {last === null ? (
+              <p className={s.quiet}>
+                A backup made another way, such as by a timer of the machine, is not listed here.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+    </Card>
   );
 }
 
@@ -752,7 +871,7 @@ const AHEAD: Stage[] = [
   {
     name: "Steps",
     state: "waiting",
-    word: "The update steps written for this stack run, one after the other.",
+    word: "The update steps written for this stack run. If one fails before the database can change, the old version starts again by itself.",
   },
   { name: "Wait until healthy", state: "waiting", word: "The new version has to answer well." },
   { name: "New version runs", state: "waiting", word: "Then the update is done." },
@@ -827,18 +946,14 @@ function UpdateWindow({
             </p>
           </fieldset>
         ) : null}
+        <Flow label="What an update does" stages={AHEAD} upright />
         <p>
-          Orcargo first checks the machine. Then it runs the update steps written for this stack,
-          and waits until the new version answers well. Whether those steps make a backup or change
-          the database depends on the stack: the page does not know. The stack may stop meanwhile.
-          If it fails before the database can change, the old version starts again by itself.
-        </p>
-        <p className={s.quiet}>
+          The stack may stop meanwhile. Whether the steps make a backup or change the database
+          depends on the stack: the page does not know.{" "}
           {stack.can_backup
-            ? "A backup command is set for this stack. That alone does not mean this update runs it."
+            ? "A backup command is set, but that alone does not mean this update runs it."
             : "No backup command is set for this stack in Orcargo."}
         </p>
-        <Flow label="What an update does" stages={AHEAD} upright />
       </form>
     </Window>
   );

@@ -139,6 +139,9 @@ struct RemoveVariable {
 #[serde(deny_unknown_fields)]
 struct RemoveApp {
     name: String,
+    /// The owner knows that there is no backup. Refused for an app that can make one.
+    #[serde(default)]
+    without_backup: bool,
 }
 
 /// An address that takes nothing.
@@ -464,7 +467,7 @@ fn remove_app<M: Machine + Sync>(
         Ok(actor)
     })?;
     let asked: RemoveApp = read(request.body)?;
-    panel.remove_app(number, &actor, asked.name)
+    panel.remove_app(number, &actor, asked.name, asked.without_backup)
 }
 
 fn variable_refusal(error: variables::Error) -> Refusal {

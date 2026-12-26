@@ -33,8 +33,8 @@ Sign in with your name and password, and the code of your authenticator app when
 | Addresses | Every [name of a stack](addresses.md) with its link and state, the gateway, and adding and removing names. Everybody reads; admins and owners change |
 | Activity | What was done on the stacks and to the panel, newest first: who, what, when, and how it ended |
 | Problems | What the alerts see now, since when, how many messages wait, whether a stack is watched at all, and whether somebody is told. The menu has a mark when there are some |
-| People | Invite, change a role, reset, shut out, remove. For admins and owners |
-| Settings | Whether an authenticator app is required of everybody. For admins to read, for owners to change |
+| People | Invite, change a role, reset, block, remove. For admins and owners |
+| Settings | Whether an authenticator app is required of everybody, and the [chat that is told](alerts.md#apps-made-in-the-panel) of problems in apps made in the panel, with the steps to make a bot. For admins to read, for owners to change |
 | My account | Your password, authenticator app, the places where you are signed in, and your keys for programs |
 
 The menu starts with the daily work, Stacks, Problems and Activity, and says under each how it stands now: how many stacks

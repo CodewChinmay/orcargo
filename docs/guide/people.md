@@ -31,8 +31,9 @@ and works once, for 3 days; with it they choose a password. On the same screen y
 request on, or:
 
 - **Reset link:** for who forgot their password. It works once, for 30 minutes. Nothing changes until it is used.
-- **Shut out:** for an account in wrong hands. Password, authenticator app, sessions and keys end at once; a reset link lets the
-  real person back in.
+- **Block:** the person cannot sign in any more, from that moment. For an account in wrong hands. Password, authenticator
+  app, sessions and keys end at once; a reset link lets the real person back in. The activity and the terminal call this
+  "shut out".
 - **Remove:** the account is gone. What it did stays in the activity.
 
 You are offered only what your role may do, and nothing about yourself. Before an act that matters the page asks for your

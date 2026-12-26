@@ -27,6 +27,48 @@ export function Field({
 }
 
 /**
+ * A field for a secret: its characters are hidden until the person asks to see them. The button names
+ * what it does and to which field, and is a button, so the keyboard reaches and presses it.
+ */
+export function SecretField({
+  label,
+  hint,
+  ...input
+}: { label: string; hint?: string } & ComponentProps<"input">) {
+  const about = useId();
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  return (
+    <div className={s.field}>
+      {/* The button stands beside the label, not in it: its word is no part of the field's name. */}
+      <label htmlFor={id}>{label}</label>
+      <span className={s.withButton}>
+        <input
+          spellCheck={false}
+          aria-describedby={hint ? about : undefined}
+          {...input}
+          id={id}
+          type={shown ? "text" : "password"}
+        />
+        <button
+          type="button"
+          className={s.button}
+          aria-label={`${shown ? "Hide" : "Show"} the ${label.toLowerCase()}`}
+          onClick={() => setShown(!shown)}
+        >
+          {shown ? "Hide" : "Show"}
+        </button>
+      </span>
+      {hint ? (
+        <span id={about} className={s.quiet}>
+          {hint}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * The code of an authenticator app. With `asked` it appeared because the person has to type it now, so the
  * keyboard goes there.
  */

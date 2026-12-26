@@ -32,7 +32,13 @@ export function Variables({ number }: { number: number }) {
   return (
     <Card
       title="Variables"
-      description="Settings that the app reads when it starts, such as a web address or a password. Changes take effect the next time you start or update the app. A value is never shown again: replace it to change it."
+      description={
+        <span className={s.quiet}>
+          Settings that the app reads when it starts, such as a web address or a password. Changes
+          take effect the next time you start or update the app. A value is never shown again:
+          replace it to change it.
+        </span>
+      }
       flush
       actions={<Button onClick={() => setEditing(null)}>Add variable</Button>}
     >

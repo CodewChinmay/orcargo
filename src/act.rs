@@ -2,7 +2,8 @@
 
 mod removal;
 
-pub(crate) use removal::{removal_started, remove, removed};
+pub(crate) use removal::Error as RemovalError;
+pub(crate) use removal::{before as before_removal, removal_started, remove, removed};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
