@@ -18,7 +18,7 @@ a [public name](addresses.md#on-a-server) that now leads to the server.
 
 ## The panel in the browser
 
-![The list of stacks of a panel: one stack with a stopped service first, then one where everything is good](../images/panel.png)
+![The list of stacks of a panel: the stacks that need fixing first, then those where everything is good, and the menu that says how the work stands](../images/panel.png)
 
 Sign in with your name and password, and the code of your authenticator app when you set one up.
 [People and keys](people.md) says how the first account is made and who may do what.
@@ -32,6 +32,9 @@ Sign in with your name and password, and the code of your authenticator app when
 | People | Invite, change a role, reset, shut out, remove. For admins and owners |
 | Settings | Whether an authenticator app is required of everybody. For admins to read, for owners to change |
 | My account | Your password, authenticator app, the places where you are signed in, and your keys for programs |
+
+The menu starts with the daily work, Stacks, Problems and Activity, and says under each how it stands now: how many stacks
+there are and whether one cannot be used, how many problems the alerts see, and whether a change runs.
 
 Taking a stack off the list is at the bottom of its page, for admins and owners. Nothing of the stack is touched. Adding one is
 done in a terminal only.

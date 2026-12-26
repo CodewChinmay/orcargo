@@ -375,7 +375,11 @@ name that waits for a certificate, on a thread of its own.
   password again is sent once more after it was given.
 - **It asks for little.** At most five requests are on the way at a time, nothing is asked while the tab is hidden, and a
   `429` is waited out as told. A `503` keeps the session; signing in and a link are tried again by themselves for 15 seconds.
-- **The page uses only the look of the base:** its colours, card and chips, from `webapp/src/orcargo/`. The base expects the
+- **The page uses only the look of the base:** its colours, card and chips, from `webapp/src/orcargo/`. What it adds of its
+  own is layout and one motif, a line with marks: the menu, the stages of a change and the activity are drawn with it. A stage
+  is shown only when the output of the change or the history says it; the page never guesses how far a change is.
+- **The menu asks once more:** the panel reads the activity every 30 seconds on every screen, to say in the menu whether a
+  change runs. The base expects the
   sign-in and list endpoints of a backbone service; nothing of that is in the built files.
 
 ## Risks
