@@ -46,6 +46,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/compose.rs` | Reading what Docker Compose answers |
 | `src/probe.rs` | Questions both commands ask |
 | `src/check.rs`, `src/status.rs` | The commands that look |
+| `src/disk.rs`, `tests/disk.rs` | `disk`: what uses the disk of the machine, and the last look that the panel keeps. It only reads |
 | `src/update.rs` | `install`, `update` and `rollback` |
 | `src/deploy.rs` | `deploy`: the same from a laptop, over SSH |
 | `src/history.rs` | What was updated, as events in a file |
