@@ -996,15 +996,11 @@ fn review_settings(options: &Look, schema: bool) -> anyhow::Result<ExitCode> {
     show(&report, options.json)
 }
 
-fn show_history(options: &Look) -> anyhow::Result<ExitCode> {
-    let (stack, machine) = open(&options.place)?;
-    let history = History::read(&stack, &machine)?;
-    if options.json {
-        print(&(serde_json::to_string_pretty(&history)? + "\n"))?;
-    } else {
-        print(&history.text())?;
-    }
-    Ok(ExitCode::SUCCESS)
+fn show_status(options: &Look) -> anyhow::Result<ExitCode> {
+    look(options, |stack, machine| {
+        let data = store::data_folder_here().ok();
+        status::run_with_names(stack, machine, data.as_deref())
+    })
 }
 
 fn run(cli: Cli) -> anyhow::Result<ExitCode> {
@@ -1012,11 +1008,17 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Init { folder } => start(&folder),
         Command::Config { options, schema } => review_settings(&options, schema),
         Command::Check(options) => check_one(&options),
-        Command::Status(options) => look(&options, |stack, machine| {
-            let data = store::data_folder_here().ok();
-            status::run_with_names(stack, machine, data.as_deref())
-        }),
-        Command::History(options) => show_history(&options),
+        Command::Status(options) => show_status(&options),
+        Command::History(options) => {
+            let (stack, machine) = open(&options.place)?;
+            let history = History::read(&stack, &machine)?;
+            if options.json {
+                print(&(serde_json::to_string_pretty(&history)? + "\n"))?;
+            } else {
+                print(&history.text())?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Backup(place) => {
             let (stack, machine) = open(&place)?;
             match backup::run(&stack, &machine, Asker::at_terminal(&machine)) {
