@@ -34,6 +34,7 @@ use orcargo::watch::{self, Watcher};
 use orcargo::{apps, check, compose_app, config, job, lock, review, status, trust};
 
 mod gateway_command;
+mod preview_command;
 mod service_command;
 
 /// Checks, shows and updates Docker Compose stacks.
@@ -123,6 +124,11 @@ enum Command {
         /// Send a test message and stop
         #[arg(long, conflicts_with = "once")]
         test: bool,
+    },
+    /// Work with previews of GitHub pull requests
+    Preview {
+        #[command(subcommand)]
+        command: preview_command::Command,
     },
     /// A page in a browser on this machine: see, start, stop, update and read the logs of stacks
     Web {
@@ -1052,6 +1058,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             deploy(&options, server.as_deref(), follow, plan.as_ref())
         }
         Command::Watch { place, once, test } => watch(&place, once, test),
+        Command::Preview { command } => command.run(),
         Command::Web {
             stacks,
             env,

@@ -40,6 +40,10 @@ impl TryFrom<String> for Reference {
 }
 
 impl Reference {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+
     pub(crate) fn compose(&self) -> String {
         // JSON quoting is valid YAML and keeps the reference in one scalar.
         let image = serde_json::json!(&self.0);
