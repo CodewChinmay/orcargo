@@ -49,6 +49,10 @@ safe. A folder you name yourself, as in `orcargo web ./shop`, is not checked.
 
 The list is kept in one SQLite file, `orcargo.db`, in the data folder:
 
+The [workspace panel](workspace.md) opened by running `orcargo` uses its own
+data folder under `.orcargo/panel/`. For explicit commands, the data folder
+is chosen as follows:
+
 | Who | Where |
 |---|---|
 | With `ORCARGO_DATA` set | That folder |

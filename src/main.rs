@@ -38,6 +38,7 @@ mod gateway_command;
 mod preview_command;
 mod service_command;
 mod tunnel_command;
+mod workspace_command;
 
 /// Checks, shows and updates Docker Compose stacks.
 ///
@@ -45,13 +46,18 @@ mod tunnel_command;
 /// not run or nothing was changed.
 #[derive(Parser)]
 #[command(version)]
+#[command(
+    after_help = "Run orcargo without a command to set up or open the panel for this workspace."
+)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Set up this workspace or add another environment to its panel
+    Setup,
     /// Write a first settings file from the Compose files of a folder
     Init {
         /// The folder with the Compose files
@@ -538,6 +544,16 @@ fn serve_all(port: u16) -> anyhow::Result<ExitCode> {
         let (listener, port) = listen(port)?;
         (listener, port, serve::Port::Own)
     };
+    serve_panel(data, listener, port, from, false)
+}
+
+fn serve_panel(
+    data: PathBuf,
+    listener: std::net::TcpListener,
+    port: u16,
+    from: serve::Port,
+    workspace: bool,
+) -> anyhow::Result<ExitCode> {
     // One panel for a data folder, held until this program ends. Taken before the database is
     // opened, so that a second one, maybe newer, changes nothing in it.
     Store::make_folder(&data)?;
@@ -553,11 +569,15 @@ fn serve_all(port: u16) -> anyhow::Result<ExitCode> {
     }));
     let accounts =
         Arc::new(Accounts::open(&data, port, clock()).context("the panel cannot start")?);
-    // In one write: what reads only the first line, and goes away, must not end the panel.
-    print(&format!(
-        "http://127.0.0.1:{port}, on this machine only, for the stacks of `orcargo stacks`.\n{}",
-        greeting(&accounts)?
-    ))?;
+    if workspace {
+        workspace_command::entrance(&data, port, &accounts)?;
+    } else {
+        // In one write: what reads only the first line, and goes away, must not end the panel.
+        print(&format!(
+            "http://127.0.0.1:{port}, on this machine only, for the stacks of `orcargo stacks`.\n{}",
+            greeting(&accounts)?
+        ))?;
+    }
     let machine = |stack: &Stack| Local::new(stack.folder.clone());
     let folder = data.clone();
     let gateway: serve::Gateway = Box::new(move |wake, tell, log| {
@@ -574,8 +594,8 @@ fn serve_all(port: u16) -> anyhow::Result<ExitCode> {
         );
     });
     let options = serve::Options {
-        gateway: Some(gateway),
-        addresses: Some(addresses(data.clone())),
+        gateway: (!workspace).then_some(gateway),
+        addresses: (!workspace).then(|| addresses(data.clone())),
         data,
         reread: serve::REREAD,
         launch: launcher(true)?,
@@ -590,7 +610,12 @@ fn serve_all(port: u16) -> anyhow::Result<ExitCode> {
             }
         }),
     };
-    serve::run(listener, accounts, options, machine).context("the panel stopped")?;
+    let result = if workspace {
+        serve::run_workspace(listener, accounts, options, machine)
+    } else {
+        serve::run(listener, accounts, options, machine)
+    };
+    result.context("the panel stopped")?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1020,8 +1045,9 @@ fn show_status(options: &Look) -> anyhow::Result<ExitCode> {
     })
 }
 
-fn run(cli: Cli) -> anyhow::Result<ExitCode> {
-    match cli.command {
+fn run(command: Command) -> anyhow::Result<ExitCode> {
+    match command {
+        Command::Setup => workspace_command::run(true),
         Command::Init { folder } => start(&folder),
         Command::Config { options, schema } => review_settings(&options, schema),
         Command::Check(options) => check_one(&options),
@@ -1135,10 +1161,13 @@ fn said_once(error: &anyhow::Error) -> String {
 }
 
 fn main() -> ExitCode {
-    run(Cli::parse()).unwrap_or_else(|error| {
-        eprintln!("orcargo: {}", said_once(&error));
-        ExitCode::from(2)
-    })
+    Cli::parse()
+        .command
+        .map_or_else(|| workspace_command::run(false), run)
+        .unwrap_or_else(|error| {
+            eprintln!("orcargo: {}", said_once(&error));
+            ExitCode::from(2)
+        })
 }
 
 #[cfg(test)]

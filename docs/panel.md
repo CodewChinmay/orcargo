@@ -59,6 +59,10 @@ Both are the same server and the same rules. They differ in one part: what answe
 
 ## Signing in
 
+The [workspace panel](guide/workspace.md) opens the same first-owner form
+after the terminal registers the chosen environment. Its accounts, setup
+link and panel lock belong to that workspace's data folder.
+
 - **Names** have 1 to 64 characters of `a-z 0-9 . _ - + @`; capital letters count as small ones. So two names that look the same are
   the same.
 - **The first owner.** `orcargo setup-link` on the machine makes a code of 32 random bytes and shows a link that holds it after a `#`
