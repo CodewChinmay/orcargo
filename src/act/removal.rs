@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 use crate::backup::{self, BackupError};
+use crate::compose::NetworkState;
 use crate::config::Stack;
+use crate::gateway::docker as gateway;
 use crate::history;
 use crate::machine::Machine;
 use crate::probe::{self, message_of};
@@ -121,6 +123,8 @@ pub(crate) fn remove(
         compose::control(machine, "rm", id)
             .map_err(|error| Error::Docker(message_of(&settings, &error)))?;
     }
+    // Before the removal is written down as done, so that one that was cut off here tries again.
+    remove_networks(stack, machine, person, &settings);
     machine
         .create(&done(stack), &machine.now().to_string())
         .map_err(Error::Record)?;
@@ -131,6 +135,50 @@ pub(crate) fn remove(
         }
     });
     Ok(())
+}
+
+/// Removes the networks that Compose made for this app alone, once its containers are gone. A
+/// network that stays is said and never fails the removal: the containers are gone by now, and an
+/// empty network costs nothing. Nothing is forced, so Docker itself refuses a network that a
+/// running container joined in the meantime.
+fn remove_networks(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    settings: &Settings,
+) {
+    let networks = match compose::project_networks(stack, machine) {
+        Ok(networks) => networks,
+        Err(error) => {
+            person.show(&format!(
+                "The networks of the app could not be looked at, so they stay: {}",
+                message_of(settings, &error)
+            ));
+            return;
+        }
+    };
+    for network in networks {
+        let name = message_of(settings, &network.name);
+        // The gateway's own network is never an app's, whatever labels it carries.
+        let gateways = network.name == gateway::NAME || network.has_label(gateway::MARK);
+        let line = match network.state {
+            NetworkState::Unproven => format!(
+                "The network {name} stays: nothing shows that Compose made it for this app alone."
+            ),
+            _ if gateways => format!("The network {name} stays: it is the gateway's."),
+            NetworkState::Attached => format!(
+                "The network {name} stays: a container is still attached to it. When nothing uses it any more, `docker network rm {name}` removes it."
+            ),
+            NetworkState::Free => match compose::remove_network(machine, &network.id) {
+                Ok(()) => format!("Network {name} removed."),
+                Err(error) => format!(
+                    "The network {name} could not be removed and stays: {}",
+                    message_of(settings, &error)
+                ),
+            },
+        };
+        person.show(&line);
+    }
 }
 
 fn owned(stack: &Stack, machine: &dyn Machine, settings: &Settings) -> Result<Vec<String>, Error> {
@@ -164,14 +212,46 @@ mod tests {
         backup_fails: AtomicBool,
         /// Docker removes nothing, as when the change is cut off before it.
         rm_fails: AtomicBool,
+        /// What `docker compose config` answers, when not one app without networks.
+        config: Option<String>,
+        /// The networks Docker lists for the project, by their IDs.
+        networks: Vec<Net>,
+        /// Docker cannot list networks.
+        no_list: bool,
+        /// Docker refuses to remove a network.
+        network_stays: bool,
         did: Mutex<Vec<String>>,
         files: Mutex<BTreeMap<String, String>>,
         history: Mutex<String>,
     }
 
+    /// One network as the pretend Docker has it.
+    struct Net {
+        id: String,
+        /// What `docker network inspect` answers.
+        inspect: String,
+        /// A stopped container is in it, which only the list of containers shows.
+        stopped: bool,
+    }
+
     impl Host {
         fn did(&self) -> Vec<String> {
             self.did.lock().unwrap().clone()
+        }
+
+        /// The name Compose gives the project: that of the app's folder.
+        fn project(&self) -> &str {
+            self.folder.rsplit('/').next().unwrap()
+        }
+
+        /// Gives the app a Compose file with these networks, and Docker these networks.
+        fn with_networks(mut self, config: &str, networks: Vec<Net>) -> Self {
+            let project = self.project().to_owned();
+            self.config = Some(format!(
+                r#"{{"name":"{project}","services":{{"app":{{}}}},"networks":{config}}}"#
+            ));
+            self.networks = networks;
+            self
         }
 
         fn file(&self, name: &str) -> Option<String> {
@@ -192,7 +272,29 @@ mod tests {
                 })
             };
             if line.contains(" config ") {
-                return good(r#"{"name":"site","services":{"app":{}}}"#.to_owned());
+                let plain = r#"{"name":"site","services":{"app":{}}}"#;
+                return good(self.config.clone().unwrap_or_else(|| plain.to_owned()));
+            }
+            if line.starts_with("docker network ls ") {
+                if self.no_list {
+                    return Ok(Output::default());
+                }
+                let ids = self.networks.iter().map(|net| format!("\"{}\"\n", net.id));
+                return good(ids.collect());
+            }
+            if let Some(id) = line.strip_prefix("docker network inspect --format {{json .}} -- ") {
+                let net = self.networks.iter().find(|net| net.id == id).unwrap();
+                return good(format!("{}\n", net.inspect));
+            }
+            if line.contains("--filter network=") {
+                let stopped = self.networks.iter().any(|net| {
+                    net.stopped && line.contains(&format!("--filter network={} ", net.id))
+                });
+                return good(if stopped {
+                    "c".repeat(64)
+                } else {
+                    String::new()
+                });
             }
             if line.contains("ps -a") {
                 let other = if self.shared {
@@ -210,6 +312,12 @@ mod tests {
                 return good("1800000000\n".to_owned());
             }
             self.did.lock().unwrap().push(line.clone());
+            if line.starts_with("docker network rm") && self.network_stays {
+                return Ok(Output {
+                    stderr: "network has active endpoints".to_owned(),
+                    ..Output::default()
+                });
+            }
             if line.starts_with("docker rm") && self.rm_fails.load(Ordering::Relaxed) {
                 return Ok(Output {
                     stderr: "the daemon went away".to_owned(),
@@ -407,5 +515,176 @@ mod tests {
         assert!(foreign.to_string().contains("another folder"), "{foreign}");
         assert_eq!(host.did(), [""; 0]);
         assert!(!removal_started(&stack, &host));
+    }
+
+    /// A network as Compose labels it, with the containers Docker lists in it.
+    fn net(id: char, name: &str, project: &str, key: &str, containers: &str) -> Net {
+        let id = id.to_string().repeat(64);
+        let inspect = format!(
+            r#"{{"Name":"{name}","Id":"{id}","Driver":"bridge","Labels":{{"com.docker.compose.network":"{key}","com.docker.compose.project":"{project}"}},"Containers":{containers}}}"#
+        );
+        Net {
+            id,
+            inspect,
+            stopped: false,
+        }
+    }
+
+    fn network_gone(id: char) -> String {
+        format!("docker network rm -- {}", id.to_string().repeat(64))
+    }
+
+    #[test]
+    fn the_network_that_compose_made_for_the_app_goes_after_its_containers() {
+        let (stack, host) = app("network", "");
+        let project = host.project().to_owned();
+        let own = format!("{project}_default");
+        let host = host.with_networks(
+            &format!(r#"{{"default":{{"name":"{own}","ipam":{{}}}}}}"#),
+            vec![net('1', &own, &project, "default", "{}")],
+        );
+        let mut told = Told::default();
+        remove(&stack, &host, &mut told, "site", true).unwrap();
+        let mut all = gone();
+        all.push(network_gone('1'));
+        assert_eq!(host.did(), all);
+        assert!(removed(&stack, &host));
+        assert!(told.0.contains(&format!("Network {own} removed.")));
+    }
+
+    #[test]
+    fn a_network_in_use_or_not_proven_to_be_the_apps_stays_and_the_removal_still_finishes() {
+        let (stack, host) = app("kept", "");
+        let project = host.project().to_owned();
+        let name = |key: &str| format!("{project}_{key}");
+        let config = format!(
+            r#"{{"busy":{{"name":"{}"}},"idle":{{"name":"{}"}},"renamed":{{"name":"{}"}},"shared":{{"name":"shared","external":true}}}}"#,
+            name("busy"),
+            name("idle"),
+            name("renamed"),
+        );
+        let mut idle = net('2', &name("idle"), &project, "idle", "null");
+        idle.stopped = true;
+        let gateways = Net {
+            id: "7".repeat(64),
+            inspect: format!(
+                r#"{{"Name":"{}","Id":"{}","Labels":{{"com.docker.compose.network":"busy","com.docker.compose.project":"{project}","{}":"x"}},"Containers":{{}}}}"#,
+                name("busy"),
+                "7".repeat(64),
+                gateway::MARK,
+            ),
+            stopped: false,
+        };
+        let host = host.with_networks(
+            &config,
+            vec![
+                // A running container of somebody else is in it.
+                net(
+                    '1',
+                    &name("busy"),
+                    &project,
+                    "busy",
+                    r#"{"f00":{"Name":"other"}}"#,
+                ),
+                // A stopped one, which the network does not list.
+                idle,
+                // The file does not have this network.
+                net('3', &name("old"), &project, "old", "{}"),
+                // The file has it under another name.
+                net('4', "elsewhere", &project, "renamed", "{}"),
+                // The file says that somebody else made it.
+                net('5', "shared", &project, "shared", "{}"),
+                // Its own label names another project than the one asked for.
+                net('6', &name("busy"), "other", "busy", "{}"),
+                gateways,
+            ],
+        );
+        let mut told = Told::default();
+        remove(&stack, &host, &mut told, "site", true).unwrap();
+        assert_eq!(host.did(), gone());
+        assert!(removed(&stack, &host));
+        let said = told.0.join("\n");
+        for (network, why) in [
+            (name("busy"), "a container is still attached"),
+            (name("idle"), "a container is still attached"),
+            (name("old"), "nothing shows"),
+            ("elsewhere".to_owned(), "nothing shows"),
+            ("shared".to_owned(), "nothing shows"),
+            (name("busy"), "it is the gateway's"),
+        ] {
+            let line = format!("The network {network} stays: {why}");
+            assert!(said.contains(&line), "{line}\n{said}");
+        }
+        assert!(!said.contains("removed."), "{said}");
+    }
+
+    #[test]
+    fn no_network_goes_when_the_project_is_not_named_after_the_apps_own_folder() {
+        let (stack, mut host) = app("project", "");
+        host.config = Some(
+            r#"{"name":"site","services":{"app":{}},"networks":{"default":{"name":"site_default"}}}"#
+                .to_owned(),
+        );
+        host.networks = vec![net('1', "site_default", "site", "default", "{}")];
+        let mut told = Told::default();
+        remove(&stack, &host, &mut told, "site", true).unwrap();
+        // Another folder may hold a project of that name: a network does not say which made it.
+        assert_eq!(host.did(), gone());
+        assert!(told
+            .0
+            .join("\n")
+            .contains("The network site_default stays: nothing shows"));
+    }
+
+    #[test]
+    fn a_network_that_docker_does_not_list_or_remove_is_said_and_fails_nothing() {
+        for (test, no_list, word) in [
+            ("unlisted", true, "could not be looked at"),
+            (
+                "refused",
+                false,
+                "could not be removed and stays: network has active endpoints",
+            ),
+        ] {
+            let (stack, host) = app(test, "");
+            let project = host.project().to_owned();
+            let own = format!("{project}_default");
+            let mut host = host.with_networks(
+                &format!(r#"{{"default":{{"name":"{own}"}}}}"#),
+                vec![net('1', &own, &project, "default", "{}")],
+            );
+            host.no_list = no_list;
+            host.network_stays = true;
+            let mut told = Told::default();
+            remove(&stack, &host, &mut told, "site", true).unwrap();
+            assert!(removed(&stack, &host));
+            assert!(told.0.join("\n").contains(word), "{:?}", told.0);
+        }
+    }
+
+    #[test]
+    fn a_removal_cut_off_before_its_network_went_removes_it_when_ordered_again() {
+        let (stack, host) = app("cut-network", WITH_BACKUP);
+        let project = host.project().to_owned();
+        let own = format!("{project}_default");
+        let host = host.with_networks(
+            &format!(r#"{{"default":{{"name":"{own}"}}}}"#),
+            vec![net('1', &own, &project, "default", "{}")],
+        );
+        let mut told = Told::default();
+        host.rm_fails.store(true, Ordering::Relaxed);
+        remove(&stack, &host, &mut told, "site", false).unwrap_err();
+        // The network waits for the containers: nothing of it was touched yet.
+        assert!(!host.did().contains(&network_gone('1')));
+        host.rm_fails.store(false, Ordering::Relaxed);
+        remove(&stack, &host, &mut told, "site", false).unwrap();
+        assert_eq!(host.did().last(), Some(&network_gone('1')));
+        assert_eq!(
+            host.did()
+                .iter()
+                .filter(|line| *line == "./backup.sh")
+                .count(),
+            1
+        );
     }
 }

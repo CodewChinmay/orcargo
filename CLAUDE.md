@@ -14,7 +14,8 @@ A command that checks, shows and updates Docker Compose stacks. Read `docs/desig
   fresh private folder. Its variables change its private dotenv file under the stack lock.
   Removal takes a final backup under the lock and removes the exact containers verified for that
   app; an app without a backup command is removed only when the owner says in the request that
-  there is no backup. Its files and volumes stay.
+  there is no backup. Then the unused networks that Compose made for that app alone go
+  (`compose::project_networks`). Its files and volumes stay.
 - Something that could not be checked is `Unknown`, never `Ok`.
 - A secret never goes into the arguments of a program; `Machine::feed` gives it as input.
 - Everything that touches the machine goes through the `Machine` trait, so tests need no Docker.
