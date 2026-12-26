@@ -40,3 +40,5 @@ It looks at the server, says what it will do, and asks. Then:
   Compose file.
 - **A failed update shows its choices.** Run those commands on the server, in `folder`; an Orcargo that came with `--program` is
   `./.orcargo/orcargo` there.
+
+To reach a database without publishing its Docker port, see [Private database access](tunnel.md).

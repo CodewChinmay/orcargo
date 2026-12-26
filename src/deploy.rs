@@ -77,7 +77,7 @@ pub struct Server<'a> {
 }
 
 /// A word for a shell, whatever is in it.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 

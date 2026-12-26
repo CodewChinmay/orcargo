@@ -40,6 +40,7 @@ pub mod telegram;
 pub mod text;
 pub mod time;
 pub mod trust;
+pub mod tunnel;
 pub mod units;
 pub mod update;
 mod variables;
