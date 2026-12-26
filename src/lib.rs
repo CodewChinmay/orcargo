@@ -24,6 +24,7 @@ pub mod inherited;
 pub mod init;
 pub mod job;
 pub mod lock;
+mod log_watch;
 pub mod machine;
 pub mod manifest;
 pub mod panel;
