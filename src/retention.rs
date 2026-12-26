@@ -292,7 +292,7 @@ fn update_number(name: &str) -> Option<u64> {
 }
 
 /// The archives that go: everything older than the newest `keep`, except the names in `held`.
-/// Newest is by the time of writing; the name decides between two of the same second.
+/// Newest is by the time of writing; the name decides between two of the very same moment.
 fn surplus(mut archives: Vec<Plain>, keep: Newest, held: &[String]) -> Vec<Plain> {
     archives.sort_by(|one, other| (other.modified, &other.name).cmp(&(one.modified, &one.name)));
     archives
@@ -337,7 +337,9 @@ pub(crate) fn after(stack: &Stack, machine: &dyn Machine, new: New) -> Tidied {
     };
     let archives = archives(files);
     let made = match new {
-        New::Alone { since } => archives.iter().any(|archive| archive.modified >= since),
+        New::Alone { since } => archives
+            .iter()
+            .any(|archive| archive.modified.as_secs() >= since),
         New::OfUpdate { first } => {
             let name = update_archive(first);
             archives.iter().any(|archive| archive.name == name)
@@ -532,7 +534,7 @@ mod tests {
         Plain {
             name: name.to_owned(),
             bytes,
-            modified,
+            modified: Duration::from_secs(modified),
         }
     }
 

@@ -57,8 +57,8 @@ pub struct Plain {
     pub name: String,
     /// Its length.
     pub bytes: u64,
-    /// When it was last written, in seconds since 1970.
-    pub modified: u64,
+    /// When it was last written, as the time since 1970, as exact as the file system says.
+    pub modified: Duration,
 }
 
 /// What the checks need from the machine they run on.
@@ -365,7 +365,8 @@ fn plain(folder: &OwnedFd, name: &str) -> std::io::Result<Option<Plain>> {
     Ok(Some(Plain {
         name: name.to_owned(),
         bytes: count(found.st_size)?,
-        modified: count(found.st_mtime)?,
+        modified: Duration::from_secs(count(found.st_mtime)?)
+            .saturating_add(Duration::from_nanos(count(found.st_mtime_nsec)?)),
     }))
 }
 
@@ -939,7 +940,7 @@ mod tests {
         let names: Vec<_> = found.iter().map(|file| file.name.as_str()).collect();
         assert_eq!(names, ["empty", "one"]);
         assert_eq!(found[1].bytes, 5);
-        assert!(found[1].modified.abs_diff(machine.now()) < 60);
+        assert!(found[1].modified.as_secs().abs_diff(machine.now()) < 60);
 
         for name in [
             "link",
