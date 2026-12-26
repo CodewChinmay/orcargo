@@ -421,6 +421,42 @@ A confirmed owner removes a variable from future starts.
 {}
 ```
 
+### `GET stacks/<id>/backups`
+
+The archives in the backup folder of a catalogue app made in the panel, for everybody who may
+look. Only finished archives of Orcargo's own backup script count: `update-<number>.tar` and
+`manual.<8 characters>`, as regular files with something in them. `unfinished` are the files a
+backup left that did not finish; Orcargo never removes them. `keep` is how many of the newest stay
+after each backup, and `null` means that all are kept.
+
+A number that is `null` could not be read: it is not known, never zero. With
+`"keep_unknown": true` the choice itself cannot be read, and nothing is removed until an owner
+chooses again. For an app whose backup command Orcargo did not write, the answer is `409`: where
+that app keeps its backups is not known. A stack that was not made in the panel answers `404`.
+
+```json answer
+{"archives":4,"bytes":1048576,"unfinished":0,"unfinished_bytes":0,"keep":null,"least":2,"most":1000}
+```
+
+### `POST stacks/<id>/backups`
+
+A freshly confirmed owner chooses how many of the newest archives stay: a number from `least` to
+`most`, or `null` to keep all again. The field must be there. Nothing is removed by this request.
+After the next backup or update that was made and verified, the older archives go, under the
+lock of the change. The archive that going back would put back for the last update always stays.
+The choice is written into the activity as `backups_kept`.
+
+`400` for a number outside the range, `409` while another change holds the app, when its removal
+has begun, or when Orcargo did not write its backup command.
+
+```json request
+{"keep":3}
+```
+
+```json answer
+{}
+```
+
 ### `POST stacks/<id>/remove`
 
 A freshly confirmed owner orders removal of a managed app. Its ID is used with the stack's usual

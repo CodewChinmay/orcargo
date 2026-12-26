@@ -95,6 +95,13 @@ pub enum Event {
         /// Whether a new backup was reported.
         succeeded: bool,
     },
+    /// Older archives of a catalogue app are about to be removed, as its owner chose.
+    BackupsRemoved {
+        /// When.
+        time: u64,
+        /// The names of the files in the backup folder.
+        names: Vec<String>,
+    },
 }
 
 /// A standalone backup, independent of the state of a version change.
@@ -270,6 +277,8 @@ impl History {
                         last.succeeded = Some(succeeded);
                     }
                 }
+                // Kept in the file for whoever asks what went away; it is no change of a version.
+                Event::BackupsRemoved { .. } => {}
             }
         }
         history

@@ -33,6 +33,7 @@ pub mod preview;
 pub mod probe;
 pub mod report;
 pub mod restore_drill;
+pub mod retention;
 pub mod review;
 pub mod secret;
 pub mod serve;

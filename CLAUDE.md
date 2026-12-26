@@ -10,7 +10,9 @@ A command that checks, shows and updates Docker Compose stacks. Read `docs/desig
 - Never print the value of a setting. A message of another program goes through `probe::message_of`.
 - `check`, `status`, `history`, `config` and `watch` change nothing in a stack. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. Only `src/update.rs` and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
   the design first, and rehearse a change to it on a throwaway stack. `backup` runs the stack's
-  backup command under the same lock and records it in the history. A managed app is made in a
+  backup command under the same lock and records it in the history. After a verified backup or a finished update of a
+  catalogue app, `src/retention.rs` removes older archives of Orcargo's own script when an owner chose a number to keep:
+  read its rules before changing which archive may go. A managed app is made in a
   fresh private folder. Its variables change its private dotenv file under the stack lock.
   Removal takes a final backup under the lock and removes the exact containers verified for that
   app; an app without a backup command is removed only when the owner says in the request that
@@ -49,6 +51,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/update.rs` | `install`, `update` and `rollback` |
 | `src/deploy.rs` | `deploy`: the same from a laptop, over SSH |
 | `src/history.rs` | What was updated, as events in a file |
+| `src/backup.rs`, `src/retention.rs` | A backup on demand; how many archives a catalogue app keeps, and which older ones go |
 | `src/version.rs` | The version in the env file |
 | `src/watch.rs`, `src/telegram.rs` | `watch`: what is a problem, what was told; sending it |
 | `src/alerts.rs`, `src/store/alerts.rs`, `src/accounts/alerts.rs` | The chat that is told of problems in apps made in the panel: its rules, its sealed row, its addresses |

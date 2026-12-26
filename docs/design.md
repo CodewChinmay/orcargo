@@ -229,7 +229,8 @@ file. Accounts, or answering a network, would change that; then look again, crat
 ## Safety rules
 
 1. It never prints a secret, also not in errors, logs or JSON. The [guide](guide/good-to-know.md) says exactly what is hidden.
-2. It never deletes a volume, and has no "clean everything" command.
+2. It never deletes a volume, and has no "clean everything" command. The only data it removes are older backup archives that its own script
+   made for a catalogue app, and only after an owner chose how many stay.
 3. The repository is public: no product names, addresses, clients or real settings in code, tests or examples.
 4. The web page listens on `127.0.0.1` only and wants a key; an SSH tunnel reaches it. Access to Docker is in practice full
    control of the server, so the page can order only what "Rules the page keeps" allows.
@@ -301,7 +302,8 @@ terminal or a crash ends the page and not a migration.
   terminal has no such file.
 
 A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
-`orcargo.yaml`. Builds will run the same way.
+`orcargo.yaml`. After a backup or an update of a catalogue app that was made and verified, the older archives
+go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-backups) says what never goes. Builds will run the same way.
 
 ### One program for every stack
 

@@ -7,6 +7,7 @@ use crate::config::Stack;
 use crate::history::{self, Event, HistoryError};
 use crate::lock::{self, LockError};
 use crate::machine::Machine;
+use crate::retention::{self, New};
 use crate::{catalogue, probe, status};
 
 /// Why a backup could not run or be verified.
@@ -44,14 +45,38 @@ pub(crate) fn stops_app(stack: &Stack) -> bool {
     command(stack) == Some(catalogue::BACKUP)
 }
 
+/// A backup that was made and verified.
+#[derive(Debug)]
+pub struct Made {
+    /// The reported time of the new backup.
+    pub time: u64,
+    /// What to tell about older archives that were removed, or could not be. Empty when the
+    /// owner chose no number to keep, and for a backup command that Orcargo did not write.
+    pub tidied: Vec<String>,
+}
+
 /// Makes and verifies a backup under the stack's change lock. Records its start before running
-/// the configured command. Returns the reported time of the new backup.
+/// the configured command. Then removes older archives where an owner chose that.
 ///
 /// # Errors
 /// When the backup could not start or its result could not be verified.
-pub fn run(stack: &Stack, machine: &dyn Machine, by: Option<Asker>) -> Result<u64, BackupError> {
+pub fn run(stack: &Stack, machine: &dyn Machine, by: Option<Asker>) -> Result<Made, BackupError> {
     let _lock = lock::change(stack)?;
-    under_lock(stack, machine, by, false)
+    then_tidy(stack, machine, by)
+}
+
+/// A backup by itself, and only after it was made and verified, the removal of older archives
+/// that the owner chose. A removal that fails is told and leaves the backup a good one. The
+/// caller holds the change lock.
+pub(crate) fn then_tidy(
+    stack: &Stack,
+    machine: &dyn Machine,
+    by: Option<Asker>,
+) -> Result<Made, BackupError> {
+    let since = machine.now();
+    let time = under_lock(stack, machine, by, false)?;
+    let tidied = retention::after(stack, machine, New::Alone { since }).lines();
+    Ok(Made { time, tidied })
 }
 
 pub(crate) fn under_lock(

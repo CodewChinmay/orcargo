@@ -15,6 +15,7 @@ use crate::history::{self, Ending, Event, History, HistoryError, Kind};
 use crate::machine::{Held, Machine};
 use crate::probe::{self, message_of};
 use crate::report::{Outcome, Report};
+use crate::retention::{self, New};
 use crate::settings::Settings;
 use crate::time::utc;
 use crate::version::{self, Version, VersionError};
@@ -441,6 +442,12 @@ pub fn update(
     }
     change.finish(Ending::Succeeded, "")?;
     change.person.show(&format!("\n{to} runs."));
+    // Only now, with the new version running: the backup of this update was made and verified
+    // above, and it is the one that going back puts back, so it stays whatever was chosen.
+    let first = change.first;
+    for line in retention::after(stack, machine, New::OfUpdate { first }).lines() {
+        change.person.show(&line);
+    }
     Ok(())
 }
 

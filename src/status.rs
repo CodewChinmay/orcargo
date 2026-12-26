@@ -89,13 +89,14 @@ pub fn quick(stack: &Stack, machine: &dyn Machine) -> Seen {
     }
 }
 
-/// What changes slowly: the last backup and the certificate.
+/// What changes slowly: the last backup, the archives a catalogue app keeps, and the certificate.
 #[must_use]
 pub fn slow(stack: &Stack, machine: &dyn Machine, settings: &Settings) -> Vec<Finding> {
     let mut findings = vec![match &stack.settings.backup {
         Some(backup) => last_backup(backup, machine, settings),
         None => Finding::new("backup", Outcome::Unknown, "no backup command is set"),
     }];
+    findings.extend(crate::retention::finding(stack, machine));
     let health = &stack.settings.health;
     let url = health
         .url

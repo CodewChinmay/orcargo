@@ -1046,6 +1046,28 @@ fn show_status(options: &Look) -> anyhow::Result<ExitCode> {
     })
 }
 
+/// `orcargo backup`: makes one now, and says what became of older archives of a catalogue app.
+fn backup_now(place: &Place) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(place)?;
+    match backup::run(&stack, &machine, Asker::at_terminal(&machine)) {
+        Ok(made) => {
+            print(&format!(
+                "Backup made at {}.\n",
+                orcargo::time::utc(made.time)
+            ))?;
+            for line in &made.tidied {
+                print(&format!("{line}\n"))?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error @ (BackupError::Failed | BackupError::Unverified)) => {
+            eprintln!("orcargo: {error}");
+            Ok(ExitCode::from(1))
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
         Command::Setup => workspace_command::run(true),
@@ -1076,20 +1098,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             print(&(serde_json::to_string_pretty(&current.plan(&baseline))? + "\n"))?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Backup(place) => {
-            let (stack, machine) = open(&place)?;
-            match backup::run(&stack, &machine, Asker::at_terminal(&machine)) {
-                Ok(made) => {
-                    print(&format!("Backup made at {}.\n", orcargo::time::utc(made)))?;
-                    Ok(ExitCode::SUCCESS)
-                }
-                Err(error @ (BackupError::Failed | BackupError::Unverified)) => {
-                    eprintln!("orcargo: {error}");
-                    Ok(ExitCode::from(1))
-                }
-                Err(error) => Err(error.into()),
-            }
-        }
+        Command::Backup(place) => backup_now(&place),
         Command::RestoreDrill(options) => options.run(),
         Command::Update { version, options } => change(&options, |stack, machine, terminal| {
             update::update(stack, machine, terminal, &version)

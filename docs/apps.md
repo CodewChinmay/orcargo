@@ -86,6 +86,42 @@ series as the original image. On an approved rollback with a restore, the volume
 from the snapshot of that update. Keep the backup folder alongside the app's files when copying
 the app for recovery.
 
+## Keep only the newest backups
+
+Every backup and every update of a catalogue app writes a full archive of its data into the
+`backups` folder of the app, and by default nothing removes one. `orcargo status` and the panel
+show how many archives there are and how large they are together, so a full disk does not come
+as a surprise:
+
+```text
+  ok    backup archives  6 archives, 4.1 GB; all are kept, as no number was chosen
+```
+
+An owner can choose to keep only the newest ones, per app, with `POST stacks/<id>/backups`
+([the API](api.md#post-stacksidbackups)). The password is asked again, and the choice is written
+into the activity. The fewest that can be chosen is 2: an archive is only known to be good once it
+was put back, so the one made a moment ago is never the only one.
+
+What Orcargo does then, and what it never does:
+
+- Older archives go only after a new backup was made and verified in the same run: after
+  `orcargo backup`, **Back up now**, or an update that finished. A backup that failed or was
+  broken off removes nothing.
+- The archive that going back would put back for the last update stays, whatever the number is.
+  It can be one more than the number.
+- Nothing goes when the removal of the app has begun, while a restore drill reads an archive, or
+  when the history, the choice or the folder cannot be read.
+- Only finished archives that the backup script named are removed: `update-<number>.tar` and
+  `manual.<8 characters>`, as regular files directly in `backups`. A link is never followed. Any
+  other file there is yours and stays, and so does a file of a backup that did not finish;
+  `status` counts those apart.
+- What is about to go is written into the history file first. An archive that cannot be removed
+  is told in the output, and the backup still counts as made.
+
+This works for catalogue apps that were made before this feature too. For a stack with a backup
+command of your own, Orcargo does not know where the archives are, shows nothing and removes
+nothing: keep your own rule in that script.
+
 ## Set app variables
 
 On a managed app, an owner can add, replace or remove variables. The panel shows variable names
