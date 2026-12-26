@@ -48,6 +48,9 @@ server. Rehearse with your own stack first.
 
 ## Try it
 
+Run `orcargo` in a project folder to set up or open its local panel.
+See the [workspace setup guide](docs/guide/workspace.md).
+
 [examples/demo](examples/demo/README.md) is a small stack to try an update on, one that works, one that never becomes healthy and one whose migration
 fails, in about five minutes.
 

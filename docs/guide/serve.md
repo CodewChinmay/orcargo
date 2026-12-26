@@ -1,5 +1,8 @@
 # One program for all stacks
 
+For the local panel of one workspace, run `orcargo` in the project.
+See [Open an Orcargo workspace](workspace.md).
+
 ```sh
 orcargo stacks add shop:production     # once for each stack
 orcargo serve                          # keeps running

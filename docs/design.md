@@ -171,8 +171,9 @@ Starting and stopping development stacks stays with `metaphor docker`. A second 
 
 ### The data folder
 
-- **An update never needs it.** Only `stacks`, and `web` when it shows the list, open it. A test runs an update and a rollback
-  without the folder and with a broken one.
+- **An update never needs it.** A test runs an update and a rollback without the folder and with a broken one.
+- **The first-run panel has a workspace data folder.** Bare `orcargo` registers the environment the person selected in
+  `.orcargo/panel/` and opens the panel there. The shared panel started with `orcargo serve` uses its own configured data folder.
 - **Its owner only** (0700, files 0600). One that others can read is refused, not mended quietly.
 - **Steps of the schema** are inside the program, each in one transaction. A database of a newer program is refused and left as it is.
 - **Several programs may have it open:** WAL, a wait for whoever writes, and every write in one `BEGIN IMMEDIATE` transaction that can
@@ -299,7 +300,8 @@ terminal or a crash ends the page and not a migration.
 - The last 50 changes are kept, with at most 50,000 lines each. The history of versions stays a file of its own, because an update in a
   terminal has no such file.
 
-Builds and backups will run the same way.
+A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
+`orcargo.yaml`. Builds will run the same way.
 
 ### One program for every stack
 

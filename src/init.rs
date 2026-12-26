@@ -193,6 +193,12 @@ fn suffix(file: &str) -> Option<&str> {
     (!suffix.is_empty() && !suffix.split('.').any(|part| part == "override")).then_some(suffix)
 }
 
+/// Whether these file names contain a Compose file that `init` supports.
+#[must_use]
+pub fn has_compose(names: &[String]) -> bool {
+    !compose_files(names).0.is_empty()
+}
+
 /// The files to ask Compose about, each with its environment, and the ones left out for another.
 fn compose_files(names: &[String]) -> (Vec<(&str, &str)>, Vec<String>) {
     let mut files: Vec<(&str, &str)> = Vec::new();

@@ -28,7 +28,7 @@ Both are the same server and the same rules. They differ in one part: what answe
 |---|---|---|---|---|
 | See stacks, status, versions and activity | yes | yes | yes | yes |
 | Read logs, and what a change showed | | yes | yes | yes |
-| Run the checks, start, stop, restart, update, go back, answer a question | | yes | yes | yes |
+| Run the checks, start, stop, restart, update, go back, make a backup, answer a question | | yes | yes | yes |
 | See the addresses of the stacks | yes | yes | yes | yes |
 | Look at an address again | | yes | yes | yes |
 | Add, give and remove addresses | | | yes | yes |
@@ -58,6 +58,10 @@ Both are the same server and the same rules. They differ in one part: what answe
   of key and as nobody, about people of every role, and for a new role with the old and the new one.
 
 ## Signing in
+
+The [workspace panel](guide/workspace.md) opens the same first-owner form
+after the terminal registers the chosen environment. Its accounts, setup
+link and panel lock belong to that workspace's data folder.
 
 - **Names** have 1 to 64 characters of `a-z 0-9 . _ - + @`; capital letters count as small ones. So two names that look the same are
   the same.
@@ -233,7 +237,7 @@ the list of stacks; a page of folders has no addresses.
 | `GET stacks/<id>/services` | admin | no | The services of the Compose file and their ports, to add an address |
 | `GET stacks`, `stacks/<id>/status`, `history`, `jobs`, `usage` | viewer | yes | As today, without text of programs for a viewer |
 | `GET stacks/<id>/check`, `logs`, `job` | operator | yes | As today |
-| `POST stacks/<id>/act`, `reply` | operator | yes | As today |
+| `POST stacks/<id>/act`, `reply` | operator | yes | As today. `act` also takes `{"do": "backup"}`: see [the API](api.md#a-backup-from-the-page) |
 
 **The number of a stack is given once and never used again.** It is not its place in the list, so a page that is behind cannot act on
 another stack.
