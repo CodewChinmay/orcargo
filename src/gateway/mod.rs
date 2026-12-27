@@ -33,9 +33,10 @@ use thiserror::Error;
 use crate::config::Stack;
 use crate::lock::{self, LockError};
 use crate::machine::Machine;
+use crate::people::Moment;
 use crate::report::Outcome;
 use crate::stacks::{self, ListError, Listed};
-use crate::store::{AccessError, Added, Certificate, Number, Store, StoreError};
+use crate::store::{AccessError, Added, Certificate, Change, Number, Store, StoreError, What};
 pub use commands::{
     add, authorities, certificates, findings, forget_added, give, install, keep_added, keep_given,
     leave_stack, remove, remove_address, running, Install, New, Still,
@@ -189,6 +190,11 @@ struct Gathered {
     certificates: BTreeMap<Name, Certificate>,
     /// The stacks with a name, as they are used.
     used: Vec<(Number, Arc<Stack>)>,
+    /// The names that were added to an app that was removed since. They count as nobody's, and
+    /// [`release`] takes them away.
+    released: Vec<Name>,
+    /// Whether the database still has a name for such an app, which `held` leaves out.
+    outdated: bool,
 }
 
 impl Gathered {
@@ -198,6 +204,8 @@ impl Gathered {
             held: Vec::new(),
             certificates: BTreeMap::new(),
             used: Vec::new(),
+            released: Vec::new(),
+            outdated: false,
         }
     }
 
@@ -222,13 +230,29 @@ fn gather<M: Machine + Send + 'static>(
     let held = store.held_names()?;
     let added = store.added_addresses()?;
     let mut gathered = Gathered::empty();
+    let mut gone = Vec::new();
     for listed in stacks::listed(store)? {
         let at = reference(&listed);
-        let added: Vec<Claim> = added
-            .iter()
-            .filter(|one| one.stack == listed.number)
-            .map(claim_of)
-            .collect();
+        let added = added.iter().filter(|one| one.stack == listed.number);
+        // A removed app never runs again, so it asks for nothing. One whose settings file cannot
+        // be read is not known to be removed, and keeps its names.
+        if listed.managed
+            && listed
+                .stack
+                .as_ref()
+                .is_some_and(|one| projects.removed(one))
+        {
+            gone.push(listed.number);
+            gathered.released.extend(added.map(|one| one.name.clone()));
+            gathered.stacks.push(plan::Stack {
+                at,
+                routes: Some(Vec::new()),
+                added: Vec::new(),
+                project: Some(Err("the app was removed".to_owned())),
+            });
+            continue;
+        }
+        let added: Vec<Claim> = added.map(claim_of).collect();
         let routes = listed.stack.as_ref().map(routes);
         let has_names = also == Some(listed.number)
             || !added.is_empty()
@@ -255,9 +279,34 @@ fn gather<M: Machine + Send + 'static>(
             stack.project = projects.answer(stack.at.number);
         }
     }
-    gathered.held = held;
+    let before = held.len();
+    gathered.held = held
+        .into_iter()
+        // One that another stack waits for already is given by a person, as any that becomes free.
+        .filter(|held| {
+            held.stack.is_none_or(|stack| !gone.contains(&stack))
+                || gathered.stacks.iter().any(|stack| {
+                    let mut asked = stack.routes.iter().flatten().chain(&stack.added);
+                    asked.any(|claim| claim.name == held.name)
+                })
+        })
+        .collect();
+    gathered.outdated = !gathered.released.is_empty() || gathered.held.len() != before;
     gathered.certificates = store.certificates()?;
     Ok(gathered)
+}
+
+/// Takes away the names of apps that were removed since, so that another stack can have them.
+fn release(change: &Change<'_>, gathered: &Gathered, now: Moment) -> Result<(), StoreError> {
+    if !gathered.outdated {
+        return Ok(());
+    }
+    change.hold_names(&gathered.held)?;
+    for name in &gathered.released {
+        change.remove_address(name)?;
+        change.record(now, None, What::AddressReleased, name.as_str())?;
+    }
+    Ok(())
 }
 
 fn reference(listed: &Listed) -> StackRef {
@@ -565,6 +614,10 @@ pub fn apply<M: Machine + Send + 'static>(
     let mut state = before.clone();
     let wait = matches!(round, Round::Now);
     let mut gathered = gather(&store, projects, wait, None)?;
+    if gathered.outdated {
+        let now = Moment(host.now());
+        store.change(|change| release(change, &gathered, now))?;
+    }
     let mut pace = match round {
         Round::Now => None,
         Round::Served(pace) => Some(pace),

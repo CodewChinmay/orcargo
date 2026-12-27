@@ -14,6 +14,7 @@ use super::leads::{self, Leads, Listens};
 use super::name::Name;
 use super::plan::{Project, Service};
 use super::way;
+use crate::act;
 use crate::compose;
 use crate::config::Stack;
 use crate::machine::Machine;
@@ -267,6 +268,11 @@ impl<M: Machine + Send + 'static> Projects<M> {
                 }
             }
         }
+    }
+
+    /// Whether the containers of this app were removed in the panel.
+    pub(super) fn removed(&self, stack: &Stack) -> bool {
+        act::removed(stack, &(self.machine)(stack))
     }
 
     /// Takes what has answered, and asks again when something changed. It does not wait.

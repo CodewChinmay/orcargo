@@ -476,7 +476,9 @@ containers when nothing is attached to them. One that stays is a line of the job
 `The network <name> stays: a container is still attached to it. …`, and the job still ends well.
 
 Afterwards the app is still in `GET stacks`, with `"removed": true`, so that its changes can be
-opened; the page leaves such an entry out of its list. `GET problems` has no entry for it. Asking
+opened; the page leaves such an entry out of its list. `GET problems` has no entry for it. The addresses that were added to
+it are taken away within seconds, written into the activity as `address_released` with `by` `null`, and another stack can have
+them at once; a new address for it is refused with `409`. Asking
 for its removal again answers `409`.
 
 ```json request

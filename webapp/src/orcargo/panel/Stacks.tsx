@@ -594,7 +594,8 @@ export function StackPage({
           <Callout tone="neutral" title="App removed">
             Its containers are gone, and so are the networks that Docker Compose made for it alone,
             when nothing else was attached to them. Its files, backups and volumes are still on the
-            host. The change that removed it lists every network that stayed, and why.
+            host. The web addresses that were added to it are free for another app. The change that
+            removed it lists every network that stayed, and why.
           </Callout>
           {route.change !== undefined && atLeast(me.role, "operator") ? (
             <JobWindow

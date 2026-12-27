@@ -95,6 +95,8 @@ what! {
     AddressAdded = "address_added",
     /// An added address was taken away.
     AddressRemoved = "address_removed",
+    /// An added address went with its app, which was removed.
+    AddressReleased = "address_released",
     /// A free name was given to a stack.
     NameGiven = "name_given",
     /// The chat that is told of problems in the apps of the panel was set.
@@ -221,7 +223,7 @@ impl Store {
         self.read_many(
             "SELECT number, at, by, what, about, person FROM activity
              WHERE (at < ?1 OR (at = ?1 AND number < ?2))
-                 AND (?3 OR what IN ('stack_added', 'stack_removed', 'address_added', 'address_removed', 'name_given'))
+                 AND (?3 OR what IN ('stack_added', 'stack_removed', 'address_added', 'address_removed', 'address_released', 'name_given'))
              ORDER BY at DESC, number DESC LIMIT ?4",
             params![at, number, people, limit],
             entry,
@@ -243,7 +245,7 @@ impl Store {
         let people = role >= Role::Admin;
         self.read_many(
             "SELECT number, at, by, what, about, person FROM activity
-             WHERE number < ?1 AND (?2 OR what IN ('stack_added', 'stack_removed', 'address_added', 'address_removed', 'name_given'))
+             WHERE number < ?1 AND (?2 OR what IN ('stack_added', 'stack_removed', 'address_added', 'address_removed', 'address_released', 'name_given'))
              ORDER BY number DESC LIMIT ?3",
             params![before.unwrap_or(i64::MAX), people, limit],
             entry,
