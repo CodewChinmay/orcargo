@@ -68,7 +68,7 @@ pub struct Way {
 }
 
 /// How long to wait for a gateway that joins a network at this moment.
-const JOINING: Duration = Duration::from_secs(10);
+pub(crate) const JOINING: Duration = Duration::from_secs(10);
 
 /// Leaves the networks that stand in the way of the next `up` of this stack. Where Compose cannot
 /// say which those are, it tries to leave all of the stack's, and the gateway joins them again;

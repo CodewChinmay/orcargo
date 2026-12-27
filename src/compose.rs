@@ -412,6 +412,8 @@ pub(crate) struct ProjectNetwork {
     pub(crate) name: String,
     /// Whether it is this stack's alone, and unused.
     pub(crate) state: NetworkState,
+    /// The full IDs of the containers in it, running or not; empty unless it is `Attached`.
+    pub(crate) attached: BTreeSet<String>,
     labels: BTreeMap<String, String>,
 }
 
@@ -504,19 +506,21 @@ pub(crate) fn project_networks(
                 .get(NETWORK_LABEL)
                 .and_then(|key| project.networks.get(key))
                 .is_some_and(|spec| !spec.external && spec.name == inspected.name);
-        let state = if !proven {
-            NetworkState::Unproven
-        } else if inspected.containers.is_some_and(|all| !all.is_empty())
-            || !attached_containers(machine, &id)?.is_empty()
-        {
-            NetworkState::Attached
-        } else {
-            NetworkState::Free
+        let mut attached = BTreeSet::new();
+        if proven {
+            attached.extend(inspected.containers.into_iter().flatten().map(|(id, _)| id));
+            attached.extend(attached_containers(machine, &id)?);
+        }
+        let state = match (proven, attached.is_empty()) {
+            (false, _) => NetworkState::Unproven,
+            (true, false) => NetworkState::Attached,
+            (true, true) => NetworkState::Free,
         };
         networks.push(ProjectNetwork {
             id,
             name: inspected.name,
             state,
+            attached,
             labels,
         });
     }
