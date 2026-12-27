@@ -667,7 +667,7 @@ After a look:
   itself, and Docker's totals as the only totals.
 - `unused_images` has the largest first. `stacks` names every stack of the list whose Compose file names the image's
   repository, with `need`: `"current"` when the files of the stack name this image now, so its next start uses it;
-  `"previous"` when its tag is a version of the stack's last change, so `orcargo rollback` may start it; `null` for
+  `"previous"` when its tag names a version of the stack's last change (`1.3.0`, `v1.3.0`, `1.3.0-alpine`), so `orcargo rollback` may start it; `null` for
   another version. **An image with no `stacks` is not Orcargo's to judge:** it may belong to another stack or program
   on the machine. No value here means "safe to remove".
 - `stacks_not_read` names the stacks whose Compose file or history could not be read. While there is one, an image

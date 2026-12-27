@@ -302,6 +302,20 @@ fn familiar(repository: &str) -> String {
     path.strip_prefix("library/").unwrap_or(path).to_owned()
 }
 
+/// Whether a tag names this version, alone or with something around it, as `v1.3.0` and
+/// `1.3.0-alpine` do: a Compose file may write the version of the stack anywhere in the tag.
+fn names_version(tag: &str, version: &str) -> bool {
+    let digit = |c: char| c.is_ascii_digit();
+    !version.is_empty()
+        && tag.match_indices(version).any(|(at, found)| {
+            let before = tag.get(..at).unwrap_or_default();
+            let after = tag
+                .get(at.saturating_add(found.len())..)
+                .unwrap_or_default();
+            !before.ends_with(digit) && !after.starts_with(digit)
+        })
+}
+
 /// What one stack may still start.
 struct Wants<'a> {
     of: Of<'a>,
@@ -352,7 +366,11 @@ impl Wants<'_> {
             ours = true;
             let found = match (&name.tag, &image.tag) {
                 (Some(name), Some(image)) if name == image => Some(Need::Current),
-                (Some(name), Some(_)) => self.versions.contains(name).then_some(Need::Previous),
+                (Some(name), Some(_)) => self
+                    .versions
+                    .iter()
+                    .any(|version| names_version(name, version))
+                    .then_some(Need::Previous),
                 // Named by a digest on one side: which image it is cannot be told, so it is kept.
                 _ => Some(Need::Current),
             };
@@ -936,6 +954,22 @@ not json
             },
             images: images.iter().map(|image| Reference::parse(image)).collect(),
             versions: versions.iter().map(|&version| version.to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_version_inside_a_tag_is_kept_for_going_back_too() {
+        let stack = wants(&["shop:v1.4.0-alpine"], &["1.3.0", "1.4.0"]);
+        let need = |name: &str| {
+            let holder = stack.holds(&[Reference::parse(name)]);
+            holder.and_then(|holder| holder.need)
+        };
+        assert_eq!(need("shop:v1.4.0-alpine"), Some(Need::Current));
+        assert_eq!(need("shop:v1.3.0-alpine"), Some(Need::Previous));
+        assert_eq!(need("shop:1.3.0"), Some(Need::Previous));
+        // The same digits inside a longer number are another version.
+        for other in ["shop:v11.3.0", "shop:1.3.01", "shop:v1.2.0-alpine"] {
+            assert_eq!(need(other), None, "{other}");
         }
     }
 
