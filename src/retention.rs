@@ -305,7 +305,7 @@ fn surplus(mut archives: Vec<Plain>, keep: Newest, held: &[String]) -> Vec<Plain
 /// Removes the archives beyond the chosen number, after a backup that was made and verified in
 /// this run. The caller holds the change lock of the stack.
 ///
-/// Whatever the number is, these stay: the archive that going back would put back for the last
+/// Whatever the number is, these stay: the new archive, the archive that going back would put back for the last
 /// change of version, and the update archive with the highest moment in its name, which is the
 /// same one unless the history lost a line. Nothing is removed when the removal of the app has
 /// begun, while a restore drill reads an archive, or when anything that this decision rests on
@@ -336,24 +336,25 @@ pub(crate) fn after(stack: &Stack, machine: &dyn Machine, new: New) -> Tidied {
         return skipped("the backup folder cannot be read");
     };
     let archives = archives(files);
-    let made = match new {
-        New::Alone { since } => archives
-            .iter()
-            .any(|archive| archive.modified.as_secs() >= since),
-        New::OfUpdate { first } => {
-            let name = update_archive(first);
-            archives.iter().any(|archive| archive.name == name)
-        }
-    };
-    if !made {
+    // Held by name and not only by its time: after a clock that went back, the new archive looks
+    // older than the ones before it.
+    let mut held: Vec<String> = archives
+        .iter()
+        .filter(|archive| match new {
+            New::Alone { since } => archive.modified.as_secs() >= since,
+            New::OfUpdate { first } => archive.name == update_archive(first),
+        })
+        .map(|archive| archive.name.clone())
+        .collect();
+    if held.is_empty() {
         return skipped("the archive of the new backup was not found in the backup folder");
     }
-    let mut held: Vec<String> = history
-        .attempts
-        .last()
-        .map(|last| update_archive(last.first))
-        .into_iter()
-        .collect();
+    held.extend(
+        history
+            .attempts
+            .last()
+            .map(|last| update_archive(last.first)),
+    );
     held.extend(
         archives
             .iter()
@@ -719,6 +720,16 @@ mod tests {
         assert_eq!(gone.len(), 3);
         assert_eq!(surplus(five(), newest(5), &[]), []);
         assert_eq!(surplus(five(), newest(9), &[]), []);
+    }
+
+    #[test]
+    fn a_new_backup_stays_also_when_the_clock_went_back_before_it() {
+        let stack = catalogue("clock");
+        let mut files = five();
+        files.push(plain("manual.NEWNEWNE", 10, 250));
+        let host = Host::with(&files, Some("2\n"));
+        after(&stack, &host, New::Alone { since: 250 });
+        assert!(host.left().contains(&"manual.NEWNEWNE".to_owned()));
     }
 
     #[test]
