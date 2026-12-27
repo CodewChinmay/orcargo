@@ -219,6 +219,13 @@ export function deed(what: string, about: string, person: string): string {
       return "removed the chat that is told of problems";
     case "alerts_tested":
       return "sent a test message to the chat of the alerts";
+    case "backups_kept": {
+      // "5: store default, the newest 3", or "..., all".
+      const [, app = about, kept = ""] = /^\d+: (.*), ([^,]*)$/.exec(about) ?? [];
+      return kept
+        ? `chose to keep ${kept} backups of ${app}`
+        : `chose which backups of ${app} stay`;
+    }
     case "app_variable":
       return `changed the app variable ${about}`;
     default:

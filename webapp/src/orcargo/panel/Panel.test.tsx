@@ -809,6 +809,18 @@ describe("settings", () => {
 });
 
 describe("problems and activity", () => {
+  it("says in words which backups somebody chose to keep", () => {
+    expect(deed("backups_kept", "5: store default, the newest 3", "")).toBe(
+      "chose to keep the newest 3 backups of store default",
+    );
+    expect(deed("backups_kept", "5: store default, all", "")).toBe(
+      "chose to keep all backups of store default",
+    );
+    expect(deed("backups_kept", "something else", "")).toBe(
+      "chose which backups of something else stay",
+    );
+  });
+
   const watch = (more: object) => ({
     number: 3,
     name: "shop",
@@ -1392,6 +1404,500 @@ it("reads where it is from the address", () => {
   expect(routeOf("#/stacks/3/change/7")).toEqual({ screen: "stack", number: 3, change: 7 });
   expect(routeOf("#/stacks/x")).toEqual({ screen: "stacks" });
   expect(routeOf("#/account")).toEqual({ screen: "account" });
+});
+
+describe("what uses the disk", () => {
+  const GB = 1_000_000_000;
+  const MB = 1_000_000;
+  const kind = (count: number, active: number, size: number, reclaimable: number) => ({
+    count,
+    active,
+    size,
+    reclaimable,
+  });
+  const ANSWER = {
+    format: 1,
+    looked: Math.floor(Date.now() / 1000) - 600,
+    took: 17,
+    disk: { folder: "/var/lib/docker", total: 250 * GB, free: 35 * GB, used_percent: 86 },
+    disk_problem: null,
+    docker: {
+      images: kind(55, 40, 16_790 * MB, 2_194 * MB),
+      containers: kind(105, 23, 1_759 * MB, 659 * MB),
+      volumes: kind(177, 62, 90_320 * MB, 15_980 * MB),
+      build_cache: kind(363, 0, 0, 0),
+    },
+    docker_problem: null,
+    unused_images: [
+      {
+        id: "sha256:aa",
+        names: ["shop:1.3.0"],
+        size: 726 * MB,
+        unique: 12_290_000,
+        stacks: [{ number: 3, name: "shop", environment: "dev", need: "previous" }],
+      },
+      { id: "sha256:bb", names: [], size: 505 * MB, unique: null, stacks: [] },
+      {
+        id: "sha256:cc",
+        names: ["shop:1.4.0"],
+        size: 400 * MB,
+        unique: 0,
+        stacks: [{ number: 3, name: "shop", environment: "dev", need: "current" }],
+      },
+      {
+        id: "sha256:dd",
+        names: ["shop:1.0.0"],
+        size: 300 * MB,
+        unique: 5 * MB,
+        stacks: [{ number: 3, name: "shop", environment: "dev", need: null }],
+      },
+    ],
+    images_problem: null,
+    stacks_not_read: [],
+  };
+  const looked = (more: object = {}, answer: object | null = ANSWER) => ({
+    looking: null,
+    rest: 0,
+    age: answer ? 600 : null,
+    answer,
+    ...more,
+  });
+  const rowOf = (name: string) => within(screen.getByText(name).closest("li") as HTMLElement);
+
+  it("has its own address, in the menu of every role", async () => {
+    expect(routeOf("#/disk")).toEqual({ screen: "disk" });
+    server["GET disk"] = looked();
+    await signedIn("viewer");
+    fireEvent.click(screen.getByRole("link", { name: "Disk" }));
+    expect(await screen.findByRole("heading", { name: "Disk" })).toBeTruthy();
+    expect(sent("POST disk/look")).toEqual([]);
+  });
+
+  it("only reads when it opens, and says that nobody has looked yet", async () => {
+    server["GET disk"] = looked({}, null);
+    await signedIn("operator", "#/disk");
+    expect(await screen.findByText("Nobody has looked yet")).toBeTruthy();
+    expect(sent("POST disk/look")).toEqual([]);
+    expect(button("Look now")).toBeTruthy();
+  });
+
+  it("gives a viewer the last look without a button, and no name of an image", async () => {
+    const hidden = "an operator can read why";
+    server["GET disk"] = looked(
+      {},
+      {
+        ...ANSWER,
+        disk: null,
+        disk_problem: hidden,
+        unused_images: ANSWER.unused_images.map((one) => ({
+          ...one,
+          id: hidden,
+          names: one.names.map(() => hidden),
+        })),
+      },
+    );
+    await signedIn("viewer", "#/disk");
+    expect(await screen.findAllByText("An image whose name an operator can read")).toHaveLength(3);
+    expect(screen.getByText("An image without a name")).toBeTruthy();
+    expect(screen.getByText(/Why: an operator can read why/)).toBeTruthy();
+    expect(screen.getByText(/An operator can take a new look/)).toBeTruthy();
+    none(/Look/);
+    expect(sent("POST disk/look")).toEqual([]);
+  });
+
+  it("shows sizes as the command does, what is not known as not known, and no sum", async () => {
+    server["GET disk"] = looked(
+      {},
+      {
+        ...ANSWER,
+        docker: {
+          ...ANSWER.docker,
+          build_cache: { count: null, active: null, size: null, reclaimable: null },
+        },
+      },
+    );
+    await signedIn("operator", "#/disk");
+    expect(await screen.findByText("86% used")).toBeTruthy();
+    expect(screen.getByText("35.0 GB free of 250.0 GB")).toBeTruthy();
+    const images = rowOf("Images");
+    expect(images.getByText("16.7 GB")).toBeTruthy();
+    expect(images.getByText("40 of 55")).toBeTruthy();
+    expect(images.getByText("Docker calls reclaimable")).toBeTruthy();
+    expect(images.getByText("2.1 GB")).toBeTruthy();
+    const cache = rowOf("Build cache");
+    expect(cache.getAllByText("not known")).toHaveLength(3);
+    expect(cache.queryByText("0 B")).toBeNull();
+    // Cut, not rounded, as `orcargo disk` prints it.
+    expect(rowOf("shop:1.3.0").getByText("12 MB")).toBeTruthy();
+    expect(rowOf("An image without a name").getByText("not known")).toBeTruthy();
+    expect(rowOf("shop:1.4.0").getByText("0 B")).toBeTruthy();
+    expect(screen.getByText(/Do not add the sizes up/)).toBeTruthy();
+    expect(screen.queryByText(/1\.9 GB|total of the images/i)).toBeNull();
+  });
+
+  it("says which image a stack needs, which is not of the list, and never that one may go", async () => {
+    server["GET disk"] = looked(
+      {},
+      { ...ANSWER, stacks_not_read: [{ number: 9, name: "blog", environment: "staging" }] },
+    );
+    await signedIn("operator", "#/disk");
+    const previous = rowOf(await screen.findByText("shop:1.3.0").then(() => "shop:1.3.0"));
+    expect(previous.getByText("Keep")).toBeTruthy();
+    expect(previous.getByText(/going back would start it/)).toBeTruthy();
+    expect(previous.getByRole("link", { name: "shop dev" }).getAttribute("href")).toBe(
+      "#/stacks/3",
+    );
+    expect(rowOf("shop:1.4.0").getByText(/its next start uses it/)).toBeTruthy();
+    const other = rowOf("shop:1.0.0");
+    expect(other.getByText("Another version")).toBeTruthy();
+    expect(other.getByText(/does not know whether something else needs it/)).toBeTruthy();
+    const nobody = rowOf("An image without a name");
+    expect(nobody.getByText("Not of this list")).toBeTruthy();
+    expect(
+      nobody.getByText(
+        /It may belong to something else on this machine, or to a stack that could not/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("One stack of the list could not be read")).toBeTruthy();
+    expect(screen.getByText(/blog staging/)).toBeTruthy();
+    expect(screen.getByText(/Orcargo removes nothing here/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/safe|can be removed|may be removed/i);
+    none(/remove|delete|prune|clean/i);
+  });
+
+  it("says what Docker did not answer, and does not call an unknown list empty", async () => {
+    server["GET disk"] = looked(
+      {},
+      {
+        ...ANSWER,
+        disk: null,
+        disk_problem: "Docker does not answer",
+        docker: null,
+        docker_problem: "cannot read the totals",
+        unused_images: null,
+        images_problem: "listing took too long",
+      },
+    );
+    await signedIn("operator", "#/disk");
+    expect(await screen.findByText("Docker does not answer")).toBeTruthy();
+    expect(screen.getByText("cannot read the totals")).toBeTruthy();
+    expect(screen.getByText("listing took too long")).toBeTruthy();
+    expect(screen.getAllByText("Not known")).toHaveLength(3);
+    expect(screen.queryByText(/Docker listed none/)).toBeNull();
+    expect(screen.queryByText(/% used/)).toBeNull();
+  });
+
+  it("says when no image is unused", async () => {
+    server["GET disk"] = looked({}, { ...ANSWER, unused_images: [] });
+    await signedIn("operator", "#/disk");
+    expect(await screen.findByText(/Docker listed none/)).toBeTruthy();
+  });
+
+  it("shows the first of very many images, and the rest when asked", async () => {
+    const lots = Array.from({ length: 40 }, (_, at) => ({
+      id: `sha256:${at}`,
+      names: [`tool:${at}`],
+      size: (100 - at) * MB,
+      unique: MB,
+      stacks: [],
+    }));
+    server["GET disk"] = looked({}, { ...ANSWER, unused_images: lots });
+    await signedIn("operator", "#/disk");
+    expect(await screen.findByText("tool:0")).toBeTruthy();
+    expect(screen.getByText("Images that no container uses (40)")).toBeTruthy();
+    expect(screen.queryByText("tool:39")).toBeNull();
+    click("Show all 40 images");
+    expect(screen.getByText("tool:39")).toBeTruthy();
+    none(/Show all/);
+  });
+
+  it("looks when an operator asks, shows that it runs, and then what was found", async () => {
+    server["GET disk"] = looked({}, null);
+    let answer: (value: unknown) => void = () => {};
+    server["POST disk/look"] = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await signedIn("operator", "#/disk");
+    fireEvent.click(await screen.findByRole("button", { name: "Look now" }));
+    expect(
+      await screen.findByText("Docker is measuring every image and every volume."),
+    ).toBeTruthy();
+    expect(screen.getByText(/up to two minutes/)).toBeTruthy();
+    none("Look now");
+    expect(sent("POST disk/look")[0]?.body).toBeUndefined();
+    server["GET disk"] = looked({ rest: 60, age: 0 });
+    await act(async () => answer(looked({ rest: 60, age: 0 })));
+    expect(await screen.findByText("86% used")).toBeTruthy();
+    expect(screen.getByText(/A new look can start in \d+ s/)).toBeTruthy();
+    // Docker is not asked again within the minute, and the button keeps the focus that it has.
+    expect(button("Look now").disabled).toBe(false);
+    expect(button("Look now").getAttribute("aria-disabled")).toBe("true");
+    click("Look now");
+    expect(sent("POST disk/look")).toHaveLength(1);
+  });
+
+  it("reads again until the look is over when the request was cut off", async () => {
+    server["GET disk"] = looked({}, null);
+    server["POST disk/look"] = () => {
+      server["GET disk"] = looked({ looking: 500 }, null);
+      throw new TypeError("the connection closed");
+    };
+    await signedIn("operator", "#/disk");
+    fireEvent.click(await screen.findByRole("button", { name: "Look now" }));
+    expect(
+      await screen.findByText("Docker is measuring every image and every volume."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    const before = sent("GET disk").length;
+    server["GET disk"] = looked({ rest: 30 });
+    expect(await screen.findByText("86% used", undefined, { timeout: 15_000 })).toBeTruthy();
+    expect(sent("GET disk").length).toBeGreaterThan(before);
+    expect(sent("POST disk/look")).toHaveLength(1);
+    expect(screen.queryByText(/Docker is measuring/)).toBeNull();
+  }, 20_000);
+
+  it("follows a look that somebody else started, with the last answer below", async () => {
+    server["GET disk"] = looked({ looking: 500 });
+    await signedIn("viewer", "#/disk");
+    expect(
+      await screen.findByText("Docker is measuring every image and every volume."),
+    ).toBeTruthy();
+    expect(screen.getByText(/Below is the look before this one/)).toBeTruthy();
+    expect(screen.getByText("86% used")).toBeTruthy();
+  });
+
+  it("says when the look is refused, and when nothing can be read", async () => {
+    server["GET disk"] = looked();
+    server["POST disk/look"] = refused(503, "no stack of the list can be used now");
+    await signedIn("operator", "#/disk");
+    fireEvent.click(await screen.findByRole("button", { name: "Look now" }));
+    expect(await screen.findByText("The look did not start")).toBeTruthy();
+    expect(screen.getByText(/no stack of the list can be used now/)).toBeTruthy();
+    cleanup();
+    server["GET disk"] = refused(503, "no stack of the list can be used now");
+    await signedIn("operator", "#/disk");
+    expect(await screen.findByText("This cannot be read now")).toBeTruthy();
+    expect(screen.getByText(/Docker cannot be asked from the panel/)).toBeTruthy();
+    expect(screen.queryByText(/no stack of the list can be used now/)).toBeNull();
+  });
+
+  it("is where a disk finding of a stack and a disk problem lead", async () => {
+    server["GET stacks/3/status"] = {
+      ...REPORT,
+      outcome: "warn",
+      findings: [
+        { label: "disk", outcome: "warn", detail: "86% used, 35.0 GB free" },
+        { label: "memory", outcome: "ok", detail: "enough" },
+      ],
+    };
+    server["GET problems"] = [
+      {
+        number: 3,
+        name: "shop",
+        environment: "dev",
+        watch: "on",
+        looked: 100,
+        waiting: 0,
+        problems: [
+          { label: "disk", since: 90, detail: "86% used, 35.0 GB free" },
+          { label: "application", since: 90, detail: "no answer" },
+        ],
+      },
+    ];
+    await signedIn("viewer", "#/stacks/3");
+    const link = await screen.findByRole("link", { name: "What uses the disk" });
+    expect(link.getAttribute("href")).toBe("#/disk");
+    cleanup();
+    await signedIn("viewer", "#/problems");
+    expect(await screen.findAllByRole("link", { name: "What uses the disk" })).toHaveLength(1);
+  });
+});
+
+describe("an app that was removed", () => {
+  it("says that its own unused networks went too, and what stayed", async () => {
+    server["GET stacks"] = [{ ...STACK, managed: true, removed: true }];
+    await signedIn("owner", "#/stacks/3");
+    expect(await screen.findByText("App removed")).toBeTruthy();
+    expect(
+      screen.getByText(/so are the networks that Docker Compose made for it alone/),
+    ).toBeTruthy();
+    expect(screen.getByText(/files, backups and volumes are still on the\s+host/)).toBeTruthy();
+    expect(screen.getByText(/lists every network that stayed/)).toBeTruthy();
+  });
+});
+
+describe("the backups that are kept", () => {
+  const APP = { ...STACK, managed: true, can_backup: true, backup_stops_app: true };
+  const KEPT = {
+    archives: 6,
+    bytes: 4_100_000_000,
+    unfinished: 0,
+    unfinished_bytes: 0,
+    keep: null,
+    least: 2,
+    most: 1000,
+  };
+  const card = async () =>
+    within((await screen.findByText("Backups kept")).closest("section") as HTMLElement);
+
+  beforeEach(() => {
+    server["GET stacks"] = [APP];
+    server["GET stacks/3/backups"] = KEPT;
+  });
+
+  it("says how many there are, how large, and that all are kept by default", async () => {
+    await signedIn("operator", "#/stacks/3");
+    const kept = await card();
+    expect(kept.getByText("6 backups, 4.1 GB together.")).toBeTruthy();
+    expect(kept.getByText("All are kept.")).toBeTruthy();
+    expect(kept.getByText(/nothing removes a backup and the folder grows/)).toBeTruthy();
+    expect(kept.getByText("Only an owner can change what is kept.")).toBeTruthy();
+    expect(kept.queryByRole("button")).toBeNull();
+    expect(kept.queryByText(/did not finish/)).toBeNull();
+  });
+
+  it("says what a chosen number means, and names unfinished files", async () => {
+    server["GET stacks/3/backups"] = { ...KEPT, keep: 3, unfinished: 2, unfinished_bytes: 310e6 };
+    await signedIn("viewer", "#/stacks/3");
+    const kept = await card();
+    expect(kept.getByText("The newest 3 stay.")).toBeTruthy();
+    expect(kept.getByText(/removed for good.*always stays, so there can be 4/)).toBeTruthy();
+    expect(kept.getByText(/2 files of 310 MB from a backup that did not finish/)).toBeTruthy();
+    expect(kept.getByText(/Orcargo never removes those/)).toBeTruthy();
+  });
+
+  it("does not call an unknown number or size zero", async () => {
+    server["GET stacks/3/backups"] = {
+      ...KEPT,
+      archives: null,
+      bytes: null,
+      unfinished: null,
+      unfinished_bytes: null,
+    };
+    await signedIn("operator", "#/stacks/3");
+    const kept = await card();
+    expect(kept.getByText("How many backups there are could not be read.")).toBeTruthy();
+    expect(kept.getByText(/Whether a backup left unfinished files could not be read/)).toBeTruthy();
+    expect(kept.queryByText(/0 backups|0 B/)).toBeNull();
+    cleanup();
+    server["GET stacks/3/backups"] = { ...KEPT, archives: 2, bytes: null };
+    await signedIn("operator", "#/stacks/3");
+    expect((await card()).getByText("2 backups, of a size that could not be read.")).toBeTruthy();
+  });
+
+  it("says that nothing is removed while the choice cannot be read", async () => {
+    server["GET stacks/3/backups"] = { ...KEPT, keep_unknown: true };
+    await signedIn("owner", "#/stacks/3");
+    const kept = await card();
+    expect(kept.getByText("What is kept cannot be read")).toBeTruthy();
+    expect(kept.getByText(/so nothing is removed/)).toBeTruthy();
+    expect(kept.queryByText("All are kept.")).toBeNull();
+    expect(kept.getByRole("button", { name: "Choose again…" })).toBeTruthy();
+  });
+
+  it("shows no card and no error for an app whose backups Orcargo does not know", async () => {
+    for (const status of [404, 409]) {
+      server["GET stacks/3/backups"] = refused(status, "not for this stack");
+      await signedIn("owner", "#/stacks/3");
+      await waitFor(() => expect(sent("GET stacks/3/backups").length).toBeGreaterThan(0));
+      await screen.findByText("Backup");
+      expect(screen.queryByText("Backups kept")).toBeNull();
+      expect(screen.queryByText(/not for this stack/)).toBeNull();
+      cleanup();
+      asked = [];
+    }
+    // A stack that was not made in the panel is not even asked.
+    server["GET stacks"] = [{ ...STACK, can_backup: true }];
+    await signedIn("owner", "#/stacks/3");
+    await screen.findByText("Backup");
+    expect(sent("GET stacks/3/backups")).toEqual([]);
+  });
+
+  it("lets an owner choose a number after saying what goes, with the password again", async () => {
+    let confirmed = false;
+    server["POST stacks/3/backups"] = (body: unknown) => {
+      if (!confirmed) return new Response('{"needs":"confirm"}', { status: 403 });
+      server["GET stacks/3/backups"] = { ...KEPT, keep: (body as { keep: number }).keep };
+      return {};
+    };
+    server["POST me/confirm"] = () => {
+      confirmed = true;
+      return {};
+    };
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click((await card()).getByRole("button", { name: "Change…" }));
+    expect((dialog().getByRole("radio", { name: /All backups/ }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(dialog().queryByText(/gone for good/)).toBeNull();
+    fireEvent.click(dialog().getByRole("radio", { name: /Only the newest/ }));
+    expect(dialog().getByText("Older backups will be gone for good")).toBeTruthy();
+    expect(dialog().getByText("Nothing is removed now.")).toBeTruthy();
+    expect(dialog().getByText(/after the next backup or\s+update that succeeds/)).toBeTruthy();
+    expect(dialog().getByText("What goes cannot be brought back.")).toBeTruthy();
+    expect(dialog().getByText(/there can be one more than the number/)).toBeTruthy();
+    expect(dialog().getByText(/From 2 to 1000/)).toBeTruthy();
+    type("How many of the newest stay", "4", dialog());
+    expect(dialog().getByText(/the next backup that succeeds removes about 3/)).toBeTruthy();
+    expect(sent("POST stacks/3/backups")).toEqual([]);
+    fireEvent.click(dialog().getByRole("button", { name: "Keep the newest 4" }));
+    await screen.findByRole("dialog", { name: "Give your password again" });
+    type("Password", "right password", dialog());
+    fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent("POST stacks/3/backups").map((one) => one.body)).toEqual([
+      { keep: 4 },
+      { keep: 4 },
+    ]);
+    const kept = await card();
+    expect(await kept.findByText("The newest 4 stay.")).toBeTruthy();
+    expect(kept.getByText(/Nothing was removed by this/)).toBeTruthy();
+  });
+
+  it("reads again when a backup has ended, as older ones may be gone", async () => {
+    server["GET stacks/3/backups"] = { ...KEPT, archives: 3, keep: 2 };
+    const job = {
+      id: 5,
+      title: "Back up",
+      started: 100,
+      finished: null,
+      running: true,
+      question: null,
+      lines: ["Making a backup."],
+      next: 1,
+      problem: null,
+    };
+    server["POST stacks/3/act"] = () => {
+      server["GET stacks/3/job"] = job;
+      return { id: 5 };
+    };
+    await signedIn("owner", "#/stacks/3");
+    expect((await card()).getByText(/^3 backups/)).toBeTruthy();
+    await waitFor(() => expect(button("Back up now…").disabled).toBe(false));
+    click("Back up now…");
+    fireEvent.click(dialog().getByRole("button", { name: "Back up now" }));
+    await waitFor(() => expect(sent("POST stacks/3/act")).toHaveLength(1));
+    server["GET stacks/3/backups"] = { ...KEPT, archives: 2, keep: 2 };
+    server["GET stacks/3/job"] = { ...job, running: false, finished: 130 };
+    expect(
+      await (await card()).findByText(/^2 backups/, undefined, { timeout: 8000 }),
+    ).toBeTruthy();
+  }, 15_000);
+
+  it("sends that all are kept as null, and shows a refusal in the window", async () => {
+    server["GET stacks/3/backups"] = { ...KEPT, keep: 3 };
+    server["POST stacks/3/backups"] = refused(409, "another change holds the app");
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click((await card()).getByRole("button", { name: "Change…" }));
+    expect((dialog().getByLabelText("How many of the newest stay") as HTMLInputElement).value).toBe(
+      "3",
+    );
+    fireEvent.click(dialog().getByRole("radio", { name: /All backups/ }));
+    fireEvent.click(dialog().getByRole("button", { name: "Keep all" }));
+    expect(await dialog().findByText(/Another change holds the app/)).toBeTruthy();
+    expect(sent("POST stacks/3/backups")[0]?.body).toEqual({ keep: null });
+  });
 });
 
 describe("the list and the page of a stack", () => {

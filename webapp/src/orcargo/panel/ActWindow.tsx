@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import s from "../page.module.css";
 import { Window } from "../parts";
 import { Problem, useSending } from "./fields";
@@ -20,6 +20,12 @@ export function ActWindow({
   children: ReactNode;
 }) {
   const sending = useSending();
+  // In a long window on a phone the refusal is below what is in view: bring it there.
+  const said = useRef<HTMLFormElement>(null);
+  const refused = sending.problem !== null || sending.waits > 0;
+  useEffect(() => {
+    if (refused) said.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" });
+  }, [refused]);
   return (
     <Window
       title={title}
@@ -36,7 +42,7 @@ export function ActWindow({
         </button>
       }
     >
-      <form id="act" className={s.form} onSubmit={sending.submit(work)}>
+      <form id="act" ref={said} className={s.form} onSubmit={sending.submit(work)}>
         {children}
         <Problem state={sending} />
       </form>

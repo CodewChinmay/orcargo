@@ -11,6 +11,7 @@ import { EVERY, StackView } from "../StackView";
 import { type Look, useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { AddressLink } from "./AddressLinks";
+import { BackupsKept } from "./BackupsKept";
 import { Field, Problem, useSending } from "./fields";
 import { go, type Route } from "./route";
 import { atLeast } from "./session";
@@ -558,6 +559,9 @@ export function StackPage({
   addresses: Address[] | undefined;
   onTakenOff: (number: number) => void;
 }) {
+  // How many changes ended while this page is open: what a backup leaves is read again after each.
+  const [changes, setChanges] = useState(0);
+
   const stack = stacks.seen?.value.find((one) => one.number === route.number);
   const title = stack?.managed
     ? stack.name
@@ -588,7 +592,9 @@ export function StackPage({
       ) : stack.removed ? (
         <>
           <Callout tone="neutral" title="App removed">
-            Its files, backups and volumes are still available on the host.
+            Its containers are gone, and so are the networks that Docker Compose made for it alone,
+            when nothing else was attached to them. Its files, backups and volumes are still on the
+            host. The change that removed it lists every network that stayed, and why.
           </Callout>
           {route.change !== undefined && atLeast(me.role, "operator") ? (
             <JobWindow
@@ -610,8 +616,23 @@ export function StackPage({
           number={stack.number}
           stack={stack}
           addresses={addressesOf(addresses, stack.number)}
-          onChange={stacks.again}
+          onChange={() => {
+            stacks.again();
+            setChanges((count) => count + 1);
+          }}
           mayOperate={atLeast(me.role, "operator")}
+          diskAt="#/disk"
+          afterBackup={
+            stack.managed && stack.backup_stops_app ? (
+              <BackupsKept
+                key={stack.number}
+                number={stack.number}
+                name={stack.name}
+                role={me.role}
+                changes={changes}
+              />
+            ) : null
+          }
           change={route.change}
           onChangeClosed={() => go(`stacks/${stack.number}`)}
         />

@@ -1,5 +1,6 @@
 import {
   IconBellRinging,
+  IconDatabase,
   IconHistory,
   IconMenu2,
   IconSettings,
@@ -17,6 +18,7 @@ import { type Look, useLook } from "../useLook";
 import { Account } from "./Account";
 import { Activity } from "./Activity";
 import { Addresses } from "./Addresses";
+import { Disk } from "./Disk";
 import type { SignOut } from "./Panel";
 import { People } from "./People";
 import { Problems } from "./Problems";
@@ -33,6 +35,7 @@ const TITLES: Record<Route["screen"], string> = {
   stacks: "Stacks",
   stack: "Stacks",
   addresses: "Addresses",
+  disk: "Disk",
   activity: "Activity",
   problems: "Problems",
   people: "People",
@@ -89,7 +92,16 @@ export function Shell({
   const wrong = problems.seen?.value.reduce((sum, one) => sum + one.problems.length, 0) ?? 0;
   const admin = atLeast(me.role, "admin");
   const screens = (
-    ["stacks", "problems", "activity", "addresses", "people", "settings", "account"] as const
+    [
+      "stacks",
+      "problems",
+      "activity",
+      "addresses",
+      "disk",
+      "people",
+      "settings",
+      "account",
+    ] as const
   ).filter((screen) => admin || (screen !== "people" && screen !== "settings"));
   const here = route.screen === "stack" ? "stacks" : route.screen;
 
@@ -139,6 +151,8 @@ export function Shell({
     );
   } else if (route.screen === "addresses") {
     screen = <Addresses me={me} look={names} stacks={stacks.seen?.value} />;
+  } else if (route.screen === "disk") {
+    screen = <Disk me={me} />;
   } else if (route.screen === "activity") {
     screen = <Activity me={me} first={news} />;
   } else if (route.screen === "problems") {
@@ -292,6 +306,7 @@ const ICONS = {
   problems: IconBellRinging,
   activity: IconHistory,
   addresses: IconWorld,
+  disk: IconDatabase,
   people: IconUsers,
   settings: IconSettings,
   account: IconUserCircle,

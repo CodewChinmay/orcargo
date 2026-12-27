@@ -1,5 +1,5 @@
 import { IconAlertTriangle, IconExternalLink } from "@tabler/icons-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import {
@@ -46,6 +46,8 @@ export function StackView({
   addresses = [],
   onChange,
   mayOperate = true,
+  afterBackup,
+  diskAt,
   change,
   onChangeClosed,
 }: {
@@ -56,6 +58,10 @@ export function StackView({
   onChange: () => void;
   /** False for who may only look: nothing that changes the stack is offered, and no text of programs. */
   mayOperate?: boolean;
+  /** What the panel knows about the backups of this stack, shown beside the backup itself. */
+  afterBackup?: ReactNode;
+  /** Where the screen is that says what uses the disk; only the panel has one. */
+  diskAt?: string;
   /** A change to show at once, by its number. */
   change?: number;
   onChangeClosed?: () => void;
@@ -341,7 +347,11 @@ export function StackView({
         {report ? (
           <Card title="Machine and application" flush>
             {/* The notice above already says why the last update did not finish. */}
-            <Findings report={report} told={unfinished && !running ? "last update" : undefined} />
+            <Findings
+              report={report}
+              told={unfinished && !running ? "last update" : undefined}
+              diskAt={diskAt}
+            />
           </Card>
         ) : null}
         <BackupCard
@@ -351,6 +361,7 @@ export function StackView({
           held={held}
           onAsk={() => setOpen({ what: "backup" })}
         />
+        {afterBackup}
         <Card title={stack.managed ? "Versions and activity" : "Activity"} flush>
           {activity.problem ? <p className={s.empty}>{activity.problem}</p> : null}
           {history.problem ? <p className={s.empty}>{history.problem}</p> : null}
@@ -658,7 +669,7 @@ function ServiceRow({
   );
 }
 
-function Findings({ report, told }: { report: Report; told?: string }) {
+function Findings({ report, told, diskAt }: { report: Report; told?: string; diskAt?: string }) {
   const say = hiddenOnce();
   return (
     <ul className={s.rows}>
@@ -672,6 +683,11 @@ function Findings({ report, told }: { report: Report; told?: string }) {
             <span className={s.quiet}>
               {one.label === told ? "See the notice above." : say(one.detail, one.outcome !== "ok")}
             </span>
+            {one.label === "disk" && diskAt ? (
+              <a className={s.alertLink} href={diskAt}>
+                What uses the disk
+              </a>
+            ) : null}
           </span>
         </li>
       ))}

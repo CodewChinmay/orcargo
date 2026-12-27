@@ -126,6 +126,11 @@ export function Problems({ me, look }: { me: Me; look: Look<Watch[]> }) {
                         <span className={s.name}>{problem.label}</span>
                         <span className={s.quiet}>{say(problem.detail, true)}</span>
                         <span className={s.quiet}>Since {moment(problem.since)}</span>
+                        {problem.label === "disk" ? (
+                          <a className={s.alertLink} href="#/disk">
+                            What uses the disk
+                          </a>
+                        ) : null}
                       </span>
                     </li>
                   ))}
