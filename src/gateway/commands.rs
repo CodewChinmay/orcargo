@@ -7,8 +7,8 @@ use std::path::Path;
 use super::name::Name;
 use super::plan::{self, Standing, PER_MACHINE, PER_STACK};
 use super::{
-    apply, caddy, docker, file, gather, unserved, way, Applied, GatewayError, Gathered, Projects,
-    Round, HTTPS_PORT, PORT,
+    apply, caddy, docker, file, gather, release, unserved, way, Applied, GatewayError, Gathered,
+    Projects, Round, HTTPS_PORT, PORT,
 };
 use crate::asker::Asker;
 use crate::config::Stack;
@@ -567,6 +567,7 @@ fn keep<M: Machine + Send + 'static>(
         if !change.has_stack(number)? {
             return Err(ListError::Unknown(new.stack.to_string()).into());
         }
+        release(change, &gathered, now)?;
         if new.leads_here {
             change.tell_leads_here(new.name)?;
         }

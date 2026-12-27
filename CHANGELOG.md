@@ -25,7 +25,7 @@ Apps from the panel, backups you can order and test, and a panel that is easier 
 - An owner sets the variables of an app. A secret value is stored sealed and never shown again.
 - An owner removes an app by typing its name. One with a backup command always gets a verified final backup first. One without
   is removed only after the owner confirms that there is no backup. Its files and volumes stay, and its own unused networks go,
-  also when the app had an address.
+  also when the app had an address. The names that were added to it are free for another app.
 
 **Backups**
 

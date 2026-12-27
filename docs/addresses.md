@@ -33,8 +33,8 @@ environments:
 - Only stacks of the list of `orcargo stacks` get an address.
 - **One name belongs to one stack.** Who has it keeps it: a second stack that asks for the same name does not get it, and is told
   who has it. The holder is kept in the database by the number of the stack. A name that becomes free goes to a waiting stack only when
-  a person says so, with `gateway give <name> <stack>`. A settings file that cannot be read or trusted gives nothing up. A stack
-  that is taken off the list and added again asks again. *Proof:* two stacks that want one name, added in both orders, with a restart in
+  a person says so, with `gateway give <name> <stack>`. A settings file that cannot be read or trusted gives nothing up. An app
+  that was removed in the panel gives up all its names by itself. A stack that is taken off the list and added again asks again. *Proof:* two stacks that want one name, added in both orders, with a restart in
   between, and a holder whose file is broken, loses the name, or is removed.
 - **Names** are up to 253 characters of `a-z 0-9 - .`; capital letters count as small ones. A part has 1 to 63 characters and no hyphen
   at either end, and the last part is not a number. Other letters are written as `xn--`, and shown decoded beside it, so that a

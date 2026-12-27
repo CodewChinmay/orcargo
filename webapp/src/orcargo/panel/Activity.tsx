@@ -207,6 +207,9 @@ export function deed(what: string, about: string, person: string): string {
       return `added the address ${about}`;
     case "address_removed":
       return `removed the address ${about}`;
+    // Nobody did this by itself, so it is a sentence of its own.
+    case "address_released":
+      return `The address ${about} is free again, as its app was removed`;
     case "name_given":
       return `gave the free name ${about} to a stack`;
     case "stack_added":
@@ -277,7 +280,7 @@ function Row({
         </span>
         <span className={s.what}>
           <span className={s.name}>
-            {who(entry.by)}{" "}
+            {entry.what === "address_released" ? null : `${who(entry.by)} `}
             {deed(entry.what, entry.about, entry.person === who(entry.by) ? "" : entry.person)}
           </span>
           <span className={s.quiet}>{when}</span>

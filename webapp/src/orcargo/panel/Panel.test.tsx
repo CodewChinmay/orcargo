@@ -809,6 +809,26 @@ describe("settings", () => {
 });
 
 describe("problems and activity", () => {
+  it("says that a name went with its app, and names nobody for it", async () => {
+    server["GET activity"] = {
+      entries: [
+        {
+          source: "panel",
+          at: 99,
+          by: null,
+          what: "address_released",
+          about: "shop.localhost",
+          person: "",
+        },
+      ],
+      next: null,
+      unread: [],
+    };
+    await signedIn("viewer", "#/activity");
+    await screen.findByText("The address shop.localhost is free again, as its app was removed");
+    expect(screen.queryByText(/Somebody unknown/)).toBeNull();
+  });
+
   it("says in words which backups somebody chose to keep", () => {
     expect(deed("backups_kept", "5: store default, the newest 3", "")).toBe(
       "chose to keep the newest 3 backups of store default",
@@ -1724,6 +1744,7 @@ describe("an app that was removed", () => {
     ).toBeTruthy();
     expect(screen.getByText(/files, backups and volumes are still on the\s+host/)).toBeTruthy();
     expect(screen.getByText(/lists every network that stayed/)).toBeTruthy();
+    expect(screen.getByText(/addresses that were added to it are free/)).toBeTruthy();
   });
 });
 

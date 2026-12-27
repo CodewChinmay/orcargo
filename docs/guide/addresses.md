@@ -175,6 +175,7 @@ the list of stacks shows the first one.
 - **Add an address** (admins and owners): choose a stack and one of its services, give the port the app listens on inside
   the container, and the name. The panel asks for your password again when it is a while since you gave it.
 - **Remove** takes away a name that was added. Nothing of the stack is touched. A name of a settings file is changed there.
+  When an app is removed in the panel, the names that were added to it go with it.
 - **Give it to …** appears on a name that became free, for each stack that waits for it.
 - The panel does not install the gateway, as that opens ports of the machine. When there is none, it shows the command.
 - A public name that does not lead to the server shows the DNS record to make, to copy. **Check again** asks DNS anew, at most

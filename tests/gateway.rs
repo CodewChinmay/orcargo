@@ -17,6 +17,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use orcargo::addresses::{AddressBook as _, Addresses};
+use orcargo::asker::Role;
 use orcargo::config::Stack;
 use orcargo::gateway::name::Name;
 use orcargo::gateway::{
@@ -26,7 +27,7 @@ use orcargo::machine::{Held, Local, Machine, Output, RunError};
 use orcargo::people::Moment;
 use orcargo::report::Outcome;
 use orcargo::stacks::{self, ListError, Which};
-use orcargo::store::{Number, Store};
+use orcargo::store::{Number, Store, What};
 use orcargo::update::Person;
 
 /// What the pretend Docker holds.
@@ -1498,4 +1499,142 @@ fn a_host_name_of_a_container_counts_as_a_name_it_answers_to() {
         said.contains("answers to the name acme.zerossl.com"),
         "{said}"
     );
+}
+
+/// Adds an address to a stack, as the terminal does.
+fn add_to(test: &mut Test, stack: &str, name: &str) -> Result<gateway::Applied, String> {
+    let name = Name::parse(name).unwrap();
+    let new = New {
+        stack: Which::Written(stack),
+        name: &name,
+        service: "web",
+        port: NonZeroU16::new(80).unwrap(),
+        leads_here: false,
+    };
+    gateway::add(
+        &test.data(),
+        &test.docker,
+        &mut test.projects,
+        &new,
+        None,
+        Moment(2),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Makes the stack `shop` an app of the panel with the added name `app.localhost`.
+fn app_with_a_name(name: &str) -> Test {
+    let mut test = Test::new(name);
+    rusqlite::Connection::open(test.data().join("orcargo.db"))
+        .unwrap()
+        .execute("INSERT INTO apps (stack, files) VALUES (1, x'00')", [])
+        .unwrap();
+    add_to(&mut test, "shop", "app.localhost").unwrap();
+    assert!(test.set(|state| state.running.contains("app.localhost")));
+    test
+}
+
+/// Writes down that the containers of the app were removed.
+fn remove_the_app(test: &Test) {
+    let folder = test.top.join("shop/.orcargo/dev");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("removed"), "3").unwrap();
+}
+
+fn names_kept(test: &Test) -> Vec<String> {
+    let store = Store::existing(&test.data()).unwrap().unwrap();
+    let added = store.added_addresses().unwrap();
+    added.iter().map(|one| one.name.to_string()).collect()
+}
+
+/// The entries about names that went with their app.
+fn released(test: &Test) -> Vec<String> {
+    let store = Store::existing(&test.data()).unwrap().unwrap();
+    let all = store.activity(Role::Viewer, None, 50).unwrap();
+    all.iter()
+        .filter(|one| one.what == What::AddressReleased)
+        .map(|one| one.about.clone())
+        .collect()
+}
+
+#[test]
+fn the_names_of_a_removed_app_are_released_and_it_gets_no_new_one() {
+    let mut test = app_with_a_name("released");
+    remove_the_app(&test);
+    test.apply();
+    let running = test.set(|state| state.running.clone());
+    assert!(!running.contains("localhost"), "{running}");
+    assert_eq!(names_kept(&test), [""; 0]);
+    let held = Store::existing(&test.data()).unwrap().unwrap().held_names();
+    assert_eq!(held.unwrap(), []);
+    let status = gateway::status(&test.data(), &test.docker, &mut test.projects).unwrap();
+    assert!(status.addresses.is_empty(), "{}", status.text());
+    let error = add_to(&mut test, "shop", "app.localhost").unwrap_err();
+    assert!(error.contains("the app was removed"), "{error}");
+    // Said once, however often it is applied, and to everybody who sees addresses.
+    test.apply();
+    assert_eq!(released(&test), ["app.localhost"]);
+}
+
+/// Puts a second stack on the list, with these lines of settings more.
+fn add_blog(test: &Test, more: &str) -> Store {
+    let folder = test.top.join("blog");
+    std::fs::create_dir_all(&folder).unwrap();
+    allow(&folder, 0o755);
+    let file = folder.join("orcargo.yaml");
+    let settings = format!(
+        "version: 1\nname: blog\nenvironments:\n  dev:\n    compose_file: compose.yaml\n{more}"
+    );
+    std::fs::write(&file, settings).unwrap();
+    allow(&file, 0o644);
+    let mut store = Store::existing(&test.data()).unwrap().unwrap();
+    stacks::add(&mut store, &file, None, None, Moment(1)).unwrap();
+    store
+}
+
+#[test]
+fn another_stack_has_the_name_of_a_removed_app_at_once() {
+    let mut test = app_with_a_name("released-at-once");
+    let store = add_blog(&test, "");
+    let error = add_to(&mut test, "blog", "app.localhost").unwrap_err();
+    assert!(error.contains("has the name"), "{error}");
+    // No round of the gateway in between.
+    remove_the_app(&test);
+    add_to(&mut test, "blog", "app.localhost").unwrap();
+    assert_eq!(names_kept(&test), ["app.localhost"]);
+    let held = store.held_names().unwrap();
+    assert_eq!(held[0].stack, Some(Number(2)));
+    assert_eq!(released(&test), ["app.localhost"]);
+}
+
+#[test]
+fn a_name_stays_unless_it_is_known_that_the_app_was_removed() {
+    // A stack that was not made in the panel is never removed there, whatever its folder holds.
+    let mut test = Test::new("released-not");
+    add_to(&mut test, "shop", "app.localhost").unwrap();
+    remove_the_app(&test);
+    test.apply();
+    assert_eq!(names_kept(&test), ["app.localhost"]);
+
+    let mut test = app_with_a_name("released-unread");
+    remove_the_app(&test);
+    std::fs::write(test.top.join("shop/orcargo.yaml"), "not: [settings").unwrap();
+    test.apply();
+    assert_eq!(names_kept(&test), ["app.localhost"]);
+    assert_eq!(released(&test), [""; 0]);
+}
+
+#[test]
+fn a_name_that_another_stack_waited_for_is_given_by_a_person() {
+    let mut test = app_with_a_name("released-waited");
+    let store = add_blog(
+        &test,
+        "    routes:\n      - {name: app.localhost, service: web, port: 80}\n",
+    );
+    test.apply();
+    remove_the_app(&test);
+    test.apply();
+    assert_eq!(names_kept(&test), [""; 0]);
+    let held = store.held_names().unwrap();
+    assert_eq!((held.len(), held[0].stack), (1, None));
 }
