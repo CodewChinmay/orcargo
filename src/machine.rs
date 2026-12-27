@@ -3,12 +3,14 @@
 use std::fs::OpenOptions;
 use std::io::{BufRead as _, BufReader, Read, Write as _};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 use thiserror::Error;
 
 use crate::trust::Entry;
@@ -46,6 +48,17 @@ pub enum RunError {
         /// What went wrong.
         source: std::io::Error,
     },
+}
+
+/// A regular file directly in a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plain {
+    /// Its name in the folder.
+    pub name: String,
+    /// Its length.
+    pub bytes: u64,
+    /// When it was last written, as the time since 1970, as exact as the file system says.
+    pub modified: Duration,
 }
 
 /// What the checks need from the machine they run on.
@@ -127,6 +140,24 @@ pub trait Machine {
     /// # Errors
     /// When the file's metadata cannot be read.
     fn nonempty_file_time(&self, _path: &Path) -> std::io::Result<Option<SystemTime>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    /// The regular files directly in a folder, in order of their names. The folder itself must be
+    /// a real folder. Links, folders and names that are not UTF-8 are left out, never followed.
+    ///
+    /// # Errors
+    /// When the folder is a link, or cannot be read.
+    fn plain_files(&self, _folder: &Path) -> std::io::Result<Vec<Plain>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    /// Removes one regular file directly in a real folder, by its name. Nothing is followed: a
+    /// link or a folder of that name is refused, and so is a folder that is a link.
+    ///
+    /// # Errors
+    /// When it is no regular file there, or cannot be removed.
+    fn remove_plain(&self, _folder: &Path, _name: &str) -> std::io::Result<()> {
         Err(std::io::ErrorKind::Unsupported.into())
     }
 
@@ -312,6 +343,38 @@ fn stream_lines(stream: Option<impl Read + Send + 'static>, sender: mpsc::Sender
             }
         }
     });
+}
+
+/// Opens a folder that is not a link.
+fn real_folder(path: &Path) -> std::io::Result<OwnedFd> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(rustix::fs::open(path, flags, Mode::empty())?)
+}
+
+/// What a name in a folder is, when it is a regular file. A link is not followed.
+fn plain(folder: &OwnedFd, name: &str) -> std::io::Result<Option<Plain>> {
+    let found = match rustix::fs::statat(folder, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(found) => found,
+        // It went away since the folder was read.
+        Err(rustix::io::Errno::NOENT) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if FileType::from_raw_mode(found.st_mode) != FileType::RegularFile {
+        return Ok(None);
+    }
+    Ok(Some(Plain {
+        name: name.to_owned(),
+        bytes: count(found.st_size)?,
+        modified: Duration::from_secs(count(found.st_mtime)?)
+            .saturating_add(Duration::from_nanos(count(found.st_mtime_nsec)?)),
+    }))
+}
+
+/// A number of the system, which is signed and of a width that differs between machines.
+fn count(value: impl TryInto<u64>) -> std::io::Result<u64> {
+    value
+        .try_into()
+        .map_err(|_| std::io::ErrorKind::InvalidData.into())
 }
 
 fn create_file(path: &Path, text: &str, mode: u32) -> std::io::Result<()> {
@@ -518,6 +581,31 @@ impl Machine for Local {
             return Ok(None);
         }
         metadata.modified().map(Some)
+    }
+
+    fn plain_files(&self, folder: &Path) -> std::io::Result<Vec<Plain>> {
+        let folder = real_folder(folder)?;
+        let mut files = Vec::new();
+        for entry in rustix::fs::Dir::read_from(&folder)? {
+            let entry = entry?;
+            let Ok(name) = entry.file_name().to_str() else {
+                continue;
+            };
+            let Some(found) = plain(&folder, name)? else {
+                continue;
+            };
+            files.push(found);
+        }
+        files.sort_by(|one, other| one.name.cmp(&other.name));
+        Ok(files)
+    }
+
+    fn remove_plain(&self, folder: &Path, name: &str) -> std::io::Result<()> {
+        let folder = real_folder(folder)?;
+        if name.contains('/') || plain(&folder, name)?.is_none() {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        Ok(rustix::fs::unlinkat(&folder, name, AtFlags::empty())?)
     }
 
     fn has_variable(&self, name: &str) -> bool {
@@ -832,6 +920,58 @@ mod tests {
             .step("sleep 5 & echo done", &[], &mut |_| {})
             .unwrap());
         assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn only_regular_files_of_a_real_folder_are_listed_and_removed_and_no_link_is_followed() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("orcargo-plain-{}", std::process::id()));
+        let (folder, outside) = (root.join("kept"), root.join("outside"));
+        std::fs::create_dir_all(folder.join("inner")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(folder.join("one"), "12345").unwrap();
+        std::fs::write(folder.join("empty"), "").unwrap();
+        std::fs::write(outside.join("target"), "precious").unwrap();
+        symlink(outside.join("target"), folder.join("link")).unwrap();
+        symlink(&outside, folder.join("folder-link")).unwrap();
+        let machine = Local::new(root.clone());
+
+        let found = machine.plain_files(&folder).unwrap();
+        let names: Vec<_> = found.iter().map(|file| file.name.as_str()).collect();
+        assert_eq!(names, ["empty", "one"]);
+        assert_eq!(found[1].bytes, 5);
+        assert!(found[1].modified.as_secs().abs_diff(machine.now()) < 60);
+
+        for name in [
+            "link",
+            "folder-link",
+            "inner",
+            "missing",
+            "../outside/target",
+            "inner/x",
+        ] {
+            assert!(machine.remove_plain(&folder, name).is_err(), "{name}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(outside.join("target")).unwrap(),
+            "precious"
+        );
+        assert!(folder.join("link").is_symlink() && folder.join("inner").is_dir());
+
+        // A folder that is a link is not entered, for looking or for removing.
+        let through = root.join("through");
+        symlink(&folder, &through).unwrap();
+        assert!(machine.plain_files(&through).is_err());
+        assert!(machine.remove_plain(&through, "one").is_err());
+        assert!(folder.join("one").exists());
+
+        machine.remove_plain(&folder, "one").unwrap();
+        assert!(!folder.join("one").exists());
+        assert_eq!(
+            machine.plain_files(&root.join("none")).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -142,9 +142,12 @@ impl Order {
                 .map_err(|error| error.to_string()),
             Self::Change(ChangeOrder::Backup {}) => {
                 person.show("Making a backup.");
-                let made = backup::under_lock(stack, machine, person.asker(), false)
+                let made = backup::then_tidy(stack, machine, person.asker())
                     .map_err(|error| error.to_string())?;
-                person.show(&format!("Backup made at {}.", utc(made)));
+                person.show(&format!("Backup made at {}.", utc(made.time)));
+                for line in &made.tidied {
+                    person.show(line);
+                }
                 Ok(())
             }
         }

@@ -31,7 +31,7 @@ use orcargo::store::{self, AccessError, Store};
 use orcargo::update::{self, Database, Person, UpdateError};
 use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
-use orcargo::{apps, check, compose_app, config, job, lock, review, status, trust};
+use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status, trust};
 
 mod drill_command;
 mod gateway_command;
@@ -78,6 +78,12 @@ enum Command {
     Status(Look),
     /// Which version ran when, and how each change or backup ended. Changes nothing
     History(Look),
+    /// What uses the disk of this machine: Docker's totals, and the images no container uses. Changes nothing
+    Disk {
+        /// The result as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Print a JSON inventory of this stack's image, port, mount and variable declarations
     Export(Place),
     /// Compare this stack's declarations against an exported manifest
@@ -1039,11 +1045,75 @@ fn review_settings(options: &Look, schema: bool) -> anyhow::Result<ExitCode> {
     show(&report, options.json)
 }
 
+/// `orcargo disk`: Docker is asked now, which can take a while on a full machine.
+fn show_disk(json: bool) -> anyhow::Result<ExitCode> {
+    // Looking makes no data folder; without a list no image is marked for a stack.
+    let list = match Store::existing(&store::data_folder_here()?)? {
+        Some(store) => stacks::listed(&store)?,
+        None => Vec::new(),
+    };
+    let machines: Vec<_> = list
+        .iter()
+        .map(|listed| {
+            listed
+                .stack
+                .as_ref()
+                .map(|stack| Local::new(stack.folder.clone()))
+        })
+        .collect();
+    let stacks: Vec<_> = list
+        .iter()
+        .zip(&machines)
+        .map(|(listed, machine)| disk::Of {
+            number: listed.number,
+            name: &listed.name,
+            environment: &listed.environment,
+            stack: listed
+                .stack
+                .as_ref()
+                .zip(machine.as_ref())
+                .map(|(stack, machine)| (stack, machine as &dyn machine::Machine)),
+        })
+        .collect();
+    let usage = disk::look(&this_machine(), &stacks);
+    if json {
+        print(&(usage.json()? + "\n"))?;
+    } else {
+        print(&usage.text())?;
+        if list.is_empty() {
+            print("No stack is in the list here, so no image is marked as needed by one.\n")?;
+        }
+    }
+    Ok(ExitCode::from(if usage.knows_docker() { 0 } else { 2 }))
+}
+
 fn show_status(options: &Look) -> anyhow::Result<ExitCode> {
     look(options, |stack, machine| {
         let data = store::data_folder_here().ok();
         status::run_with_names(stack, machine, data.as_deref())
     })
+}
+
+/// `orcargo backup`: makes one now, and says what became of older archives of a catalogue app.
+fn backup_now(place: &Place) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(place)?;
+    match backup::run(&stack, &machine, Asker::at_terminal(&machine)) {
+        Ok(made) => {
+            print(&format!(
+                "Backup made at {}.\n",
+                orcargo::time::utc(made.time)
+            ))?;
+            for line in &made.tidied {
+                print(&format!("{line}\n"))?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error @ (BackupError::Failed | BackupError::Unverified)) => {
+            eprintln!("orcargo: {error}");
+            Ok(ExitCode::from(1))
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn run(command: Command) -> anyhow::Result<ExitCode> {
@@ -1063,6 +1133,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Disk { json } => show_disk(json),
         Command::Export(place) => {
             let (stack, machine) = open(&place)?;
             let manifest = orcargo::manifest::Manifest::export(&stack, &machine)?;
@@ -1076,20 +1147,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             print(&(serde_json::to_string_pretty(&current.plan(&baseline))? + "\n"))?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Backup(place) => {
-            let (stack, machine) = open(&place)?;
-            match backup::run(&stack, &machine, Asker::at_terminal(&machine)) {
-                Ok(made) => {
-                    print(&format!("Backup made at {}.\n", orcargo::time::utc(made)))?;
-                    Ok(ExitCode::SUCCESS)
-                }
-                Err(error @ (BackupError::Failed | BackupError::Unverified)) => {
-                    eprintln!("orcargo: {error}");
-                    Ok(ExitCode::from(1))
-                }
-                Err(error) => Err(error.into()),
-            }
-        }
+        Command::Backup(place) => backup_now(&place),
         Command::RestoreDrill(options) => options.run(),
         Command::Update { version, options } => change(&options, |stack, machine, terminal| {
             update::update(stack, machine, terminal, &version)

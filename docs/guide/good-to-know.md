@@ -11,3 +11,41 @@
   itself does.
 - **Services without a health check** show as `no check`. Add a `healthcheck` in your Compose file to do better.
 - **A machine cannot report its own death.** Keep a monitor somewhere else as well.
+
+## What uses the disk
+
+`orcargo status` says that 86% of the disk is used. `orcargo disk` says where to look:
+
+```
+Disk of /var/lib/docker: 86% used, 35.0 GB free of 250.0 GB
+
+Docker, as it was at 2027-01-15 08:00:00+00 (measured in 17 seconds)
+                 count  in use        size  Docker calls reclaimable
+  images            55      40     16.7 GB  2.1 GB
+  containers       105      23      1.7 GB  659 MB
+  volumes          177      62     90.3 GB  15.9 GB
+  build cache      363       0           0  0
+
+Images that no container uses, the largest first (2):
+          size  only its own  image
+        726 MB         12 MB  shop:1.3.0
+                              keep: the last change of shop production names this version
+        505 MB       unknown  blog:7
+                              not of a stack in the list
+```
+
+- **It removes nothing,** and offers nothing that does. Whether to remove something is yours to decide, with Docker's own
+  commands. Volumes hold your data and are never listed.
+- **It is slow on a full machine.** Docker measures every image and every volume, which can take minutes; Orcargo waits two
+  minutes at most. That is why `status` and `check` do not do it. In the panel a look runs only when somebody with the role
+  of an operator asks for one, at most once in 60 seconds, and everybody else reads that one.
+- **Do not add the sizes of images up.** Images share layers. Docker's total counts a shared layer once; the size of each
+  image counts it again. "Only its own" is what removing that one image alone would free.
+- **"Reclaimable" is Docker's word and Docker's estimate.** For volumes it means volumes that no container uses now, which
+  can be the database of a stack that is stopped.
+- **Keep** marks an image that a stack of `orcargo stacks` still needs: its files name it now, or its last change names that
+  version, so `orcargo rollback` would start it. Orcargo knows this only for the stacks of the list.
+- **"Not of a stack in the list" does not mean unused.** The image may belong to another stack or program on the machine.
+- **Unknown is not zero.** What Docker did not say is shown as unknown. The disk itself is unknown when Docker runs in a
+  virtual machine, as Docker Desktop does: its disk is not visible from outside.
+- `orcargo disk --json` gives the same for a program, as `answer` of [`GET disk`](../api.md#what-uses-the-disk) shows it.

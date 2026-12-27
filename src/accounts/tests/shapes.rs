@@ -267,21 +267,28 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
         &ann,
         &json!({"name": "KEY"}),
     );
+    // The pretend Docker says nothing, so both show what is not known.
+    page.of("GET disk", "disk", &ann, &json!(null));
+    page.of("POST disk/look", "disk/look", &ann, &json!(null));
     page.alerts(&ann);
     page.addresses(&ann);
     page.settings(&ann);
-    page.of(
+    let database = page.of(
         "POST apps/catalogue",
         "apps/catalogue",
         &ann,
         &json!({"name":"database","recipe":"postgresql"}),
     );
+    let path = format!("stacks/{}/backups", database["number"]);
+    page.of("GET stacks/<id>/backups", &path, &ann, &json!(null));
+    page.of("POST stacks/<id>/backups", &path, &ann, &json!({"keep": 3}));
     // Every address that is not about looking at a stack or changing one is shown and was checked.
     let all: BTreeSet<String> = ADDRESSES
         .iter()
         .filter(|(method, pattern, ..)| {
             method == axum::http::Method::DELETE
                 || pattern.ends_with("/variables")
+                || pattern.ends_with("/backups")
                 || !(pattern.starts_with("stacks") || *pattern == "problems")
         })
         .map(|(method, pattern, ..)| format!("{method} {}", pattern.replace('*', "<id>")))

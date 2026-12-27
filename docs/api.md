@@ -421,6 +421,42 @@ A confirmed owner removes a variable from future starts.
 {}
 ```
 
+### `GET stacks/<id>/backups`
+
+The archives in the backup folder of a catalogue app made in the panel, for everybody who may
+look. Only finished archives of Orcargo's own backup script count: `update-<number>.tar` and
+`manual.<8 characters>`, as regular files with something in them. `unfinished` are the files a
+backup left that did not finish; Orcargo never removes them. `keep` is how many of the newest stay
+after each backup, and `null` means that all are kept.
+
+A number that is `null` could not be read: it is not known, never zero. With
+`"keep_unknown": true` the choice itself cannot be read, and nothing is removed until an owner
+chooses again. For an app whose backup command Orcargo did not write, the answer is `409`: where
+that app keeps its backups is not known. A stack that was not made in the panel answers `404`.
+
+```json answer
+{"archives":4,"bytes":1048576,"unfinished":0,"unfinished_bytes":0,"keep":null,"least":2,"most":1000}
+```
+
+### `POST stacks/<id>/backups`
+
+A freshly confirmed owner chooses how many of the newest archives stay: a number from `least` to
+`most`, or `null` to keep all again. The field must be there. Nothing is removed by this request.
+After the next backup or update that was made and verified, the older archives go, under the
+lock of the change. The archive that going back would put back for the last update always stays.
+The choice is written into the activity as `backups_kept`.
+
+`400` for a number outside the range, `409` while another change holds the app, when its removal
+has begun, or when Orcargo did not write its backup command.
+
+```json request
+{"keep":3}
+```
+
+```json answer
+{}
+```
+
 ### `POST stacks/<id>/remove`
 
 A freshly confirmed owner orders removal of a managed app. Its ID is used with the stack's usual
@@ -435,7 +471,13 @@ file, when the request comes and again under the lock of the change:
   only inside the containers is lost. The job is named `Remove app without a backup` in the list of
   changes, with who asked.
 
-Files and volumes stay in both cases.
+Files and volumes stay in both cases. The networks that Compose made for the app go after its
+containers when nothing is attached to them. One that stays is a line of the job, such as
+`The network <name> stays: a container is still attached to it. …`, and the job still ends well.
+
+Afterwards the app is still in `GET stacks`, with `"removed": true`, so that its changes can be
+opened; the page leaves such an entry out of its list. `GET problems` has no entry for it. Asking
+for its removal again answers `409`.
 
 ```json request
 {"name":"database"}
@@ -605,10 +647,112 @@ An important act. Nothing of the stack is touched; an address of a settings file
 { "next": "a sentence about what happens now" }
 ```
 
+## What uses the disk
+
+Docker's own totals, and the images that no container uses. Nothing here removes anything, and volumes are never listed as
+something to remove.
+
+Asking Docker makes it measure every image and every volume, which takes seconds on a small machine and minutes on a full
+one. So `GET disk` asks Docker nothing: it gives the last look, and how old it is. Only `POST disk/look` takes a look. A page
+reads `GET disk` as often as it likes, and posts only when a person asks for it.
+
+### `GET disk`
+
+Before the first look since the panel started there is no answer:
+
+```json answer
+{ "looking": null, "rest": 0, "age": null, "answer": null }
+```
+
+After a look:
+
+```json answer
+{
+  "looking": null,
+  "rest": 18,
+  "age": 42,
+  "answer": {
+    "format": 1,
+    "looked": 1800000000,
+    "took": 17,
+    "disk": { "folder": "/var/lib/docker", "total": 250000000000, "free": 35000000000, "used_percent": 86 },
+    "disk_problem": null,
+    "docker": {
+      "images": { "count": 55, "active": 40, "size": 16790000000, "reclaimable": 2194000000 },
+      "containers": { "count": 105, "active": 23, "size": 1759000000, "reclaimable": 659000000 },
+      "volumes": { "count": 177, "active": 62, "size": 90320000000, "reclaimable": 15980000000 },
+      "build_cache": { "count": 363, "active": 0, "size": 0, "reclaimable": 0 }
+    },
+    "docker_problem": null,
+    "unused_images": [
+      { "id": "sha256:0f5c…", "names": ["shop:1.3.0"], "size": 726000000, "unique": 12290000,
+        "stacks": [{ "number": 1, "name": "shop", "environment": "production", "need": "previous" }] },
+      { "id": "sha256:77aa…", "names": [], "size": 505000000, "unique": null, "stacks": [] }
+    ],
+    "images_problem": null,
+    "stacks_not_read": [{ "number": 2, "name": "blog", "environment": "production" }]
+  }
+}
+```
+
+- `looking` is the time since when a look runs, or `null`. While it is set, read `GET disk` again every few seconds.
+- `age` is how many seconds ago the look in `answer` began. `rest` is how many seconds a new look still has to wait: a
+  look that began less than 60 seconds ago is given again.
+- Sizes are bytes, as Docker rounds them to four digits. **`null` means not known, never zero.** `disk`, `docker` and
+  `unused_images` are `null` as a whole when that part could not be read, and `disk_problem`, `docker_problem` or
+  `images_problem` then says why. `disk` is not known when Docker runs in a virtual machine, as Docker Desktop does:
+  its disk is not visible from the panel.
+- `reclaimable` is what Docker calls reclaimable. It is Docker's estimate, and nothing that Orcargo promises.
+- **The sizes of images must not be added up.** Images share layers, which `docker.images.size` counts once and every
+  `size` in `unused_images` counts again. `unique` is what only that image holds: what removing it alone would free.
+  Layers that two unused images share are in neither `unique`, so those do not add up either. Show each image by
+  itself, and Docker's totals as the only totals.
+- `unused_images` has the largest first. `stacks` names every stack of the list whose Compose file names the image's
+  repository, with `need`: `"current"` when the files of the stack name this image now, so its next start uses it;
+  `"previous"` when its tag names a version of the stack's last change (`1.3.0`, `v1.3.0`, `1.3.0-alpine`), so `orcargo rollback` may start it; `null` for
+  another version. **An image with no `stacks` is not Orcargo's to judge:** it may belong to another stack or program
+  on the machine. No value here means "safe to remove".
+- `stacks_not_read` names the stacks whose Compose file or history could not be read. While there is one, an image
+  without `stacks` may still be needed by it.
+- A viewer reads "an operator can read why" in `id`, in every name of `names` and in the three `..._problem` fields:
+  names of images tell what runs on the machine. The numbers, and which of the listed stacks needs an image, stay.
+
+### `POST disk/look`
+
+Takes a look now and answers as `GET disk`, when the look is over. It takes no body. While a look of somebody else runs,
+or when the last one began less than 60 seconds ago, it starts nothing and answers at once with what is known; `looking`
+then says that one runs. The look goes on when the connection is closed, and waits at most two minutes for Docker.
+
+A look in which Docker did not answer is still an answer. Each part is known or not by itself; here the totals and
+the disk are not known, and Docker listed no image:
+
+```json answer
+{
+  "looking": null,
+  "rest": 60,
+  "age": 0,
+  "answer": {
+    "format": 1,
+    "looked": 1800000000,
+    "took": 0,
+    "disk": null,
+    "disk_problem": "Docker does not answer",
+    "docker": null,
+    "docker_problem": "cannot read the answer of docker system df",
+    "unused_images": [],
+    "images_problem": null,
+    "stacks_not_read": []
+  }
+}
+```
+
+When no stack of the page can be used, Docker cannot be asked from the panel, and both addresses answer `503`.
+
 ## The stacks
 
 `stacks`, `stacks/<id>/...` and `problems` answer as for `orcargo web`; their shapes are typed in
-`webapp/src/orcargo/api.ts`. A stack created by Orcargo includes `"managed": true` in the list.
+`webapp/src/orcargo/api.ts`. A stack created by Orcargo includes `"managed": true` in the list, and
+`"removed": true` once its containers were removed in the panel; then `problems` leaves it out.
 
 Each entry of `problems` that is watched has `told`: whether somebody is told when it has a problem. An app made in the
 panel is watched without a `watch` part, and has `"told": false` until `POST alerts` sets a chat. A stack that is not to be

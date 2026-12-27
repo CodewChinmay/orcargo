@@ -23,6 +23,7 @@ use crate::people::{
     AppCode, DeviceToken, KeyId, KeyName, LinkCode, Moment, Name, NewPassword, Password, PersonId,
     SessionId,
 };
+use crate::retention;
 use crate::store::{
     AccessError, Change, Confirmed, KeyInfo, LinkLook, PasswordChange, Person, SessionInfo,
     SessionStart, SignIn, SignedIn, Stopped,
@@ -142,6 +143,14 @@ struct RemoveApp {
     /// The owner knows that there is no backup. Refused for an app that can make one.
     #[serde(default)]
     without_backup: bool,
+}
+
+/// How many of the newest backup archives stay. The field must be there: `null` keeps all.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeepBackups {
+    #[serde(deserialize_with = "Option::deserialize")]
+    keep: Option<u16>,
 }
 
 /// An address that takes nothing.
@@ -317,6 +326,8 @@ pub(crate) fn answer<M: Machine + Sync>(
                 .map_err(variable_refusal)?;
             text(&Done {})
         }
+        (Some(accounts), Endpoint::BackupsKept(number)) => backups(accounts, number, None),
+        (Some(accounts), Endpoint::KeepBackups(number)) => backups(accounts, number, Some(request)),
         (
             Some(accounts),
             Endpoint::Alerts | Endpoint::SetAlerts | Endpoint::RemoveAlerts | Endpoint::TestAlerts,
@@ -468,6 +479,48 @@ fn remove_app<M: Machine + Sync>(
     })?;
     let asked: RemoveApp = read(request.body)?;
     panel.remove_app(number, &actor, asked.name, asked.without_backup)
+}
+
+/// The backup archives of a catalogue app: what is there, or with a request, the choice of an
+/// owner of how many stay.
+fn backups(
+    accounts: &Accounts,
+    number: crate::store::Number,
+    choice: Option<&Request<'_>>,
+) -> Answer {
+    let machine = Local::new(accounts.data.clone());
+    let Some(request) = choice else {
+        let shown = accounts.with(|store| retention::shown(store, &machine, number));
+        return text(&shown.map_err(kept_refusal)?);
+    };
+    let by = session(request.caller)?;
+    // Before the body is read: who may not, or has to give the password, learns nothing.
+    accounts.change(|change, now| change.may_edit_app(by, now))?;
+    let KeepBackups { keep } = read(request.body)?;
+    let keep = match keep {
+        None => retention::Keep::All,
+        Some(number) => retention::Keep::Newest(
+            retention::Newest::try_from(number).map_err(|error| bad(&error))?,
+        ),
+    };
+    accounts
+        .with(|store| retention::choose(store, &machine, number, by, accounts.now(), keep))
+        .map_err(kept_refusal)?;
+    text(&Done {})
+}
+
+fn kept_refusal(error: retention::Error) -> Refusal {
+    use retention::Error as E;
+    match error {
+        E::Access(error) => refusal(&error),
+        E::Missing => unknown(),
+        E::NotKnown | E::Removing | E::Lock(crate::lock::LockError::Busy(_)) => {
+            refuse(StatusCode::CONFLICT, error.to_string())
+        }
+        E::Store(_) | E::Lock(_) | E::Write => {
+            refuse(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
+        }
+    }
 }
 
 fn variable_refusal(error: variables::Error) -> Refusal {

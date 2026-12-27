@@ -329,7 +329,8 @@ pub fn latest_archive(root: &Path, machine: &dyn Machine) -> Result<PathBuf, Arc
     latest.map(|(_, path)| path).ok_or(ArchiveError::NoArchive)
 }
 
-fn is_archive(name: &str) -> bool {
+/// Whether a name is one that the backup script of a catalogue app gives a finished archive.
+pub(crate) fn is_archive(name: &str) -> bool {
     if let Some(suffix) = name.strip_prefix("manual.") {
         return suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric());
     }

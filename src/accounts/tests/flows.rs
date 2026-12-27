@@ -836,6 +836,42 @@ fn an_app_without_a_backup_is_removed_only_when_the_owner_says_that_there_is_non
 }
 
 #[test]
+fn a_removed_app_stays_in_the_list_with_its_mark_and_leaves_the_problems() {
+    let folder = Folder::new();
+    let (panel, _) = panel_of_an_app(&folder, "");
+    let caller = crate::asker::Caller::new(ann(), Viewer);
+    let get = |path: &str| -> Value {
+        let ask = crate::panel::Ask {
+            caller: &caller,
+            method: "GET",
+            path,
+            query: "",
+            body: "",
+        };
+        serde_json::from_str(&panel.answer(ask).unwrap()).unwrap()
+    };
+    assert_eq!(get("stacks")[0].get("removed"), None);
+    assert_eq!(get("problems")[0]["number"], 3);
+
+    // What the removal writes when the containers are gone.
+    let marks = crate::history::folder(&panel.sites()[0].ready.as_ref().ok().unwrap().stack);
+    std::fs::create_dir_all(&marks).unwrap();
+    std::fs::write(marks.join("removed"), "1800000000").unwrap();
+
+    // The list keeps it, so that the activity can still open its changes; the page hides it.
+    let stacks = get("stacks");
+    assert_eq!(stacks[0]["number"], 3);
+    assert_eq!(stacks[0]["removed"], true);
+    // Nothing of it is left to watch: it is no line of the problems, not even an unwatched one.
+    assert_eq!(get("problems"), json!([]));
+    // It cannot be removed a second time.
+    let again = panel
+        .remove_app(Number(3), &ann(), "site".to_owned(), true)
+        .unwrap_err();
+    assert_eq!(again.status, 409, "{}", again.message);
+}
+
+#[test]
 fn an_app_with_a_backup_command_refuses_a_removal_that_asks_for_none() {
     let folder = Folder::new();
     let backup =
@@ -888,5 +924,113 @@ fn only_an_owner_who_gave_the_password_again_may_ask_for_a_removal_without_a_bac
     let odd = json!({ "name": "site", "without_backup": "yes" }).to_string();
     let reply = world.send("POST", &path, Some(&ann.token), &odd);
     assert_eq!(reply.status, 400, "{}", reply.body);
+    std::fs::remove_dir_all(app_folder(&world)).unwrap();
+}
+
+#[test]
+fn an_owner_who_gave_the_password_again_chooses_how_many_backups_stay() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let made = world.ok(
+        "POST",
+        "apps/catalogue",
+        &ann,
+        &json!({ "name": "store", "recipe": "valkey" }),
+    );
+    let path = format!("stacks/{}/backups", made["number"]);
+    let folder = app_folder(&world);
+    let backups = folder.join("backups");
+    std::fs::create_dir(&backups).unwrap();
+    std::fs::write(backups.join("manual.AAAAAAA1"), "0123456789").unwrap();
+    std::fs::write(backups.join("update-1700000000.tar"), "01234").unwrap();
+    std::fs::write(backups.join(".partial.BBBBBBBB"), "012").unwrap();
+    std::fs::write(backups.join("notes.txt"), "not of Orcargo").unwrap();
+
+    // Everybody who may look sees how much is kept; nothing was chosen, so all stay.
+    let vera = world.add(&ann, "vera", Viewer);
+    let all = json!({
+        "archives": 2, "bytes": 15, "unfinished": 1, "unfinished_bytes": 3,
+        "keep": null, "least": 2, "most": 1000
+    });
+    assert_eq!(world.ok("GET", &path, &vera, &json!(null)), all);
+
+    let three = json!({ "keep": 3 }).to_string();
+    for (name, role) in [("adam", Admin), ("otto", Operator)] {
+        let member = world.add(&ann, name, role);
+        let reply = world.send("POST", &path, Some(&member.token), &three);
+        assert_eq!(reply.status, 403, "{name}: {}", reply.body);
+    }
+    let reply = world.send("POST", &path, Some(&vera.token), &three);
+    assert_eq!(reply.status, 403, "{}", reply.body);
+    let (key, _) = world.key(&ann, Operator);
+    let reply = world.send("POST", &path, Some(&key), &three);
+    assert_eq!(reply.status, 403, "{}", reply.body);
+    // Long after signing in, the owner gives the password again first.
+    world.clock.fetch_add(3600, Ordering::SeqCst);
+    let reply = world.send("POST", &path, Some(&ann.token), &three);
+    assert_eq!(reply.json(), json!({ "needs": "confirm" }));
+    world.ok("POST", "me/confirm", &ann, &json!({ "password": PASSWORD }));
+
+    // One archive alone is never enough, and a request that names no number is none.
+    for odd in [
+        json!({ "keep": 1 }),
+        json!({ "keep": 0 }),
+        json!({ "keep": 1001 }),
+        json!({ "keep": "3" }),
+        json!({}),
+        json!({ "keep": 3, "now": true }),
+    ] {
+        let reply = world.send("POST", &path, Some(&ann.token), &odd.to_string());
+        assert_eq!(reply.status, 400, "{odd}: {}", reply.body);
+    }
+    assert_eq!(world.ok("GET", &path, &ann, &json!(null)), all);
+
+    world.ok("POST", &path, &ann, &json!({ "keep": 3 }));
+    assert_eq!(world.ok("GET", &path, &vera, &json!(null))["keep"], 3);
+    let choice = folder.join(".orcargo/default/backups-kept");
+    assert_eq!(std::fs::read_to_string(&choice).unwrap(), "3\n");
+    // Choosing removes nothing: that waits for the next backup that is made.
+    assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 4);
+    world.ok("POST", &path, &ann, &json!({ "keep": null }));
+    assert_eq!(std::fs::read_to_string(&choice).unwrap(), "all\n");
+    assert_eq!(world.ok("GET", &path, &ann, &json!(null)), all);
+
+    let activity = world.send("GET", "activity", Some(&ann.token), "").body;
+    let number = &made["number"];
+    for about in ["the newest 3", "all"] {
+        let entry = format!(r#""what":"backups_kept","about":"{number}: store default, {about}""#);
+        assert!(activity.contains(&entry), "{entry}: {activity}");
+    }
+
+    // A choice that cannot be read is not a number, and a folder that cannot be read is not empty.
+    std::fs::write(&choice, "1\n").unwrap();
+    std::fs::remove_dir_all(&backups).unwrap();
+    std::os::unix::fs::symlink(&folder, &backups).unwrap();
+    let unknown = world.ok("GET", &path, &ann, &json!(null));
+    assert_eq!(
+        unknown,
+        json!({
+            "archives": null, "bytes": null, "unfinished": null, "unfinished_bytes": null,
+            "keep": null, "keep_unknown": true, "least": 2, "most": 1000
+        })
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_backups_of_an_app_that_orcargo_wrote_no_backup_command_for_are_not_guessed() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let image = json!({ "name": "site", "image": "nginx:1.28" });
+    let made = world.ok("POST", "apps/image", &ann, &image);
+    let path = format!("stacks/{}/backups", made["number"]);
+    let reply = world.send("GET", &path, Some(&ann.token), "");
+    assert_eq!(reply.status, 409, "{}", reply.body);
+    let two = json!({ "keep": 2 }).to_string();
+    let reply = world.send("POST", &path, Some(&ann.token), &two);
+    assert_eq!(reply.status, 409, "{}", reply.body);
+    // A stack that was not made in the panel has no such address at all.
+    let reply = world.send("GET", "stacks/0/backups", Some(&ann.token), "");
+    assert_eq!(reply.status, 404, "{}", reply.body);
     std::fs::remove_dir_all(app_folder(&world)).unwrap();
 }

@@ -89,6 +89,8 @@ what! {
     StackRemoved = "stack_removed",
     /// An app variable was set or taken out.
     AppVariable = "app_variable",
+    /// How many backup archives an app keeps was chosen.
+    BackupsKept = "backups_kept",
     /// An address was added.
     AddressAdded = "address_added",
     /// An added address was taken away.

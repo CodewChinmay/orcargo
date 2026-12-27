@@ -35,6 +35,8 @@ Both are the same server and the same rules. They differ in one part: what answe
 | Take a stack off the list | | | yes | yes |
 | Make an app from an image or the catalogue | | | | yes |
 | Manage variables of a managed app | | | | yes |
+| See how many backup archives a catalogue app keeps, and how large they are | yes | yes | yes | yes |
+| Choose how many of the newest backup archives of a catalogue app stay | | | | yes |
 | Remove the containers of a managed app: after its final backup, or without one when it has no backup command and the owner says so | | | | yes |
 | See whether somebody is told of problems in the apps made in the panel | yes | yes | yes | yes |
 | Set, test and remove the chat that is told | | | | yes |
@@ -231,11 +233,15 @@ the list of stacks; a page of folders has no addresses.
 | `PATCH settings` | owner | no | Require one, or stop requiring it. An owner without one of their own cannot require it |
 | `GET activity` | viewer | yes | Changes of every stack and of the panel, newest first; entries about people for admins only |
 | `GET problems` | viewer | yes | What the alerts see now, since when, and how many messages wait |
+| `GET disk` | viewer | yes | The last look at what uses the disk: Docker's totals and the images no container uses. Asks Docker nothing. Without the names of images for a viewer |
+| `POST disk/look` | operator | yes | Look now: Docker measures every image and volume. At most one at a time, and one in 60 seconds. Removes nothing |
 | `DELETE stacks/<id>` | admin | no | Take it off the list |
 | `POST apps/image` | owner | no | Use an image to make a stack. Requires a fresh confirmation |
 | `POST apps/catalogue` | owner | no | Use a catalogue entry to make a stack. Requires a fresh confirmation |
 | `GET stacks/<id>/variables` | owner | no | List variable names and whether each is secret |
 | `POST stacks/<id>/variables`, `DELETE stacks/<id>/variables` | owner | no | Set or remove a variable. Requires a fresh confirmation |
+| `GET stacks/<id>/backups` | viewer | yes | How many backup archives a catalogue app keeps, their size, and how many were chosen to stay |
+| `POST stacks/<id>/backups` | owner | no | Choose how many of the newest stay, or all. Requires a fresh confirmation. Removes nothing by itself |
 | `POST stacks/<id>/remove` | owner | no | Confirm the app name and order a final backup and container removal. An app without a backup command needs `without_backup` too, and is removed without one |
 | `GET alerts` | viewer | yes | Whether a chat is set for the alerts of the apps made in the panel, and since when. Never the token or the chat |
 | `POST alerts`, `DELETE alerts` | owner | no | Set the bot token and the chat, sealed in the database; remove them. Requires a fresh confirmation |

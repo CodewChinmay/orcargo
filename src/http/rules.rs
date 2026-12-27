@@ -106,6 +106,8 @@ pub(crate) enum Endpoint {
     SetAppVariable(Number),
     RemoveAppVariable(Number),
     RemoveApp(Number),
+    BackupsKept(Number),
+    KeepBackups(Number),
     Alerts,
     SetAlerts,
     RemoveAlerts,
@@ -264,6 +266,15 @@ pub(crate) const ADDRESSES: &[Address] = &[
     (Method::POST, "stacks/*/remove", person(Role::Owner), |id| {
         Endpoint::RemoveApp(Number(id))
     }),
+    (Method::GET, "stacks/*/backups", SEE, |id| {
+        Endpoint::BackupsKept(Number(id))
+    }),
+    (
+        Method::POST,
+        "stacks/*/backups",
+        person(Role::Owner),
+        |id| Endpoint::KeepBackups(Number(id)),
+    ),
     (Method::GET, "alerts", SEE, |_| Endpoint::Alerts),
     (Method::POST, "alerts", person(Role::Owner), |_| {
         Endpoint::SetAlerts
@@ -294,6 +305,9 @@ pub(crate) const ADDRESSES: &[Address] = &[
         |_| Endpoint::Stacks,
     ),
     (Method::GET, "problems", SEE, |_| Endpoint::Stacks),
+    // Reading the last look costs nothing. Taking one makes Docker measure every volume.
+    (Method::GET, "disk", SEE, |_| Endpoint::Stacks),
+    (Method::POST, "disk/look", OPERATE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/status", SEE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/history", SEE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/jobs", SEE, |_| Endpoint::Stacks),

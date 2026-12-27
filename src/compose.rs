@@ -147,6 +147,9 @@ pub struct NetworkSpec {
     /// The name Docker has for it.
     #[serde(default)]
     pub name: String,
+    /// Made by somebody else: Compose only uses it.
+    #[serde(default)]
+    pub(crate) external: bool,
 }
 
 /// One service of the Compose file.
@@ -387,12 +390,169 @@ pub(crate) fn owned_container_ids(
             }
             let id: String =
                 serde_json::from_str(id).map_err(|_| "Docker returned no container ID")?;
-            if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            if !full_id(&id) {
                 return Err("Docker gave an invalid container ID".to_owned());
             }
             Ok(id)
         })
         .collect()
+}
+
+/// The label that Compose gives to everything of a project.
+const PROJECT_LABEL: &str = "com.docker.compose.project";
+/// The label that says which network of the Compose file a network is.
+const NETWORK_LABEL: &str = "com.docker.compose.network";
+
+/// A network that carries the label of this stack's Compose project.
+#[derive(Debug)]
+pub(crate) struct ProjectNetwork {
+    /// The full ID, which is what a removal names.
+    pub(crate) id: String,
+    /// The name Docker has for it.
+    pub(crate) name: String,
+    /// Whether it is this stack's alone, and unused.
+    pub(crate) state: NetworkState,
+    labels: BTreeMap<String, String>,
+}
+
+impl ProjectNetwork {
+    /// Whether it carries this label, with any value.
+    pub(crate) fn has_label(&self, label: &str) -> bool {
+        self.labels.contains_key(label)
+    }
+}
+
+/// What is known about a network that carries the project's label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NetworkState {
+    /// Compose made it for this stack, and no container is attached.
+    Free,
+    /// Compose made it for this stack, and a container, running or not, is attached.
+    Attached,
+    /// Nothing shows that Compose made it for this stack alone.
+    Unproven,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct InspectedNetwork {
+    id: String,
+    name: String,
+    labels: Option<BTreeMap<String, String>>,
+    containers: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+fn full_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// The networks with the label of this stack's Compose project, each with what can be proven
+/// about it.
+///
+/// A container says in a label which folder its Compose file is in. A network does not: its
+/// labels name only the project and the network of the file. So a network counts as this stack's
+/// only when every one of these holds: the project is named after the stack's own folder, as
+/// Compose names it when the file gives no name; the network carries that project's label; its
+/// other label names a network of this stack's Compose file that is not external; and Docker has
+/// it under the name that file gives it. An external network, and one made by hand, fail at least
+/// one of these and are `Unproven`, or carry no label of the project and are not listed at all.
+///
+/// # Errors
+/// The message of Docker, or why its answer cannot be read. It can hold values of settings.
+pub(crate) fn project_networks(
+    stack: &Stack,
+    machine: &dyn Machine,
+) -> Result<Vec<ProjectNetwork>, String> {
+    let project = project(stack, machine)?;
+    let folder = stack.folder.file_name().and_then(|name| name.to_str());
+    let own_project = !project.name.is_empty() && folder == Some(project.name.as_str());
+    let filter = format!("label={PROJECT_LABEL}={}", project.name);
+    let listed = docker(
+        machine,
+        &[
+            "network",
+            "ls",
+            "--no-trunc",
+            "--filter",
+            &filter,
+            "--format",
+            "{{json .ID}}",
+        ],
+        LIMIT,
+    )?;
+    let mut networks = Vec::new();
+    for line in listed.stdout.lines().filter(|line| !line.is_empty()) {
+        let id: String = serde_json::from_str(line).map_err(|_| "Docker returned no network ID")?;
+        if !full_id(&id) {
+            return Err("Docker gave an invalid network ID".to_owned());
+        }
+        let inspected = docker(
+            machine,
+            &["network", "inspect", "--format", "{{json .}}", "--", &id],
+            LIMIT,
+        )?;
+        let inspected: InspectedNetwork = serde_json::from_str(inspected.stdout.trim())
+            .map_err(|_| "cannot read the answer of docker network inspect")?;
+        if inspected.id != id {
+            return Err("Docker described another network than the one asked for".to_owned());
+        }
+        let labels = inspected.labels.unwrap_or_default();
+        // Read from the network itself, not believed from the filter of the list.
+        let proven = own_project
+            && labels.get(PROJECT_LABEL) == Some(&project.name)
+            && labels
+                .get(NETWORK_LABEL)
+                .and_then(|key| project.networks.get(key))
+                .is_some_and(|spec| !spec.external && spec.name == inspected.name);
+        let state = if !proven {
+            NetworkState::Unproven
+        } else if inspected.containers.is_some_and(|all| !all.is_empty())
+            || !attached_containers(machine, &id)?.is_empty()
+        {
+            NetworkState::Attached
+        } else {
+            NetworkState::Free
+        };
+        networks.push(ProjectNetwork {
+            id,
+            name: inspected.name,
+            state,
+            labels,
+        });
+    }
+    Ok(networks)
+}
+
+/// The containers in a network, also the stopped ones, which the network itself may not list.
+fn attached_containers(machine: &dyn Machine, network: &str) -> Result<Vec<String>, String> {
+    let filter = format!("network={network}");
+    let rows = docker(
+        machine,
+        &[
+            "ps",
+            "-a",
+            "--no-trunc",
+            "--filter",
+            &filter,
+            "--format",
+            "{{.ID}}",
+        ],
+        LIMIT,
+    )?;
+    Ok(rows
+        .stdout
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+/// Removes one network by its full ID, without force.
+///
+/// # Errors
+/// The message of Docker, as when a container joined it a moment before.
+pub(crate) fn remove_network(machine: &dyn Machine, id: &str) -> Result<(), String> {
+    docker(machine, &["network", "rm", "--", id], LIMIT).map(drop)
 }
 
 /// Starts the stack as its files describe it now.
