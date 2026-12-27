@@ -157,6 +157,12 @@ describe("a stack", () => {
     expect(screen.getByText("Not checked")).toBeTruthy();
   });
 
+  it("shows the logo as its heading, with the name for who cannot see it", async () => {
+    await shown();
+    const heading = screen.getByRole("heading", { level: 1, name: "Orcargo" });
+    expect(heading.querySelector("svg")).toBeTruthy();
+  });
+
   it("shows the other stack", async () => {
     await shown();
     click(/blog/);

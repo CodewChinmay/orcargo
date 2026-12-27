@@ -51,9 +51,21 @@
   margin-bottom: 28px;
 }
 .brand {
-  font-size: 19px;
-  font-weight: 650;
-  letter-spacing: -0.03em;
+  line-height: 0;
+}
+h1.brand {
+  margin: 0;
+}
+.logo {
+  height: 32px;
+  fill: var(--oc-logo);
+}
+.logoDark,
+:root[data-mantine-color-scheme="dark"] .logoLight {
+  display: none;
+}
+:root[data-mantine-color-scheme="dark"] .logoDark {
+  display: inline;
 }
 .pageHead {
   display: flex;
@@ -1691,7 +1703,9 @@
   }
   .side .brand {
     padding: 0;
-    font-size: 17px;
+  }
+  .side .logo {
+    height: 28px;
   }
   .work {
     position: fixed;

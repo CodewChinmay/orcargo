@@ -1674,7 +1674,7 @@ describe("what uses the disk", () => {
     expect(await screen.findByText("86% used", undefined, { timeout: 15_000 })).toBeTruthy();
     expect(sent("GET disk").length).toBeGreaterThan(before);
     expect(sent("POST disk/look")).toHaveLength(1);
-    expect(screen.queryByText(/Docker is measuring/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/Docker is measuring/)).toBeNull());
   }, 20_000);
 
   it("follows a look that somebody else started, with the last answer below", async () => {
