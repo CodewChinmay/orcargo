@@ -5,20 +5,27 @@ ready, how the stack is doing, and brings it safely to another version.
 
 | Command | What it does | Changes anything? |
 |---|---|---|
+| `orcargo` | Set up or open the panel of the project you are in | Its own panel folder; `orcargo.yaml` if you agree |
 | `orcargo init` | Write a first `orcargo.yaml` from the Compose files of a folder | Adds that one file |
 | `orcargo config` | Is the settings file itself right? Needs no Docker and no env file | No |
 | `orcargo check` | Is this machine ready? Docker, memory, disk, ports, the Compose file, and settings still missing | No |
 | `orcargo status` | How is the stack now? Every service, the disk, the application, the last backup, the certificate and the last update | No |
 | `orcargo history` | Which version ran when, and how each update ended | No |
 | `orcargo disk` | What uses the disk of this machine: Docker's totals, and the images that no container uses, with those a stack still needs | No |
+| `orcargo backup` | Make a backup now with your own command, and check that a new one is reported | Runs that command |
+| `orcargo restore-drill` | Restore the latest backup of a catalogue app beside it, and look whether it answers | A test container and volume, removed after |
 | `orcargo update <version>` | Check, back up, migrate, start, and wait until the new version is healthy | Yes |
 | `orcargo rollback` | Go back to the version before the last update | Yes |
 | `orcargo install <version>` | The first start on a new server | Yes |
 | `orcargo deploy <version>` | From a laptop: send the files of a version, and update or install on the server | Yes |
 | `orcargo watch` | Look every minute, and tell a Telegram chat when a problem starts and when it is over | Sends messages |
-| `orcargo stacks` | The stacks of this machine: list, add and remove them | The list only |
+| `orcargo stacks` | The stacks of this machine: list, add and remove them, or make an app from a Compose file | The list; a new app gets its own folder |
+| `orcargo serve` | The panel for every stack of the machine, with accounts, apps and alerts | Yes, when somebody orders it |
 | `orcargo service` | Make `orcargo serve` start with the machine, with systemd or launchd | The service only |
 | `orcargo gateway` | Names such as `http://shop.localhost` or `https://shop.example.com` for your stacks, through one Caddy container | The gateway and its networks |
+| `orcargo tunnel` | Open a private database port of a server on your laptop, over SSH | No |
+| `orcargo preview` | Run the image of a GitHub pull request by itself | Its own containers |
+| `orcargo export`, `plan` | Write down what a stack declares, and compare it later | No |
 | `orcargo web` | A page in your browser: see, start, stop, update and go back, and read logs | Yes, when you click |
 
 ```text
@@ -64,7 +71,7 @@ brew install faridlab/tap/orcargo
 ```
 
 On a server, the script compares the checksum of the program and puts it in `/usr/local/bin`, or in `~/.local/bin` when you may not
-write there. `ORCARGO_VERSION=0.6.0` before `sh` takes that version.
+write there. `ORCARGO_VERSION=0.7.0` before `sh` takes that version.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/faridlab/orcargo/main/scripts/install.sh | sh
@@ -112,6 +119,7 @@ migrate, how to start.
 | Page | What is in it |
 |---|---|
 | [The settings file](docs/guide/settings.md) | `init`, `config`, completion in your editor, and every setting |
+| [Apps from the panel](docs/apps.md) | An app from an image, a Compose file or the catalogue: its updates, variables, backups and removal |
 | [Updates, and going back](docs/guide/updates.md) | The steps, what happens after a failure, and what your backup must get right |
 | [From a laptop to the server](docs/guide/servers.md) | `deploy`, and the first start on a new server |
 | [Alerts](docs/guide/alerts.md) | `watch` with Telegram, as a service of the system |
@@ -121,6 +129,10 @@ migrate, how to start.
 | [One program for all stacks](docs/guide/serve.md) | `serve`: the alerts and the panel for every stack of the list |
 | [People and keys](docs/guide/people.md) | Accounts, roles, keys for programs, and what to do when locked out |
 | [GitHub pull request previews](docs/guide/previews.md) | Verify an attested image and run it as an isolated preview |
+| [Restore drills](docs/guide/restore-drills.md) | Try the latest backup of a catalogue app without touching the app |
+| [A private database](docs/guide/tunnel.md) | `tunnel`: reach a database on a server that publishes no port |
+| [Compare a stack](docs/guide/manifest.md) | `export` and `plan` |
+| [From alerts to hotfixes](docs/guide/incident-response.md) | What may happen by itself after a log alert, and what a person approves |
 | [Good to know](docs/guide/good-to-know.md) | Exit codes, what is hidden in messages, override files, and what uses the disk |
 | [Design](docs/design.md) | How it is meant to work, and why |
 

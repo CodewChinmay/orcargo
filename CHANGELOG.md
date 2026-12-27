@@ -3,6 +3,66 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
+## [0.7.0] - 2026-12-27
+
+Apps from the panel, backups you can order and test, and a panel that is easier to read.
+
+**Before you upgrade:**
+
+- Once this version has opened the data folder, 0.6.0 cannot open its database any more. Keep a copy: stop `serve` first
+  (`systemctl stop orcargo.socket orcargo.service`, with `--user` for a service of your own; on a Mac `orcargo service remove`,
+  and install it again after), then copy the whole [data folder](https://github.com/faridlab/orcargo/blob/v0.7.0/docs/guide/stacks.md#the-data-folder).
+- **Breaking:** `orcargo` without a command no longer prints the help. In a terminal it sets up or opens the panel of the project
+  you are in; without a terminal it stops and says so. The help is `orcargo --help`.
+
+**Apps**
+
+- An owner makes an app in the panel: from a Docker image, or from a catalogue with PostgreSQL, MariaDB, Valkey, Uptime Kuma and
+  Gitea. `orcargo stacks compose` imports a Compose file in the terminal, and first shows what it would reach on the machine.
+  Each app is a folder of plain files that also runs with `docker compose`. See [apps](https://github.com/faridlab/orcargo/blob/v0.7.0/docs/apps.md).
+- Docker starts an app from an image or the catalogue again after the machine restarts. An app from an image with a tag can be
+  updated and can go back; Orcargo makes no backup of it, and says so.
+- An owner sets the variables of an app. A secret value is stored sealed and never shown again.
+- An owner removes an app by typing its name. One with a backup command always gets a verified final backup first. One without
+  is removed only after the owner confirms that there is no backup. Its files and volumes stay, and its own unused networks go.
+
+**Backups**
+
+- `orcargo backup`, and **Back up now** in the panel, run the new setting `backup.command` under the same lock as an update, and
+  check that a new backup is reported.
+- An owner can keep only the newest backups of a catalogue app, at least 2. Nothing is removed until a number is chosen, and
+  the backup needed to go back always stays.
+- `orcargo restore-drill` restores the latest backup of a catalogue app beside the running one and looks whether it answers.
+
+**Alerts**
+
+- An owner sets one Telegram bot and chat in the panel, and sends a test message. `serve` watches every app made in the panel
+  and tells that chat. **Problems** says when nobody is told.
+- `watch.logs` tells of errors in the logs of chosen services, in Telegram or to a webhook. See
+  [alerts](https://github.com/faridlab/orcargo/blob/v0.7.0/docs/guide/alerts.md#log-error-alerts).
+
+**The panel**
+
+- It has a new look, in light and dark. The menu shows how the work stands, a change shows its steps, and each screen says what to
+  do next.
+- A new screen **Disk**, and `orcargo disk`, show what Docker keeps on the machine, which images no container uses, and which of
+  those a stack still needs. They remove nothing.
+- "Shut out" is called "Block" in the panel.
+
+**In the terminal**
+
+- `orcargo` in a project folder sets up a panel for that project alone. `orcargo setup` adds another environment.
+  See [workspace](https://github.com/faridlab/orcargo/blob/v0.7.0/docs/guide/workspace.md).
+- `orcargo tunnel` opens a private database port of a server on your laptop, over SSH.
+- `orcargo preview start` runs the attested image of a GitHub pull request by itself, and `preview close` removes it once the pull
+  request is closed. See [previews](https://github.com/faridlab/orcargo/blob/v0.7.0/docs/guide/previews.md).
+- `orcargo export` and `orcargo plan` write down what a stack declares and compare it later, without values of settings.
+- The install script has `--check` and `--upgrade`, which asks before it replaces the program.
+  See [upgrading](https://github.com/faridlab/orcargo/blob/v0.7.0/docs/guide/upgrading.md).
+
+**Not proven yet:** a restart of a real machine, public certificates on a real server, alerts from the panel through the real
+Telegram, removing old backups on Linux, and browsers other than Chromium.
+
 ## [0.6.0] - 2026-12-26
 
 Names for stacks, on your own machine and on a server.

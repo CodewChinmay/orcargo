@@ -140,6 +140,17 @@ The design for managed apps is in [apps.md](apps.md).
   An app without a backup command, such as one made from an image, is removed only when the owner
   says in the request that there is no backup.
 
+Also in this release, beside the plan:
+
+- [x] **5.10** The panel redrawn around the state of a stack and what to do next, in light and dark. `page`
+- [x] **5.11** Back up now, alerts by Telegram for the apps of the panel, and updates for an app from an image, all from the
+  page. `server` `page`
+  *Missing:* a message through the real Telegram, and a restart of a real machine.
+- [x] **5.12** What uses the disk, and keeping only the newest backups of a catalogue app. `core` `page`
+- [x] **5.13** A panel for one project with `orcargo` alone; `tunnel`, `preview`, `export` and `plan`; alerts from logs, also to
+  a webhook; and the first part of the restore drill (7.3). `core`
+- [ ] **5.14** An app with an address leaves its network behind when it is removed, as the gateway is still in it. `gateway`
+
 ## 0.8.0: your code, built
 
 - [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
@@ -168,6 +179,7 @@ The design for managed apps is in [apps.md](apps.md).
 - [ ] **7.1** Backups on a schedule; one that fails or is missed is an alert. `core`
 - [ ] **7.2** The list of moments you can go back to, in the terminal and on the page. `core`
 - [ ] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
+  *Built for catalogue apps in 0.7.0, as a command. The result is not kept yet, and `status` does not show it.*
   *Proof:* the demo restores into a second container, and a broken backup is reported.
 - [ ] **7.4** `orcargo restore`, outside a rollback. It backs up first, and the person types the name of the app. `core`
   *Proof:* write a row, back up, write another, restore: the second row is gone, and the history says so.
@@ -178,6 +190,7 @@ The design for managed apps is in [apps.md](apps.md).
 
 - [ ] **8.1** Named tasks of an app, such as clearing a cache, from the terminal and the page; also at fixed times. `core`
 - [ ] **8.2** Alerts by webhook and email, beside Telegram; a message when a change ends. `core`
+  *A webhook exists since 0.7.0, for errors in logs only.*
 - [ ] **8.3** "Why?": exit code, out of memory, the last health check, the last lines, for a service that is not well. `core`
 - [ ] **8.4** Logs of a longer time and of all services together, and saving them. `server`
 - [ ] **8.5** Memory and processor limits for an app, and a page that shows what each app and the machine use now. `page`
@@ -204,7 +217,7 @@ The design for managed apps is in [apps.md](apps.md).
 
 ## Later, not planned yet
 
-A preview for every pull request, a temporary address without a domain, several copies of an app, moving in from another
+A preview for every pull request that is made by itself, a temporary address without a domain, several copies of an app, moving in from another
 panel, more ready-made apps, more languages for the panel.
 
 ## What we do not build
