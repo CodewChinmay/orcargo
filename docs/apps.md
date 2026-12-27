@@ -97,8 +97,10 @@ as a surprise:
   ok    backup archives  6 archives, 4.1 GB; all are kept, as no number was chosen
 ```
 
-An owner can choose to keep only the newest ones, per app, with `POST stacks/<id>/backups`
-([the API](api.md#post-stacksidbackups)). The password is asked again, and the choice is written
+An owner can choose to keep only the newest ones, per app: on the page of the app in the panel,
+under **Backups kept**, or with `POST stacks/<id>/backups` ([the API](api.md#post-stacksidbackups)).
+Everybody who may open the app reads there how many archives there are, how large they are, what
+is kept, and whether a backup left unfinished files. The password is asked again, and the choice is written
 into the activity. The fewest that can be chosen is 2: an archive is only known to be good once it
 was put back, so the one made a moment ago is never the only one.
 

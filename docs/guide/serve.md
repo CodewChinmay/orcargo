@@ -31,6 +31,7 @@ Sign in with your name and password, and the code of your authenticator app when
 |---|---|
 | Stacks | Every stack of the list, and at a glance which one is not well. Open one for [all that the page can do with it](browser.md) |
 | Addresses | Every [name of a stack](addresses.md) with its link and state, the gateway, and adding and removing names. Everybody reads; admins and owners change |
+| Disk | [What uses the disk](good-to-know.md#what-uses-the-disk) of the machine, as Docker said at the last look: how full it is, what images, containers, volumes and the build cache hold, and which unused image a stack still needs. Everybody reads the last look; operators and above start a new one. Nothing there removes anything. A disk line of a stack and a disk problem link to it |
 | Activity | What was done on the stacks and to the panel, newest first: who, what, when, and how it ended |
 | Problems | What the alerts see now, since when, how many messages wait, whether a stack is watched at all, and whether somebody is told. The menu has a mark when there are some |
 | People | Invite, change a role, reset, block, remove. For admins and owners |
