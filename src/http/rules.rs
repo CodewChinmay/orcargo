@@ -305,6 +305,9 @@ pub(crate) const ADDRESSES: &[Address] = &[
         |_| Endpoint::Stacks,
     ),
     (Method::GET, "problems", SEE, |_| Endpoint::Stacks),
+    // Reading the last look costs nothing. Taking one makes Docker measure every volume.
+    (Method::GET, "disk", SEE, |_| Endpoint::Stacks),
+    (Method::POST, "disk/look", OPERATE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/status", SEE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/history", SEE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/jobs", SEE, |_| Endpoint::Stacks),

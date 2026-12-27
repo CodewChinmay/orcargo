@@ -73,16 +73,9 @@ pub fn disk(
         || stack.folder.to_string_lossy().into_owned(),
         ToOwned::to_owned,
     );
-    let output = match machine.run("df", &["-Pk", &folder], QUICK) {
-        Ok(output) => output,
-        Err(error) => return Finding::new(LABEL, Outcome::Unknown, error.to_string()),
-    };
-    let Some((free, used)) = parse_df(&output.stdout) else {
-        return Finding::new(
-            LABEL,
-            Outcome::Unknown,
-            format!("cannot read the disk of {folder}"),
-        );
+    let Space { free, used, .. } = match space(machine, &folder) {
+        Ok(space) => space,
+        Err(why) => return Finding::new(LABEL, Outcome::Unknown, why),
     };
     let outcome = match least {
         Some(least) if free < least => Outcome::Fail,
@@ -99,16 +92,45 @@ pub fn disk(
     Finding::new(LABEL, outcome, detail)
 }
 
-/// The free space and the used percentage. Read from the right: a disk name can hold spaces.
-fn parse_df(text: &str) -> Option<(Bytes, u8)> {
+/// How full the disk under a folder is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Space {
+    /// All of it.
+    pub(crate) total: Bytes,
+    /// What is free for a program.
+    pub(crate) free: Bytes,
+    /// The used percentage, as `df` rounds it.
+    pub(crate) used: u8,
+}
+
+/// Asks `df` about the disk under a folder.
+///
+/// # Errors
+/// Why it is not known.
+pub(crate) fn space(machine: &dyn Machine, folder: &str) -> Result<Space, String> {
+    let output = machine
+        .run("df", &["-Pk", folder], QUICK)
+        .map_err(|error| error.to_string())?;
+    parse_df(&output.stdout).ok_or_else(|| format!("cannot read the disk of {folder}"))
+}
+
+/// Read from the right: a disk name can hold spaces.
+fn parse_df(text: &str) -> Option<Space> {
     let words: Vec<&str> = text.lines().nth(1)?.split_whitespace().collect();
     let percent = words.iter().position(|word| {
         word.strip_suffix('%')
             .is_some_and(|n| n.parse::<u8>().is_ok())
     })?;
     let used = words.get(percent)?.strip_suffix('%')?.parse().ok()?;
-    let free: u64 = words.get(percent.checked_sub(1)?)?.parse().ok()?;
-    Some((Bytes(free.checked_mul(1024)?), used))
+    let blocks = |back: usize| -> Option<Bytes> {
+        let blocks: u64 = words.get(percent.checked_sub(back)?)?.parse().ok()?;
+        Some(Bytes(blocks.checked_mul(1024)?))
+    };
+    Some(Space {
+        total: blocks(3)?,
+        free: blocks(1)?,
+        used,
+    })
 }
 
 /// Runs a command of the product; it is good when it succeeds.
@@ -322,7 +344,9 @@ mod tests {
     #[test]
     fn reads_the_disk_also_when_its_name_has_spaces() {
         let text = "Filesystem 1024-blocks Used Available Capacity Mounted on\n//nas/my share 1000 410 590 41% /mnt/my disk\n";
-        assert_eq!(parse_df(text), Some((Bytes(604_160), 41)));
+        let space = parse_df(text).unwrap();
+        assert_eq!((space.free, space.used), (Bytes(604_160), 41));
+        assert_eq!(space.total, Bytes(1_024_000));
         assert_eq!(parse_df("df: no such file\n"), None);
     }
 

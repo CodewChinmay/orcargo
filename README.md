@@ -10,6 +10,7 @@ ready, how the stack is doing, and brings it safely to another version.
 | `orcargo check` | Is this machine ready? Docker, memory, disk, ports, the Compose file, and settings still missing | No |
 | `orcargo status` | How is the stack now? Every service, the disk, the application, the last backup, the certificate and the last update | No |
 | `orcargo history` | Which version ran when, and how each update ended | No |
+| `orcargo disk` | What uses the disk of this machine: Docker's totals, and the images that no container uses, with those a stack still needs | No |
 | `orcargo update <version>` | Check, back up, migrate, start, and wait until the new version is healthy | Yes |
 | `orcargo rollback` | Go back to the version before the last update | Yes |
 | `orcargo install <version>` | The first start on a new server | Yes |
@@ -120,7 +121,7 @@ migrate, how to start.
 | [One program for all stacks](docs/guide/serve.md) | `serve`: the alerts and the panel for every stack of the list |
 | [People and keys](docs/guide/people.md) | Accounts, roles, keys for programs, and what to do when locked out |
 | [GitHub pull request previews](docs/guide/previews.md) | Verify an attested image and run it as an isolated preview |
-| [Good to know](docs/guide/good-to-know.md) | Exit codes, what is hidden in messages, override files |
+| [Good to know](docs/guide/good-to-know.md) | Exit codes, what is hidden in messages, override files, and what uses the disk |
 | [Design](docs/design.md) | How it is meant to work, and why |
 
 ## Help

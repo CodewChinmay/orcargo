@@ -96,6 +96,8 @@ const TABLE: &[Line] = &[
     line("GET", "stacks", From(Viewer, true)),
     line("GET", "stacks/*/services", From(Admin, false)),
     line("GET", "problems", From(Viewer, true)),
+    line("GET", "disk", From(Viewer, true)),
+    line("POST", "disk/look", From(Operator, true)),
     line("GET", "stacks/*/status", From(Viewer, true)),
     line("GET", "stacks/*/history", From(Viewer, true)),
     line("GET", "stacks/*/jobs", From(Viewer, true)),

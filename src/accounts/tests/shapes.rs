@@ -267,6 +267,9 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
         &ann,
         &json!({"name": "KEY"}),
     );
+    // The pretend Docker says nothing, so both show what is not known.
+    page.of("GET disk", "disk", &ann, &json!(null));
+    page.of("POST disk/look", "disk/look", &ann, &json!(null));
     page.alerts(&ann);
     page.addresses(&ann);
     page.settings(&ann);

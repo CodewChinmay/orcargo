@@ -25,7 +25,7 @@ use crate::report::Report;
 use crate::stacks::{Listed, State};
 use crate::store::Number;
 use crate::text::{self, ProgramText};
-use crate::{act, backup, check, compose, status, version, watch};
+use crate::{act, backup, check, compose, disk, status, version, watch};
 
 /// Pages that ask at the same time get one look: it runs Docker and the commands of the stack.
 const FRESH: Duration = Duration::from_secs(5);
@@ -258,6 +258,8 @@ pub struct Panel<M> {
     /// Set when this panel watches the apps made in it: whether it has a chat to tell of their
     /// problems.
     tells: Option<Tells>,
+    /// The last look at what uses the disk of the machine.
+    disk: disk::Kept,
 }
 
 /// Says whether somebody is told of problems in the apps made in the panel, at this moment.
@@ -317,6 +319,7 @@ impl<M: Machine + Sync> Panel<M> {
             data: None,
             addresses: None,
             tells: None,
+            disk: disk::Kept::default(),
         }
     }
 
@@ -330,6 +333,7 @@ impl<M: Machine + Sync> Panel<M> {
             data: None,
             addresses: None,
             tells: None,
+            disk: disk::Kept::default(),
         };
         panel.update(list, machine);
         panel
@@ -457,6 +461,14 @@ impl<M: Machine + Sync> Panel<M> {
             Some("problems") if parts.next().is_none() && ask.method == "GET" => {
                 return self.problems();
             }
+            Some("disk") => {
+                let look = match (ask.method, parts.next(), parts.next()) {
+                    ("GET", None, _) => false,
+                    ("POST", Some("look"), None) => true,
+                    _ => return Err(unknown()),
+                };
+                return self.disk(look);
+            }
             Some("stacks") => {}
             _ => return Err(unknown()),
         }
@@ -550,6 +562,44 @@ impl<M: Machine + Sync> Panel<M> {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|site| site.number != number);
+    }
+
+    /// What uses the disk of the machine, as the last look found it. Only `look` asks Docker, and
+    /// only when no look runs and the last one is not fresh: an open page reads, and starts nothing.
+    fn disk(&self, look: bool) -> Answer {
+        let sites = self.sites();
+        // Docker is the same for every stack, so the machine of any of them can ask it.
+        let machine = sites
+            .iter()
+            .find_map(|site| site.ready.as_ref().ok())
+            .map(|ready| &ready.machine)
+            .ok_or_else(|| {
+                refuse(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "no stack of this page can be used, so Docker cannot be asked from here; \
+                     run `orcargo disk` in a terminal",
+                )
+            })?;
+        if look {
+            let stacks: Vec<_> = sites
+                .iter()
+                .map(|site| disk::Of {
+                    number: site.number,
+                    name: &site.name,
+                    environment: &site.environment,
+                    stack: site
+                        .ready
+                        .as_ref()
+                        .ok()
+                        .map(|ready| (&ready.stack, &ready.machine as &dyn Machine)),
+                })
+                .collect();
+            self.disk
+                .look(machine.now(), || disk::look(machine, &stacks));
+        }
+        self.disk
+            .shown(machine.now())
+            .map_err(|error| refuse(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
     }
 
     /// What the alerts see, for every stack. It reads what the program that watches wrote down, and

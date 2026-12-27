@@ -233,6 +233,8 @@ the list of stacks; a page of folders has no addresses.
 | `PATCH settings` | owner | no | Require one, or stop requiring it. An owner without one of their own cannot require it |
 | `GET activity` | viewer | yes | Changes of every stack and of the panel, newest first; entries about people for admins only |
 | `GET problems` | viewer | yes | What the alerts see now, since when, and how many messages wait |
+| `GET disk` | viewer | yes | The last look at what uses the disk: Docker's totals and the images no container uses. Asks Docker nothing. Without the names of images for a viewer |
+| `POST disk/look` | operator | yes | Look now: Docker measures every image and volume. At most one at a time, and one in 60 seconds. Removes nothing |
 | `DELETE stacks/<id>` | admin | no | Take it off the list |
 | `POST apps/image` | owner | no | Use an image to make a stack. Requires a fresh confirmation |
 | `POST apps/catalogue` | owner | no | Use a catalogue entry to make a stack. Requires a fresh confirmation |
