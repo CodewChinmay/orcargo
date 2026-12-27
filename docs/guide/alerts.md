@@ -123,9 +123,10 @@ An [app made in the panel](../apps.md) has no `watch` part and no env file of yo
 every such app once a minute by itself, with the same rules as above, and tells one chat that an owner sets in the panel:
 
 1. Make a bot and find the chat as in steps 1 and 2 above.
-2. As an owner, give the panel the token and the chat (`POST alerts`, see [the API](../api.md#alerts-for-apps-made-in-the-panel)).
+2. As an owner, open **Settings** in the panel and choose **Set up alerts**. Give it the token and the chat. A program can use
+   `POST alerts` ([the API](../api.md#alerts-for-apps-made-in-the-panel)).
    Both are sealed in the database of the panel and are never shown again.
-3. Send a test message (`POST alerts/test`). When it does not arrive, the answer says what to do: a wrong token, a wrong
+3. Choose **Send a test message**. When it does not arrive, the answer says what to do: a wrong token, a wrong
    chat, a bot that was never started or is not in the group, or no way to Telegram from this machine.
 
 - **Without a chat the apps are watched all the same.** Problems shows what is wrong and says that nobody is told. What
