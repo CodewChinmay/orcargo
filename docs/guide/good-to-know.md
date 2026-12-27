@@ -48,4 +48,6 @@ Images that no container uses, the largest first (2):
 - **"Not of a stack in the list" does not mean unused.** The image may belong to another stack or program on the machine.
 - **Unknown is not zero.** What Docker did not say is shown as unknown. The disk itself is unknown when Docker runs in a
   virtual machine, as Docker Desktop does: its disk is not visible from outside.
+- The panel shows the same on its screen **Disk**, in the menu and behind the link "What uses the disk" at a disk line of a
+  stack or a disk problem. It shows the last look and when it was made; **Look now** starts a new one.
 - `orcargo disk --json` gives the same for a program, as `answer` of [`GET disk`](../api.md#what-uses-the-disk) shows it.
