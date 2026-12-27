@@ -149,7 +149,8 @@ Also in this release, beside the plan:
 - [x] **5.12** What uses the disk, and keeping only the newest backups of a catalogue app. `core` `page`
 - [x] **5.13** A panel for one project with `orcargo` alone; `tunnel`, `preview`, `export` and `plan`; alerts from logs, also to
   a webhook; and the first part of the restore drill (7.3). `core`
-- [ ] **5.14** An app with an address leaves its network behind when it is removed, as the gateway is still in it. `gateway`
+- [x] **5.14** The network of an app with an address goes with the app: the gateway leaves it first, when nothing else is in
+  it. `gateway`
 
 ## 0.8.0: your code, built
 

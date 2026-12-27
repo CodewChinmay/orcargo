@@ -669,6 +669,19 @@ fn networks(machine: &dyn Machine) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// The full number of the gateway of Orcargo's, running or not; nothing when there is none, or when
+/// the container of that name is somebody else's.
+///
+/// # Errors
+/// What Docker says.
+pub(crate) fn id(machine: &dyn Machine) -> Result<Option<String>, String> {
+    let (rows, _) = containers(machine)?;
+    Ok(rows
+        .into_iter()
+        .find(|row| row.name == NAME && !row.mark.is_empty())
+        .map(|row| row.id))
+}
+
 /// The networks that Compose made for a project.
 ///
 /// # Errors

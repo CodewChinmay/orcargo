@@ -7,14 +7,14 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 use crate::backup::{self, BackupError};
-use crate::compose::NetworkState;
+use crate::compose::{NetworkState, ProjectNetwork};
 use crate::config::Stack;
-use crate::gateway::docker as gateway;
+use crate::gateway::{docker as gateway, way};
 use crate::history;
 use crate::machine::Machine;
 use crate::probe::{self, message_of};
 use crate::update::Person;
-use crate::{compose, settings::Settings};
+use crate::{compose, lock, settings::Settings};
 
 #[derive(Debug, Error)]
 pub(crate) enum Error {
@@ -141,12 +141,18 @@ pub(crate) fn remove(
 /// network that stays is said and never fails the removal: the containers are gone by now, and an
 /// empty network costs nothing. Nothing is forced, so Docker itself refuses a network that a
 /// running container joined in the meantime.
+///
+/// The gateway is in the network of an app that has an address. It leaves one that holds nothing
+/// but the gateway: by then no address can lead there.
 fn remove_networks(
     stack: &Stack,
     machine: &dyn Machine,
     person: &mut dyn Person,
     settings: &Settings,
 ) {
+    // Keeps the gateway from joining a network again between its leaving and the removal. Where it
+    // cannot be held, Docker refuses to remove a network that was joined, and it stays.
+    let _hold = machine.hold(&lock::step_file(stack), way::JOINING);
     let networks = match compose::project_networks(stack, machine) {
         Ok(networks) => networks,
         Err(error) => {
@@ -166,18 +172,47 @@ fn remove_networks(
                 "The network {name} stays: nothing shows that Compose made it for this app alone."
             ),
             _ if gateways => format!("The network {name} stays: it is the gateway's."),
-            NetworkState::Attached => format!(
-                "The network {name} stays: a container is still attached to it. When nothing uses it any more, `docker network rm {name}` removes it."
-            ),
-            NetworkState::Free => match compose::remove_network(machine, &network.id) {
-                Ok(()) => format!("Network {name} removed."),
+            NetworkState::Attached => match gateway_leaves(machine, &network) {
+                Ok(true) => remove_network(machine, &network, &name, settings),
+                Ok(false) => format!(
+                    "The network {name} stays: a container is still attached to it. When nothing uses it any more, `docker network rm {name}` removes it."
+                ),
                 Err(error) => format!(
-                    "The network {name} could not be removed and stays: {}",
+                    "The network {name} stays: the gateway could not leave it: {}",
                     message_of(settings, &error)
                 ),
             },
+            NetworkState::Free => remove_network(machine, &network, &name, settings),
         };
         person.show(&line);
+    }
+}
+
+/// Takes the gateway out of a network that holds nothing else. Says whether it did; with any other
+/// container in the network, nothing is touched.
+fn gateway_leaves(machine: &dyn Machine, network: &ProjectNetwork) -> Result<bool, String> {
+    let Some(gateway) = gateway::id(machine)? else {
+        return Ok(false);
+    };
+    if network.attached.iter().any(|one| *one != gateway) {
+        return Ok(false);
+    }
+    gateway::disconnect(machine, &network.name)?;
+    Ok(true)
+}
+
+fn remove_network(
+    machine: &dyn Machine,
+    network: &ProjectNetwork,
+    name: &str,
+    settings: &Settings,
+) -> String {
+    match compose::remove_network(machine, &network.id) {
+        Ok(()) => format!("Network {name} removed."),
+        Err(error) => format!(
+            "The network {name} could not be removed and stays: {}",
+            message_of(settings, &error)
+        ),
     }
 }
 
@@ -193,17 +228,21 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use super::*;
     use crate::config;
-    use crate::machine::{Output, RunError};
+    use crate::machine::{Held, Output, RunError};
 
     const WITH_BACKUP: &str =
         "    backup: {max_age: 1d, last_backup_command: ./last.sh, command: ./backup.sh}\n";
 
     /// A machine with one app of two containers, which remembers what was done to it.
+    #[allow(
+        clippy::struct_excessive_bools,
+        reason = "each one is a separate thing that goes wrong"
+    )]
     #[derive(Default)]
     struct Host {
         folder: String,
@@ -220,6 +259,13 @@ mod tests {
         no_list: bool,
         /// Docker refuses to remove a network.
         network_stays: bool,
+        /// The mark of the container that has the gateway's name, when there is one.
+        gateway: Option<&'static str>,
+        /// The gateway cannot leave a network.
+        gateway_stays: bool,
+        /// What was held while Docker was told to change something about a network.
+        holds: Mutex<Vec<String>>,
+        held: Arc<Mutex<Option<String>>>,
         did: Mutex<Vec<String>>,
         files: Mutex<BTreeMap<String, String>>,
         history: Mutex<String>,
@@ -261,6 +307,19 @@ mod tests {
         }
     }
 
+    /// The step file while it is held.
+    struct Hold(Arc<Mutex<Option<String>>>);
+
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            *self.0.lock().unwrap() = None;
+        }
+    }
+
+    fn gateway_id() -> String {
+        "9".repeat(64)
+    }
+
     impl Machine for Host {
         fn run(&self, program: &str, args: &[&str], _: Duration) -> Result<Output, RunError> {
             let line = format!("{program} {}", args.join(" "));
@@ -296,6 +355,21 @@ mod tests {
                     String::new()
                 });
             }
+            if line.contains("{{json .Names}}") {
+                let row = self.gateway.map(|mark| {
+                    let mut fields = [""; 14];
+                    let id = gateway_id();
+                    fields[..3].copy_from_slice(&[gateway::NAME, &id, "running"]);
+                    fields[8] = mark;
+                    fields.map(|field| format!("\"{field}\"")).join("\t")
+                });
+                return good(row.unwrap_or_default());
+            }
+            if line.contains("inspect --type container") {
+                // It is still in the network that it could not leave.
+                let mark = self.gateway.unwrap_or_default();
+                return good(format!("\"{mark}\"\t{}_default,\n", self.project()));
+            }
             if line.contains("ps -a") {
                 let other = if self.shared {
                     "/srv/other"
@@ -312,6 +386,16 @@ mod tests {
                 return good("1800000000\n".to_owned());
             }
             self.did.lock().unwrap().push(line.clone());
+            if line.starts_with("docker network") {
+                let held = self.held.lock().unwrap().clone();
+                self.holds.lock().unwrap().push(held.unwrap_or_default());
+            }
+            if line.starts_with("docker network disconnect") && self.gateway_stays {
+                return Ok(Output {
+                    stderr: "the daemon is busy".to_owned(),
+                    ..Output::default()
+                });
+            }
             if line.starts_with("docker network rm") && self.network_stays {
                 return Ok(Output {
                     stderr: "network has active endpoints".to_owned(),
@@ -368,6 +452,11 @@ mod tests {
         }
         fn locked(&self, _: &Path) -> bool {
             false
+        }
+        fn hold(&self, path: &Path, _: Duration) -> std::io::Result<Option<Held>> {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            *self.held.lock().unwrap() = Some(name.to_owned());
+            Ok(Some(Box::new(Hold(Arc::clone(&self.held)))))
         }
         fn wait(&self, _: Duration) {}
         fn exists(&self, path: &Path) -> bool {
@@ -616,6 +705,75 @@ mod tests {
             assert!(said.contains(&line), "{line}\n{said}");
         }
         assert!(!said.contains("removed."), "{said}");
+    }
+
+    /// An app whose only network holds the container of the gateway's name, with this mark, and
+    /// these others.
+    fn with_address(test: &str, mark: &'static str, others: &[&str]) -> (Stack, Host, String) {
+        let (stack, host) = app(test, "");
+        let project = host.project().to_owned();
+        let own = format!("{project}_default");
+        let inside: Vec<String> = others
+            .iter()
+            .map(|id| (*id).to_owned())
+            .chain([gateway_id()])
+            .map(|id| format!(r#""{id}":{{}}"#))
+            .collect();
+        let inside = format!("{{{}}}", inside.join(","));
+        let mut host = host.with_networks(
+            &format!(r#"{{"default":{{"name":"{own}"}}}}"#),
+            vec![net('1', &own, &project, "default", &inside)],
+        );
+        host.gateway = Some(mark);
+        (stack, host, own)
+    }
+
+    #[test]
+    fn the_gateway_leaves_the_network_of_an_app_with_an_address_and_the_network_goes() {
+        let (stack, host, own) = with_address("address", "/srv/data", &[]);
+        let mut told = Told::default();
+        remove(&stack, &host, &mut told, "site", true).unwrap();
+        let mut all = gone();
+        all.push(format!(
+            "docker network disconnect -- {own} {}",
+            gateway::NAME
+        ));
+        all.push(network_gone('1'));
+        assert_eq!(host.did(), all);
+        // The gateway joins only while nobody holds this file, so it cannot come back in between.
+        assert_eq!(*host.holds.lock().unwrap(), ["step.lock", "step.lock"]);
+        assert_eq!(*host.held.lock().unwrap(), None);
+        assert!(told.0.contains(&format!("Network {own} removed.")));
+        assert!(removed(&stack, &host));
+    }
+
+    #[test]
+    fn the_gateway_stays_where_another_container_is_and_a_foreign_one_of_its_name_is_not_touched() {
+        for (test, mark, others) in [
+            ("address-shared", "/srv/data", &["f00"][..]),
+            ("address-foreign", "", &[]),
+        ] {
+            let (stack, host, own) = with_address(test, mark, others);
+            let mut told = Told::default();
+            remove(&stack, &host, &mut told, "site", true).unwrap();
+            assert_eq!(host.did(), gone());
+            let line = format!("The network {own} stays: a container is still attached");
+            assert!(told.0.concat().contains(&line), "{:?}", told.0);
+            assert!(removed(&stack, &host));
+        }
+    }
+
+    #[test]
+    fn a_gateway_that_cannot_leave_is_said_and_fails_nothing() {
+        let (stack, mut host, own) = with_address("address-stuck", "/srv/data", &[]);
+        host.gateway_stays = true;
+        let mut told = Told::default();
+        remove(&stack, &host, &mut told, "site", true).unwrap();
+        assert!(!host.did().contains(&network_gone('1')));
+        let line =
+            format!("The network {own} stays: the gateway could not leave it: the daemon is busy");
+        assert!(told.0.contains(&line), "{:?}", told.0);
+        assert!(removed(&stack, &host));
     }
 
     #[test]
