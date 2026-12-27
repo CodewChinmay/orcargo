@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { answerOf, type Method, Refused, request } from "../api";
+import { Logo } from "../Logo";
 import s from "../page.module.css";
 import { Button } from "../parts";
 import type { Arrival } from "./arrival";
@@ -33,7 +34,9 @@ export function Door({ title, children }: { title: string; children: ReactNode }
   }, [title]);
   return (
     <main className={s.door}>
-      <p className={s.brand}>Orcargo</p>
+      <p className={s.brand}>
+        <Logo />
+      </p>
       <div className={s.keyForm}>
         <h1 className={s.title}>{title}</h1>
         {children}

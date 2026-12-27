@@ -392,6 +392,9 @@ name that waits for a certificate, on a thread of its own.
   well. And the page brings its own font, Inter, as one file with Latin letters only (`webapp/page/app.woff2`); other scripts
   fall back to the font of the system. The program serves that file itself, and the rule for the browser allows fonts from the
   page's own address only (`font-src 'self'`), so the page still asks nothing of the internet.
+- **The logo** is drawn into the page (`webapp/src/orcargo/Logo.tsx`) from the files in `assets/logo/`, one drawing for a light
+  page and one for a dark. The icon of the tab is written inside `index.html`, as the rule for the browser allows no picture
+  from an address (`img-src data:`). When the logo changes, change these two and build the page again.
 - **One motif, a line with marks:** the menu, the stages of a change and the activity are drawn with it. A stage is shown only
   when the output of the change or the history says it; the page never guesses how far a change is.
 - **The menu asks once more:** the panel reads the activity every 30 seconds on every screen, to say in the menu whether a

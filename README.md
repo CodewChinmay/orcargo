@@ -1,5 +1,10 @@
 # Orcargo
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/orcargo-logo-horizontal-dark.svg">
+  <img src="assets/logo/orcargo-logo-horizontal-light.svg" alt="Orcargo" height="64">
+</picture>
+
 One small program that sits beside a Docker Compose stack, on a server or a laptop. It tells you whether the machine is
 ready, how the stack is doing, and brings it safely to another version.
 

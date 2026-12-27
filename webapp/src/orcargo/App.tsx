@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { api, setKey } from "./api";
+import { Logo } from "./Logo";
 import s from "./page.module.css";
 import { addressesOf } from "./panel/states";
 import { StackView } from "./StackView";
@@ -19,7 +20,9 @@ export function App() {
   return (
     <main className={s.page}>
       <header className={s.head}>
-        <h1 className={s.brand}>Orcargo</h1>
+        <h1 className={s.brand}>
+          <Logo />
+        </h1>
         <nav className={s.tabs} aria-label="Stacks">
           {all.map((one) => (
             <button

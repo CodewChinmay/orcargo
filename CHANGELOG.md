@@ -44,7 +44,7 @@ Apps from the panel, backups you can order and test, and a panel that is easier 
 
 **The panel**
 
-- It has a new look, in light and dark. The menu shows how the work stands, a change shows its steps, and each screen says what to
+- It has a new look, in light and dark, and Orcargo has a logo. The menu shows how the work stands, a change shows its steps, and each screen says what to
   do next.
 - A new screen **Disk**, and `orcargo disk`, show what Docker keeps on the machine, which images no container uses, and which of
   those a stack still needs. They remove nothing.

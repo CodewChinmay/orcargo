@@ -12,6 +12,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { api, send } from "../api";
+import { Logo } from "../Logo";
 import s from "../page.module.css";
 import { Button } from "../parts";
 import { type Look, useLook } from "../useLook";
@@ -255,7 +256,9 @@ export function Shell({
   return (
     <div className={s.shell}>
       <header className={s.side}>
-        <p className={s.brand}>Orcargo</p>
+        <p className={s.brand}>
+          <Logo />
+        </p>
         <nav aria-label="Menu" className={s.nav}>
           {/* Daily work, one after the other: how the stacks are, what is wrong, what was done about it. */}
           <div className={s.work} data-behind={menu || undefined}>

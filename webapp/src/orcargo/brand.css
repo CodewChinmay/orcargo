@@ -8,9 +8,12 @@
   --oc-accent: #0a5a6e;
   --oc-accent-hover: #084a5b;
   --oc-on-accent: #ffffff;
+  /* The logo has its own ink, the one of the files in assets/logo/. */
+  --oc-logo: #0a1a2a;
 }
 :root[data-mantine-color-scheme="dark"] {
   --oc-accent: #62c3d6;
   --oc-accent-hover: #86d2e1;
   --oc-on-accent: #0b1418;
+  --oc-logo: #ffffff;
 }
