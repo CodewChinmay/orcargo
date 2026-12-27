@@ -610,6 +610,8 @@ impl<M: Machine + Sync> Panel<M> {
         let mut panel_tells = None;
         let all: Vec<_> = sites
             .iter()
+            // A removed app has nothing left to watch, and is no stack without a `watch` part either.
+            .filter(|site| !site.removed())
             .map(|site| {
                 let trouble = site
                     .trouble
@@ -654,6 +656,12 @@ impl<M: Machine + Sync> Panel<M> {
 }
 
 impl<M: Machine + Sync> Site<M> {
+    /// Whether it is an app made in the panel whose containers were removed there.
+    fn removed(&self) -> bool {
+        let ready = self.ready.as_ref();
+        self.managed && ready.is_ok_and(|ready| act::removed(&ready.stack, &ready.machine))
+    }
+
     fn overview(&self) -> serde_json::Value {
         let ready = self.ready.as_ref().ok();
         let version = ready.and_then(|ready| {
@@ -675,7 +683,7 @@ impl<M: Machine + Sync> Site<M> {
         if let Some(fields) = overview.as_object_mut() {
             if self.managed {
                 fields.insert("managed".to_owned(), json!(true));
-                if ready.is_some_and(|ready| act::removed(&ready.stack, &ready.machine)) {
+                if self.removed() {
                     fields.insert("removed".to_owned(), json!(true));
                 }
             }

@@ -836,6 +836,42 @@ fn an_app_without_a_backup_is_removed_only_when_the_owner_says_that_there_is_non
 }
 
 #[test]
+fn a_removed_app_stays_in_the_list_with_its_mark_and_leaves_the_problems() {
+    let folder = Folder::new();
+    let (panel, _) = panel_of_an_app(&folder, "");
+    let caller = crate::asker::Caller::new(ann(), Viewer);
+    let get = |path: &str| -> Value {
+        let ask = crate::panel::Ask {
+            caller: &caller,
+            method: "GET",
+            path,
+            query: "",
+            body: "",
+        };
+        serde_json::from_str(&panel.answer(ask).unwrap()).unwrap()
+    };
+    assert_eq!(get("stacks")[0].get("removed"), None);
+    assert_eq!(get("problems")[0]["number"], 3);
+
+    // What the removal writes when the containers are gone.
+    let marks = crate::history::folder(&panel.sites()[0].ready.as_ref().ok().unwrap().stack);
+    std::fs::create_dir_all(&marks).unwrap();
+    std::fs::write(marks.join("removed"), "1800000000").unwrap();
+
+    // The list keeps it, so that the activity can still open its changes; the page hides it.
+    let stacks = get("stacks");
+    assert_eq!(stacks[0]["number"], 3);
+    assert_eq!(stacks[0]["removed"], true);
+    // Nothing of it is left to watch: it is no line of the problems, not even an unwatched one.
+    assert_eq!(get("problems"), json!([]));
+    // It cannot be removed a second time.
+    let again = panel
+        .remove_app(Number(3), &ann(), "site".to_owned(), true)
+        .unwrap_err();
+    assert_eq!(again.status, 409, "{}", again.message);
+}
+
+#[test]
 fn an_app_with_a_backup_command_refuses_a_removal_that_asks_for_none() {
     let folder = Folder::new();
     let backup =

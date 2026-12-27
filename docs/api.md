@@ -471,7 +471,13 @@ file, when the request comes and again under the lock of the change:
   only inside the containers is lost. The job is named `Remove app without a backup` in the list of
   changes, with who asked.
 
-Files and volumes stay in both cases.
+Files and volumes stay in both cases. The networks that Compose made for the app go after its
+containers when nothing is attached to them. One that stays is a line of the job, such as
+`The network <name> stays: a container is still attached to it. …`, and the job still ends well.
+
+Afterwards the app is still in `GET stacks`, with `"removed": true`, so that its changes can be
+opened; the page leaves such an entry out of its list. `GET problems` has no entry for it. Asking
+for its removal again answers `409`.
 
 ```json request
 {"name":"database"}
@@ -745,7 +751,8 @@ When no stack of the page can be used, Docker cannot be asked from the panel, an
 ## The stacks
 
 `stacks`, `stacks/<id>/...` and `problems` answer as for `orcargo web`; their shapes are typed in
-`webapp/src/orcargo/api.ts`. A stack created by Orcargo includes `"managed": true` in the list.
+`webapp/src/orcargo/api.ts`. A stack created by Orcargo includes `"managed": true` in the list, and
+`"removed": true` once its containers were removed in the panel; then `problems` leaves it out.
 
 Each entry of `problems` that is watched has `told`: whether somebody is told when it has a problem. An app made in the
 panel is watched without a `watch` part, and has `"told": false` until `POST alerts` sets a chat. A stack that is not to be

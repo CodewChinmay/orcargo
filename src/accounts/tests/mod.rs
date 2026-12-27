@@ -94,8 +94,9 @@ impl Machine for Pretend {
         false
     }
     fn wait(&self, _: Duration) {}
-    fn exists(&self, _: &Path) -> bool {
-        false
+    fn exists(&self, path: &Path) -> bool {
+        // Only the mark of a removed app is looked for on the disk; a test writes it there.
+        path.ends_with("removed") && path.exists()
     }
     fn port_in_use(&self, _: &str, _: u16) -> bool {
         false

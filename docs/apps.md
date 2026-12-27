@@ -157,6 +157,17 @@ one. The page says so, and removes it only after you tick **I know that there is
 type its name. What is stored only inside its containers is lost then. The change is listed as
 **Remove app without a backup**, with who asked.
 
-A removal that was interrupted goes on when it is ordered again, without a second backup. The
-active stack list drops the app after successful removal, and the activity still links to the job.
+A removal that was interrupted goes on when it is ordered again, without a second backup.
 Its files, volumes and the backups that were made stay on the host.
+
+After the containers, Orcargo removes the networks that Compose made for this app, such as
+`<project>_default`, when nothing is attached to them. A network that another container is still
+in, running or stopped, stays, and so does the gateway's and any network the app only used
+(`external`). The job says which network stayed and why; that never makes the removal fail.
+Remove such a network yourself with `docker network rm <name>` once nothing uses it.
+
+A removed app stays on the list of stacks, marked as removed. The page leaves it out of **Stacks**
+and of **Problems**, and the activity still opens its changes. `orcargo stacks` in the terminal
+still shows it; `orcargo stacks remove <number>` takes it off the list for good. It is no longer
+watched, tells nobody, and cannot be started, updated or removed again. Its name is free: a new
+app may have the same name, as an app's folder and Compose project never come from its name.
