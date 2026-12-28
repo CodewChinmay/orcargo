@@ -14,6 +14,7 @@ use crate::gateway::way;
 use crate::history::{self, Ending, Event, History, HistoryError, Kind};
 use crate::machine::{Held, Machine};
 use crate::probe::{self, message_of};
+use crate::progress::{Artifact, ReleaseRef, Stage};
 use crate::report::{Outcome, Report};
 use crate::retention::{self, New};
 use crate::settings::Settings;
@@ -107,6 +108,12 @@ pub trait Person {
     fn asker(&self) -> Option<Asker> {
         None
     }
+    /// A deployment reached this part.
+    fn stage(&mut self, _stage: Stage) {}
+    /// Which release a deployment brings.
+    fn release(&mut self, _release: &ReleaseRef) {}
+    /// Whether what runs after a deployment is what was reviewed.
+    fn artifact(&mut self, _seen: Artifact) {}
 }
 
 struct Change<'a> {
