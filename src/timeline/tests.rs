@@ -155,8 +155,8 @@ fn one_deployment_is_one_entry_and_the_server_says_how_it_ended() {
     let entry = &timeline.entries[0];
     assert_eq!((entry.started, entry.finished), (1_003, Some(1_023)));
     assert_eq!(entry.origin, Origin::Terminal);
-    // What this side saw is still said, beside the ending.
-    assert_eq!(entry.message.as_deref(), Some(LOST));
+    // The connection was lost here, and that is over: the server finished it.
+    assert_eq!(entry.message, None);
     let recovery = timeline.recovery.as_ref().unwrap();
     assert_eq!(recovery.active.as_deref(), Some("1.2.0"));
     assert_eq!(recovery.settled, Some(true));

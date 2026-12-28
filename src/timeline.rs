@@ -519,6 +519,10 @@ fn of_attempt(attempt: &Attempt, job: Option<&Job>, open: Ending) -> Entry {
     };
     let may_go_on = matches!(ending, Ending::Running | Ending::Unknown);
     let own = Some(&attempt.message).filter(|message| !message.is_empty());
+    // What went wrong here, such as a lost connection, is over once the server says that it worked.
+    let seen_here = job
+        .and_then(|job| job.problem.as_ref())
+        .filter(|_| ending != Ending::Succeeded);
     Entry {
         kind: match attempt.kind {
             Change::Update => Kind::Update,
@@ -531,7 +535,7 @@ fn of_attempt(attempt: &Attempt, job: Option<&Job>, open: Ending) -> Entry {
         started: attempt.started,
         finished: attempt.finished,
         ending,
-        message: own.or(job.and_then(|job| job.problem.as_ref())).cloned(),
+        message: own.or(seen_here).cloned(),
         by: job
             .and_then(|job| job.by.clone())
             .or_else(|| attempt.by.clone()),
