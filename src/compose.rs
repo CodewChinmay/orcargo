@@ -230,6 +230,49 @@ fn override_file(file: &Path, machine: &dyn Machine) -> Option<PathBuf> {
     .find(|path| machine.exists(path))
 }
 
+/// A digest of an image, in the one form that is compared.
+pub(crate) fn digest(text: &str) -> Option<String> {
+    let number = text.strip_prefix("sha256:")?;
+    (number.len() == 64 && number.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| text.to_owned())
+}
+
+/// The digests in what Docker calls `RepoDigests`: under which a registry gave the image. This is the
+/// digest of the whole index, and never the identifier that Docker itself gives an image.
+pub(crate) fn repository_digests(names: &[String]) -> BTreeSet<String> {
+    names
+        .iter()
+        .filter_map(|name| digest(name.split_once('@')?.1))
+        .collect()
+}
+
+/// The digests of an image on this machine; none when it is not here or did not come from a registry.
+pub(crate) fn digests(machine: &dyn Machine, image: &str) -> BTreeSet<String> {
+    let args = [
+        "image",
+        "inspect",
+        "--format",
+        "{{json .RepoDigests}}",
+        "--",
+        image,
+    ];
+    let names: Option<Vec<String>> = machine
+        .run("docker", &args, LIMIT)
+        .ok()
+        .filter(|output| output.success)
+        // Docker writes `null` for an image without any.
+        .and_then(|output| serde_json::from_str(&output.stdout).ok());
+    repository_digests(&names.unwrap_or_default())
+}
+
+/// Fetches the image of one service.
+///
+/// # Errors
+/// The message of Docker. It can hold values of settings.
+pub(crate) fn pull(stack: &Stack, machine: &dyn Machine, service: &str) -> Result<(), String> {
+    compose(stack, machine, &["pull", "--quiet", service], START_LIMIT).map(drop)
+}
+
 /// What `up` would do with networks, in Compose's words, without doing it.
 ///
 /// # Errors

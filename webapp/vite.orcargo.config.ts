@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, searchForWorkspaceRoot } from "vite";
 
 const page = path.resolve(import.meta.dirname, "page");
 const inter = path.resolve(import.meta.dirname, "node_modules/@fontsource-variable/inter");
@@ -46,5 +46,13 @@ export default defineConfig({
       },
     },
   },
-  server: { proxy: { "/api": "http://127.0.0.1:7410" } },
+  server: {
+    fs: {
+      allow: [
+        searchForWorkspaceRoot(import.meta.dirname),
+        path.resolve(import.meta.dirname, "../assets/logo"),
+      ],
+    },
+    proxy: { "/api": "http://127.0.0.1:7410" },
+  },
 });

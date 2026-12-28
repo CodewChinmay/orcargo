@@ -170,6 +170,11 @@ pub trait Machine {
     /// Whether this program itself was started with a variable of this name.
     fn has_variable(&self, name: &str) -> bool;
 
+    /// The value of a variable that this program itself was started with.
+    fn variable(&self, _name: &str) -> Option<String> {
+        None
+    }
+
     /// Whether another program holds this file locked now.
     fn locked(&self, path: &Path) -> bool;
 
@@ -610,6 +615,10 @@ impl Machine for Local {
 
     fn has_variable(&self, name: &str) -> bool {
         std::env::var_os(name).is_some()
+    }
+
+    fn variable(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
     }
 
     fn locked(&self, path: &Path) -> bool {

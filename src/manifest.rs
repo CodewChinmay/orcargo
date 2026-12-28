@@ -11,6 +11,7 @@ use thiserror::Error;
 use crate::config::Stack;
 use crate::image_app::Reference;
 use crate::machine::Machine;
+use crate::release::source::variables;
 use crate::settings::Settings;
 use crate::{compose, probe};
 
@@ -155,6 +156,17 @@ impl Manifest {
                 .collect(),
             variables: settings.names().map(str::to_owned).collect(),
         })
+    }
+
+    /// The inventory of a declared Compose model from anywhere. No env file belongs to it, so its variables
+    /// are the ones that the model reads.
+    pub(crate) fn declared(compose: &str) -> Result<Self, Error> {
+        let model: Value = serde_json::from_str(compose).map_err(|_| Error::Compose)?;
+        let names: String = variables(&model)
+            .into_iter()
+            .map(|name| name + "=\n")
+            .collect();
+        Self::from_model(compose, &Settings::parse(&names))
     }
 
     /// Reads the exported baseline, using the current manifest format.
@@ -382,15 +394,15 @@ fn mount(value: &Value) -> Option<Mount> {
 #[derive(Debug, Serialize)]
 pub struct Plan<'a> {
     format: u32,
-    changes: Vec<Change<'a>>,
-    unresolved: BTreeMap<&'a str, Vec<Field>>,
-    variables_added: Vec<&'a str>,
-    variables_removed: Vec<&'a str>,
+    pub(crate) changes: Vec<Change<'a>>,
+    pub(crate) unresolved: BTreeMap<&'a str, Vec<Field>>,
+    pub(crate) variables_added: Vec<&'a str>,
+    pub(crate) variables_removed: Vec<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "change", rename_all = "snake_case")]
-enum Change<'a> {
+pub(crate) enum Change<'a> {
     Added {
         service: &'a str,
     },
@@ -403,13 +415,29 @@ enum Change<'a> {
     },
 }
 
-#[derive(Debug, Serialize)]
+/// A part of a service that can differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Field {
+pub enum Field {
+    /// Its image.
     Image,
+    /// The ports it opens.
     Ports,
+    /// Its volumes and folders.
     Mounts,
+    /// The names of its variables.
     Variables,
+}
+
+impl Field {
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::Image => "image",
+            Self::Ports => "ports",
+            Self::Mounts => "mounts",
+            Self::Variables => "variables",
+        }
+    }
 }
 
 #[cfg(test)]

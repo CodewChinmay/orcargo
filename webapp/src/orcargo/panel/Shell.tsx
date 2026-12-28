@@ -5,6 +5,7 @@ import {
   IconMenu2,
   IconSettings,
   IconStack2,
+  IconTerminal2,
   IconUserCircle,
   IconUsers,
   IconWorld,
@@ -19,7 +20,10 @@ import { type Look, useLook } from "../useLook";
 import { Account } from "./Account";
 import { Activity } from "./Activity";
 import { Addresses } from "./Addresses";
+import { Commands } from "./Commands";
 import { Disk } from "./Disk";
+import { EnvironmentPage } from "./environment/EnvironmentPage";
+import { useObservations } from "./environment/observations";
 import type { SignOut } from "./Panel";
 import { People } from "./People";
 import { Problems } from "./Problems";
@@ -28,6 +32,7 @@ import { Settings } from "./Settings";
 import { StackPage, Stacks, type Tallied } from "./Stacks";
 import { atLeast } from "./session";
 import type { ActivityPage, Me, Watch } from "./types";
+import type { Workspace } from "./Workspace";
 
 /** How often the page looks at the list of stacks and at what the alerts see. */
 export const LIST_EVERY = 30_000;
@@ -35,6 +40,7 @@ export const LIST_EVERY = 30_000;
 const TITLES: Record<Route["screen"], string> = {
   stacks: "Stacks",
   stack: "Stacks",
+  environment: "Stacks",
   addresses: "Addresses",
   disk: "Disk",
   activity: "Activity",
@@ -42,6 +48,7 @@ const TITLES: Record<Route["screen"], string> = {
   people: "People",
   settings: "Settings",
   account: "My account",
+  commands: "Commands",
 };
 
 /** The menu and the screen that it is at. */
@@ -60,9 +67,11 @@ export function Shell({
   const route = useRoute();
   const [menu, setMenu] = useState(false);
   const listed = useLook(api.stacks, LIST_EVERY);
+  const workspace = useLook(() => send<Workspace | null>("workspace", "GET"), LIST_EVERY);
   const watched = useLook(() => send<Watch[]>("problems", "GET"), LIST_EVERY);
   // The newest of what was done: the menu says whether a change runs, and the screen of activity shows it.
   const news = useLook(() => send<ActivityPage>("activity", "GET"), LIST_EVERY);
+  const observations = useObservations();
   const [tally, setTally] = useState<Tallied | null>(null);
   // While a change waits to be applied, its end is soon.
   const [soon, setSoon] = useState(false);
@@ -97,6 +106,7 @@ export function Shell({
       "stacks",
       "problems",
       "activity",
+      "commands",
       "addresses",
       "disk",
       "people",
@@ -104,16 +114,22 @@ export function Shell({
       "account",
     ] as const
   ).filter((screen) => admin || (screen !== "people" && screen !== "settings"));
-  const here = route.screen === "stack" ? "stacks" : route.screen;
+  const here = route.screen === "stack" || route.screen === "environment" ? "stacks" : route.screen;
 
   // A new screen starts at its heading, also for who uses the keyboard or a screen reader.
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const { screen: at } = route;
-  const place = route.screen === "stack" ? `stack ${route.number}` : route.screen;
+  // The parts of one environment are one screen: moving between them leaves the keyboard on their links.
+  const place =
+    route.screen === "stack"
+      ? `stack ${route.number}`
+      : route.screen === "environment"
+        ? `environment ${route.name} ${route.job ?? ""}`
+        : route.screen;
   useEffect(() => {
     setMenu(false);
-    if (at !== "stack") document.title = `${TITLES[at]} · Orcargo`;
+    if (at !== "stack" && at !== "environment") document.title = `${TITLES[at]} · Orcargo`;
     if (!first.current || entered) main.current?.focus();
     first.current = false;
     // The number too: from one stack to another is a new screen.
@@ -150,10 +166,18 @@ export function Shell({
         onTakenOff={onTakenOff}
       />
     );
+  } else if (route.screen === "environment") {
+    screen = (
+      <EnvironmentPage me={me} route={route} workspace={workspace} observations={observations} />
+    );
   } else if (route.screen === "addresses") {
     screen = <Addresses me={me} look={names} stacks={stacks.seen?.value} />;
   } else if (route.screen === "disk") {
     screen = <Disk me={me} />;
+  } else if (route.screen === "commands") {
+    screen = (
+      <Commands environments={workspace.seen?.value?.environments.map((one) => one.name) ?? []} />
+    );
   } else if (route.screen === "activity") {
     screen = <Activity me={me} first={news} />;
   } else if (route.screen === "problems") {
@@ -171,6 +195,8 @@ export function Shell({
         stacks={stacks}
         problems={problems.seen?.value}
         addresses={current}
+        workspace={workspace}
+        observations={observations}
         onTally={setTally}
       />
     );
@@ -313,6 +339,7 @@ const ICONS = {
   people: IconUsers,
   settings: IconSettings,
   account: IconUserCircle,
+  commands: IconTerminal2,
 };
 
 const count = (number: number, one: string, many: string) =>

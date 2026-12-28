@@ -117,6 +117,7 @@ beforeEach(() => {
       problem: null,
     },
     "GET problems": [],
+    "GET workspace": null,
     "GET activity": { entries: [], next: null, unread: [] },
     "GET people": PEOPLE,
     "GET keys": [],
@@ -138,6 +139,89 @@ beforeEach(() => {
       return value instanceof Response ? value : new Response(JSON.stringify(value));
     }),
   );
+});
+
+it("lists the environments of the workspace in short and leads into the page of each", async () => {
+  server["GET workspace"] = {
+    name: "Shop workspace",
+    environments: [
+      { name: "dev", stack: 3, server: null },
+      {
+        name: "production",
+        stack: null,
+        server: {
+          address: "shop-server",
+          folder: "/srv/shop",
+          can_install: true,
+          can_update: true,
+        },
+        deployment: { id: 45, title: "Deploy 1.2.0", running: false, failed: true },
+      },
+    ],
+  };
+  server["POST workspace/status"] = null;
+  server["POST workspace/timeline"] = {
+    observed: 1,
+    server: "absent",
+    reason: null,
+    entries: [],
+    recovery: null,
+  };
+  await signedIn("owner");
+  const environments = await screen.findByRole("region", { name: "Workspace environments" });
+  expect(within(environments).getByText("dev")).toBeTruthy();
+  expect(within(environments).getByText("shop-server")).toBeTruthy();
+  expect(within(environments).getByText("Server status not checked")).toBeTruthy();
+  expect(within(environments).getByText(/Last deployment did not complete/)).toBeTruthy();
+  expect(
+    within(environments).getByRole("link", { name: "Open services" }).getAttribute("href"),
+  ).toBe("#/stacks/3");
+  // The card only links in: what was a row of buttons is the page of the environment.
+  expect(within(environments).queryByRole("button")).toBeNull();
+  expect(sent("POST workspace/status")).toHaveLength(0);
+  fireEvent.click(within(environments).getByRole("link", { name: "Open production" }));
+  await screen.findByRole("heading", { level: 1, name: "production" });
+  expect(sent("POST workspace/status")).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Check the server" }));
+  const facts = within(await screen.findByLabelText("How production stands"));
+  await waitFor(() => expect(facts.getAllByText("Nothing deployed").length).toBeGreaterThan(0));
+  expect(sent("POST workspace/status")[0]?.body).toEqual({ environment: "production" });
+  await screen.findByText("The server holds no history yet");
+
+  // The readiness check of the files on the server is one click away, in its own window.
+  server["POST workspace/check"] = {
+    name: "shop",
+    environment: "production",
+    outcome: "warn",
+    findings: [{ label: "ports", outcome: "warn", detail: "UDP ports could not be checked" }],
+  };
+  fireEvent.click(screen.getByRole("link", { name: "Services" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run the readiness check" }));
+  const check = await screen.findByRole("dialog", { name: "Deployment readiness" });
+  await within(check).findByText("UDP ports could not be checked");
+  expect(sent("POST workspace/check")[0]?.body).toEqual({ environment: "production" });
+  expect(sent("POST workspace/deploy")).toHaveLength(0);
+});
+
+it("finds a terminal command and links to the matching panel screen", async () => {
+  server["GET workspace"] = {
+    name: "Shop workspace",
+    environments: [{ name: "production", stack: null, server: null }],
+  };
+  await signedIn("owner", "#/commands");
+  await screen.findByRole("heading", { name: "Commands" });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find a command" }), {
+    target: { value: "deploy follow" },
+  });
+  expect(screen.getByText("orcargo deploy --follow -e <environment>")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open Workspace" }).getAttribute("href")).toBe(
+    "#/stacks",
+  );
+  expect(screen.queryByText("orcargo status -e <environment>")).toBeNull();
+  fireEvent.change(await screen.findByRole("combobox", { name: "Environment" }), {
+    target: { value: "production" },
+  });
+  expect(screen.getByText("orcargo deploy --follow -e production")).toBeTruthy();
 });
 
 afterEach(() => {

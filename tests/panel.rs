@@ -774,3 +774,50 @@ fn a_stack_without_a_backup_command_refuses_before_anything_begins() {
     });
     assert_eq!(docker.did(), Vec::<String>::new());
 }
+
+#[test]
+fn a_deployment_is_not_seen_or_answered_beside_the_workspace() {
+    use std::io::Write as _;
+    let docker = Arc::<Docker>::default();
+    let name = "deploy-apart";
+    drop(std::fs::remove_dir_all(stack(name).folder));
+    let panel = Panel::new(
+        vec![(stack(name), Shared(docker.clone()))],
+        launch(name, &docker),
+    );
+    let jobs = job::Jobs::of(&stack(name));
+    let (other, file) = jobs
+        .begin("Stop everything", 90, None, job::Origin::Panel)
+        .unwrap();
+    job::fail(&file, 91, "no").unwrap();
+    // One that waits for the owner's yes, as another panel of the same folder started it.
+    let (number, file) = jobs
+        .begin("Deploy 1.2.0", 100, None, job::Origin::Panel)
+        .unwrap();
+    (&file)
+        .write_all(b"{\"event\":\"asked\",\"number\":1,\"text\":\"Go on?\"}\n")
+        .unwrap();
+    let owner = Caller::new(Asker::WebKey, Role::Owner);
+    let admin = Caller::new(
+        Asker::Person {
+            id: 2,
+            name: "adam".to_owned(),
+        },
+        Role::Admin,
+    );
+    let reply = format!(r#"{{"job":{number},"question":1,"yes":true}}"#);
+    for caller in [web(), admin, key_of(1), viewer(), owner] {
+        let ask = |path: &str, body| ask_as(&caller, &panel, path, body);
+        let refused = ask("stacks/0/reply", Some(&reply)).unwrap_err();
+        assert_eq!(refused.status, StatusCode::NOT_FOUND);
+        let refused = ask(&format!("stacks/0/job?id={number}"), None).unwrap_err();
+        assert_eq!(refused.status, StatusCode::NOT_FOUND);
+        // The last change is the last one that belongs here.
+        assert_eq!(ask("stacks/0/job", None).unwrap()["id"], other);
+        let all = ask("stacks/0/jobs", None).unwrap();
+        assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+    }
+    // Nobody's yes reached it.
+    assert!(jobs.read(number).unwrap().question.is_some());
+    drop(std::fs::remove_dir_all(stack(name).folder));
+}

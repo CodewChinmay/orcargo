@@ -52,7 +52,9 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/disk.rs`, `tests/disk.rs` | `disk`: what uses the disk of the machine, and the last look that the panel keeps. It only reads |
 | `src/update.rs` | `install`, `update` and `rollback` |
 | `src/deploy.rs` | `deploy`: the same from a laptop, over SSH |
+| `src/release.rs`, `src/release/`, `tests/reviewing.rs` | The review of a release before it is sent: `source.rs` reads its Compose file, `look.rs` holds the script that only reads on the server, and the id stands for everything seen |
 | `src/history.rs` | What was updated, as events in a file |
+| `src/timeline.rs`, `tests/timeline.rs` | `history --server`: the history of the server and the deployments from here as one, and the ways to recover |
 | `src/backup.rs`, `src/retention.rs` | A backup on demand; how many archives a catalogue app keeps, and which older ones go |
 | `src/version.rs` | The version in the env file |
 | `src/watch.rs`, `src/telegram.rs` | `watch`: what is a problem, what was told; sending it |

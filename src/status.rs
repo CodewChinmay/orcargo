@@ -236,11 +236,11 @@ fn describe(container: &Container, optional: bool, finishing: &BTreeSet<&str>) -
 
 fn last_backup(backup: &BackupConfig, machine: &dyn Machine, settings: &Settings) -> Finding {
     const LABEL: &str = "backup";
-    let age = match backup_time(backup, machine, settings) {
-        Ok(made) => machine.now().checked_sub(made),
+    let made = match backup_time(backup, machine, settings) {
+        Ok(made) => made,
         Err(error) => return Finding::new(LABEL, Outcome::Fail, error),
     };
-    let Some(age) = age else {
+    let Some(age) = machine.now().checked_sub(made) else {
         return Finding::new(
             LABEL,
             Outcome::Fail,
@@ -248,11 +248,15 @@ fn last_backup(backup: &BackupConfig, machine: &dyn Machine, settings: &Settings
         );
     };
     let age = Length(Duration::from_secs(age));
-    if age > backup.max_age {
+    let finding = if age > backup.max_age {
         let detail = format!("{age} ago; it may be at most {} old", backup.max_age);
         Finding::new(LABEL, Outcome::Fail, detail)
     } else {
         Finding::new(LABEL, Outcome::Ok, format!("{age} ago"))
+    };
+    Finding {
+        time: Some(made),
+        ..finding
     }
 }
 

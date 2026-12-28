@@ -115,7 +115,7 @@ pub fn run<M>(
 where
     M: Machine + Send + Sync + 'static,
 {
-    run_panel(listener, identity, options, machine, true)
+    run_panel(listener, identity, options, machine, true, None)
 }
 
 /// Serves the local workspace panel without starting alert listeners.
@@ -126,12 +126,13 @@ pub fn run_workspace<M>(
     listener: TcpListener,
     identity: impl Identity,
     options: Options,
+    settings: Option<PathBuf>,
     machine: impl Fn(&Stack) -> M + Send + 'static,
 ) -> io::Result<()>
 where
     M: Machine + Send + Sync + 'static,
 {
-    run_panel(listener, identity, options, machine, false)
+    run_panel(listener, identity, options, machine, false, settings)
 }
 
 fn run_panel<M>(
@@ -140,6 +141,7 @@ fn run_panel<M>(
     options: Options,
     machine: impl Fn(&Stack) -> M + Send + 'static,
     watch: bool,
+    settings: Option<PathBuf>,
 ) -> io::Result<()>
 where
     M: Machine + Send + Sync + 'static,
@@ -166,7 +168,9 @@ where
             .start(port == Port::Own)
             .map_err(io::Error::other)?;
     }
-    let panel = Panel::listed(Vec::new(), &machine, launch).names_in(data.clone());
+    let panel = Panel::listed(Vec::new(), &machine, launch)
+        .names_in(data.clone())
+        .workspace(settings);
     // A workspace panel watches nothing, so its apps do not count as watched there.
     let panel = if watch {
         let apps = apps.clone();

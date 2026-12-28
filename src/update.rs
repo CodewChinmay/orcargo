@@ -11,9 +11,10 @@ use crate::asker::Asker;
 use crate::compose;
 use crate::config::{Stack, UpdateConfig};
 use crate::gateway::way;
-use crate::history::{self, Ending, Event, History, HistoryError, Kind};
+use crate::history::{self, DeploymentId, Ending, Event, History, HistoryError, Kind};
 use crate::machine::{Held, Machine};
 use crate::probe::{self, message_of};
+use crate::progress::{Artifact, ReleaseRef, Stage};
 use crate::report::{Outcome, Report};
 use crate::retention::{self, New};
 use crate::settings::Settings;
@@ -97,6 +98,34 @@ pub enum Database {
     Restore,
 }
 
+/// The digest that the image of one service must have, from the review of a deployment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Expected {
+    service: String,
+    digest: String,
+}
+
+/// Why a text is no [`Expected`].
+#[derive(Debug, Error)]
+#[error("write <service>=sha256:<64 hexadecimal digits>")]
+pub struct ExpectedError;
+
+impl std::str::FromStr for Expected {
+    type Err = ExpectedError;
+
+    fn from_str(text: &str) -> Result<Self, ExpectedError> {
+        let (service, digest) = text.split_once('=').ok_or(ExpectedError)?;
+        let digest = compose::digest(digest).ok_or(ExpectedError)?;
+        if service.is_empty() || service.starts_with('-') {
+            return Err(ExpectedError);
+        }
+        Ok(Self {
+            service: service.to_owned(),
+            digest,
+        })
+    }
+}
+
 /// The person at the keyboard.
 pub trait Person {
     /// Shows a line.
@@ -107,6 +136,12 @@ pub trait Person {
     fn asker(&self) -> Option<Asker> {
         None
     }
+    /// A deployment reached this part.
+    fn stage(&mut self, _stage: Stage) {}
+    /// Which release a deployment brings.
+    fn release(&mut self, _release: &ReleaseRef) {}
+    /// Whether what runs after a deployment is what was reviewed.
+    fn artifact(&mut self, _seen: Artifact) {}
 }
 
 struct Change<'a> {
@@ -319,6 +354,46 @@ impl<'a> Change<'a> {
             .or_else(|| (!runs).then(|| format!("no service runs version {version}")))
     }
 
+    /// The images on this machine must be the reviewed ones. One that is not is fetched once more, as no
+    /// step has to fetch every image; then what is here decides. An image without a digest of a registry,
+    /// such as one that was built here, is not the reviewed one either.
+    fn expect(&mut self, expected: &[Expected]) -> Result<(), String> {
+        if expected.is_empty() {
+            return Ok(());
+        }
+        let hidden = |change: &Self, error: &str| message_of(&change.settings, error);
+        let project = compose::project(self.stack, self.machine)
+            .map_err(|error| hidden(self, &format!("cannot compare the images: {error}")))?;
+        for Expected { service, digest } in expected {
+            let image = project
+                .services
+                .get(service)
+                .and_then(|service| service.image.as_deref())
+                .ok_or_else(|| {
+                    format!("the review names an image for {service}, and the stack has none")
+                })?;
+            let has = || compose::digests(self.machine, image).contains(digest);
+            if has() {
+                continue;
+            }
+            self.person.show(&format!(
+                "\nThe reviewed image of {service} is not here yet. Fetching it."
+            ));
+            let fetched = compose::pull(self.stack, self.machine, service);
+            if !has() {
+                let why = fetched.err().map_or_else(
+                    || "its name gives another image now".to_owned(),
+                    |error| hidden(self, &error),
+                );
+                return Err(format!(
+                    "the image of {service} is not the reviewed one: {why}"
+                ));
+            }
+        }
+        self.person.show("\nThe images here are the reviewed ones.");
+        Ok(())
+    }
+
     /// There must be a backup made during this update. When an update is tried again after a failed
     /// migration, that is the first backup: a new one would hold the changed database.
     fn fresh_backup(&mut self) -> Result<(), String> {
@@ -347,6 +422,21 @@ pub fn update(
     machine: &dyn Machine,
     person: &mut dyn Person,
     to: &Version,
+) -> Result<(), UpdateError> {
+    update_to(stack, machine, person, to, &[])
+}
+
+/// Brings the stack to another version, with these images and no others: they are compared after the
+/// steps before the migration, while the old version can still start again by itself.
+///
+/// # Errors
+/// As [`update`].
+pub fn update_to(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    to: &Version,
+    expected: &[Expected],
 ) -> Result<(), UpdateError> {
     let steps: &UpdateConfig = stack.settings.update.as_ref().ok_or(UpdateError::NotSet)?;
     let mut change = Change::new(stack, machine, person)?;
@@ -416,13 +506,15 @@ pub fn update(
         first: change.first,
         before: change.before,
         by: change.person.asker(),
+        deployment: DeploymentId::of(machine),
     })?;
 
     let prepared = change
         .set_version(to)
         .map_err(|error| error.to_string())
         .and_then(|()| change.steps(&steps.before_migrate, to))
-        .and_then(|()| change.fresh_backup());
+        .and_then(|()| change.fresh_backup())
+        .and_then(|()| change.expect(expected));
     if let Err(reason) = prepared {
         if change.before.is_some() {
             return Err(stuck(&change, &from, &reason)?);
@@ -461,6 +553,21 @@ pub fn install(
     person: &mut dyn Person,
     version: &Version,
 ) -> Result<(), UpdateError> {
+    install_of(stack, machine, person, version, &[])
+}
+
+/// Starts a stack for the first time, with these images and no others: they are fetched and compared
+/// before the first step, as any of the steps can fill the database.
+///
+/// # Errors
+/// As [`install`].
+pub fn install_of(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+    expected: &[Expected],
+) -> Result<(), UpdateError> {
     let steps = &stack.settings.install;
     if steps.is_empty() {
         return Err(UpdateError::NoInstall);
@@ -498,10 +605,12 @@ pub fn install(
         first: now,
         before: None,
         by: change.person.asker(),
+        deployment: DeploymentId::of(machine),
     })?;
     let result = change
         .set_version(version)
         .map_err(|error| error.to_string())
+        .and_then(|()| change.expect(expected))
         .and_then(|()| change.steps(steps, version))
         .and_then(|()| change.wait_until_healthy(version));
     if let Err(reason) = result {
@@ -694,6 +803,7 @@ pub fn rollback(
         first: change.first,
         before: change.before,
         by: change.person.asker(),
+        deployment: None,
     })?;
     let steps: &[String] = if database == Database::Restore {
         restore

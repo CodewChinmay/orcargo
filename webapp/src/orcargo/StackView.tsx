@@ -105,13 +105,17 @@ export function StackView({
   const unfinished =
     last !== undefined && last.ending !== "succeeded" && last.ending !== "restored";
   const changes = changesOf(attempts, activity.seen?.value ?? [], more);
-  const running = job.seen?.value.running ?? false;
+  const running = Boolean(
+    job.seen?.value.running || activity.seen?.value.some((one) => one.running),
+  );
   const old = status.problem !== null;
+  const historyUnavailable =
+    !history.seen || !!history.problem || !activity.seen || !!activity.problem;
   // What was seen before a change ended says nothing about now.
   const [ended, setEnded] = useState<Date | null>(null);
   const waiting = ended !== null && (status.seen?.at ?? 0) < ended && !old;
   // Nothing is offered on top of what may be old, or beside another change.
-  const held = running || old || waiting || !report;
+  const held = running || old || waiting || !report || historyUnavailable;
   const mayStart = !held && !unfinished;
   // Why the buttons are off, said where they are.
   const why = !mayOperate
@@ -122,7 +126,9 @@ export function StackView({
         ? "Orcargo does not answer, so nothing can be done from here now."
         : waiting || !report
           ? "Checking the stack before anything can be started."
-          : null;
+          : historyUnavailable
+            ? "Waiting for recent changes and deployment history. Refresh if this persists."
+            : null;
 
   useEffect(() => {
     document.title = `${old ? "(?) " : report?.outcome === "fail" ? "(!) " : ""}${stack.name} ${stack.environment}`;
@@ -192,8 +198,11 @@ export function StackView({
           <Flow label="How far it came" stages={attemptStages(last)} />
           <p className={s.why}>{last.message || "It was interrupted."}</p>
           <p>
-            {mayOperate ? "Update again or go back" : "An operator can update again or go back"},
-            and until then nothing can be started by hand.
+            {last.kind === "install"
+              ? "Fix the reported cause, then retry the first deployment from the workspace or run install again on the stack host."
+              : mayOperate
+                ? "Review the failure before updating again or going back."
+                : "An operator can review the recovery options."}
           </p>
           {ways}
         </section>

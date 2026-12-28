@@ -224,6 +224,15 @@ expect "notes untouched" "$before" "$(notes)"
 rm backups
 mv backups.kept backups
 
+say "an image that is not the reviewed one"
+orcargo 1 update 1.2.0 --yes --expect "app=sha256:$(printf '%064d' 0)"
+said "the image of app is not the reviewed one"
+said "The database was not changed. Version 1.1.0 runs again."
+expect "version served" 1.1.0 "$(page /version)"
+expect "version in .env" 1.1.0 "$(version_setting)"
+expect "the migration did not run" 0 "$(columns tags)"
+expect "notes untouched" "$before" "$(notes)"
+
 say "the end state"
 orcargo 0 status
 orcargo 0 history

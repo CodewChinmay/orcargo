@@ -6,18 +6,20 @@ import { api, type Stack, send } from "../api";
 import { JobWindow } from "../JobWindow";
 import s from "../page.module.css";
 import { Button, Mark, PageHead, State } from "../parts";
-import { running, wrong } from "../report";
+import { type Outcome, running, wrong } from "../report";
 import { EVERY, StackView } from "../StackView";
 import { type Look, useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { AddressLink } from "./AddressLinks";
 import { BackupsKept } from "./BackupsKept";
+import type { Observations } from "./environment/observations";
 import { Field, Problem, useSending } from "./fields";
 import { go, type Route } from "./route";
 import { atLeast } from "./session";
 import { type Address, addressesOf } from "./states";
 import type { Me, Watch } from "./types";
 import { Variables } from "./Variables";
+import { type Workspace, WorkspaceEnvironments } from "./Workspace";
 
 /** Every stack, and at a glance which one is not well. */
 export function Stacks({
@@ -25,16 +27,24 @@ export function Stacks({
   stacks,
   problems,
   addresses,
+  workspace,
+  observations,
   onTally,
 }: {
   me: Me;
   stacks: Look<Stack[]>;
   problems: Watch[] | undefined;
   addresses: Address[] | undefined;
+  workspace: Look<Workspace | null>;
+  observations: Observations;
   /** Tells the menu how the stacks stand, in the words of this screen; null when this screen is left. */
   onTally?: (tally: Tallied | null) => void;
 }) {
   const all = stacks.seen?.value.filter((stack) => !stack.removed);
+  const project = workspace.seen?.value;
+  const other = all?.filter(
+    (stack) => !project?.environments.some((one) => one.stack === stack.number),
+  );
   // What each row found: what needs fixing comes first. Rows of the same kind keep the order of the list.
   const [ranks, setRanks] = useState<Record<number, number>>({});
   const [creating, setCreating] = useState<"image" | "catalogue">();
@@ -43,6 +53,10 @@ export function Stacks({
   const onRank = useCallback((number: number, rank: number) => {
     setRanks((was) => (was[number] === rank ? was : { ...was, [number]: rank }));
   }, []);
+  const onStatus = useCallback(
+    (number: number, outcome: Outcome) => onRank(number, RANK[outcome]),
+    [onRank],
+  );
   const rankOf = (one: Stack) => ranks[one.number] ?? UNKNOWN;
   const parts = all && all.length > 0 ? tallyOf(all.map(rankOf)) : null;
   const said = parts
@@ -59,11 +73,11 @@ export function Stacks({
   return (
     <>
       <PageHead
-        title="Stacks"
+        title={project?.name ?? "Stacks"}
         after
-        lead={all && parts ? <Tally count={all.length} parts={parts} /> : undefined}
+        lead={!project && all && parts ? <Tally count={all.length} parts={parts} /> : undefined}
         actions={
-          me.role === "owner" ? (
+          !project && me.role === "owner" ? (
             <>
               <Button onClick={() => setCreating("image")}>New app from an image</Button>
               <Button onClick={() => setCreating("catalogue")}>New app from the catalogue</Button>
@@ -71,6 +85,19 @@ export function Stacks({
           ) : undefined
         }
       />
+      {workspace.problem && workspace.status !== 404 ? (
+        <Callout tone="bad" title="Workspace configuration is unavailable" role="alert">
+          {workspace.problem}
+        </Callout>
+      ) : null}
+      {project ? (
+        <WorkspaceEnvironments
+          workspace={project}
+          owner={me.role === "owner"}
+          observations={observations}
+          onStatus={onStatus}
+        />
+      ) : null}
       {creating && me.role === "owner" ? (
         <NewApp
           kind={creating}
@@ -119,7 +146,7 @@ export function Stacks({
           {stacks.problem}
         </Callout>
       ) : null}
-      {all?.length === 0 ? (
+      {all?.length === 0 && !project ? (
         <Card title="No stacks yet">
           <p>
             A stack is added in a terminal of the machine, with{" "}
@@ -127,10 +154,14 @@ export function Stacks({
           </p>
         </Card>
       ) : null}
-      {all && all.length > 0 ? (
-        <Card flush aria-label="Stacks">
+      {other && other.length > 0 ? (
+        <Card
+          flush
+          aria-label={project ? "Other local stacks" : "Stacks"}
+          title={project ? "Other local stacks" : undefined}
+        >
           <ul className={s.rows}>
-            {[...all]
+            {[...other]
               .sort((a, b) => rankOf(a) - rankOf(b))
               .map((one) => (
                 <StackRow

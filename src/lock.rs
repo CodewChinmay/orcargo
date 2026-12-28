@@ -53,6 +53,27 @@ pub fn change(stack: &Stack) -> Result<File, LockError> {
     )
 }
 
+/// Makes the folder of the stack's own files, and keeps it out of its repository: they belong to one
+/// machine.
+///
+/// # Errors
+/// When it cannot be written.
+pub(crate) fn make_folder(stack: &Stack) -> Result<(), LockError> {
+    let folder = history::folder(stack);
+    std::fs::create_dir_all(&folder).map_err(|reason| LockError::File {
+        path: folder,
+        reason,
+    })?;
+    let ignore = stack.folder.join(".orcargo/.gitignore");
+    if !ignore.exists() {
+        std::fs::write(&ignore, "*\n").map_err(|reason| LockError::File {
+            path: ignore,
+            reason,
+        })?;
+    }
+    Ok(())
+}
+
 /// Holds a file in the folder of the stack. The lock goes away with the program, also after a crash.
 ///
 /// # Errors
@@ -62,13 +83,7 @@ pub fn hold(stack: &Stack, path: &Path, busy: &'static str) -> Result<File, Lock
         let path = path.to_owned();
         move |reason| LockError::File { path, reason }
     };
-    let folder = history::folder(stack);
-    std::fs::create_dir_all(&folder).map_err(at(&folder))?;
-    // These files belong to one machine, not in a repository.
-    let ignore = stack.folder.join(".orcargo/.gitignore");
-    if !ignore.exists() {
-        std::fs::write(&ignore, "*\n").map_err(at(&ignore))?;
-    }
+    make_folder(stack)?;
     let file = OpenOptions::new()
         .write(true)
         .create(true)

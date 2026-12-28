@@ -34,6 +34,7 @@ Both are the same server and the same rules. They differ in one part: what answe
 | Add, give and remove addresses | | | yes | yes |
 | Take a stack off the list | | | yes | yes |
 | Make an app from an image or the catalogue | | | | yes |
+| Check a configured SSH server or prepare, confirm and follow a workspace deployment | | | | yes |
 | Manage variables of a managed app | | | | yes |
 | See how many backup archives a catalogue app keeps, and how large they are | yes | yes | yes | yes |
 | Choose how many of the newest backup archives of a catalogue app stay | | | | yes |
@@ -67,9 +68,11 @@ Both are the same server and the same rules. They differ in one part: what answe
 
 ## Signing in
 
-The [workspace panel](guide/workspace.md) opens the same first-owner form
-after the terminal registers the chosen environment. Its accounts, setup
-link and panel lock belong to that workspace's data folder.
+The [workspace panel](guide/workspace.md) opens the same first-owner form.
+Its accounts, setup link and panel lock belong to that workspace's data folder.
+It shows remote environments from trusted workspace settings. Only an owner
+can use the configured SSH target, and the job asks for approval before
+sending release files. SSH runs without prompts and requires a known host key.
 
 - **Names** have 1 to 64 characters of `a-z 0-9 . _ - + @`; capital letters count as small ones. So two names that look the same are
   the same.
@@ -84,8 +87,10 @@ link and panel lock belong to that workspace's data folder.
   empties the file before its port closes, and keeps the lock until it ends. The file is opened only as a regular file, never
   through a link. Only the panel's user can write there, so nothing else can
   claim to be the panel. `orcargo setup-link` and `reset-password` read the port from it and need no connection, so they work
-  also while the panel is flooded. When nothing holds the lock, the panel does not run and no link is made. So they run as the
-  panel's user, with its data folder. A second `serve` on the same folder is refused before it ends a session.
+  also while the panel is flooded. Run them as the panel's user, with its data folder. Without an explicit `ORCARGO_DATA`,
+  `reset-password` in a workspace uses its panel and starts it if needed, binding the port and taking the lock before making
+  the link. On the shared panel, both commands require an existing lock holder. A second `serve` on the same folder is refused
+  before it ends a session.
 - **After a link is shown,** only a port that the system holds (systemd) is safe for its whole 30 minutes. When the panel opens
   its port itself and ends, another program of the machine can open it and be given the code by whoever follows the link.
 - **Passwords:** 12 to 256 characters, any of them, and not one of the well-known ones (those of 12 characters or more among the

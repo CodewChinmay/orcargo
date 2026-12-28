@@ -62,7 +62,8 @@ The first ends the password, authenticator app, sessions and keys of `ann` **at 
 new password. It names the other owners who can still sign in. The second makes `ann` the only one who gets in, as an owner:
 everybody else is shut out and needs a new link from `ann`. It asks first; `--yes` skips the question.
 
-Run them as `setup-link` is run: as the panel's user, so with `sudo` for a service installed as root.
+For a [workspace panel](workspace.md#reset-a-password), run the command from the project folder.
+For a shared panel, run it as the panel's user, with `sudo` for a service installed as root.
 
 Who can run these controls Docker on the machine already.
 

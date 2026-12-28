@@ -94,6 +94,15 @@ const TABLE: &[Line] = &[
     line("DELETE", "addresses/*", From(Admin, false)),
     line("POST", "addresses/*/look", From(Operator, true)),
     line("GET", "stacks", From(Viewer, true)),
+    line("GET", "workspace", From(Viewer, false)),
+    line("POST", "workspace/check", From(Owner, false)),
+    line("POST", "workspace/status", From(Owner, false)),
+    line("POST", "workspace/versions", From(Owner, false)),
+    line("POST", "workspace/review", From(Owner, false)),
+    line("POST", "workspace/deploy", From(Owner, false)),
+    line("POST", "workspace/timeline", From(Owner, false)),
+    line("POST", "workspace/job", From(Owner, false)),
+    line("POST", "workspace/reply", From(Owner, false)),
     line("GET", "stacks/*/services", From(Admin, false)),
     line("GET", "problems", From(Viewer, true)),
     line("GET", "disk", From(Viewer, true)),
@@ -259,6 +268,8 @@ fn let_in(line: &Line, status: u16) {
         }
         // The setup link works only while there are no people.
         (Anybody, "setup") => assert_eq!(status, 410, "{what}"),
+        // This test runs against the shared panel, without a workspace attached.
+        (_, pattern) if pattern.starts_with("workspace/") => assert_eq!(status, 404, "{what}"),
         _ => assert_eq!(status, 200, "{what}"),
     }
 }

@@ -56,7 +56,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo rollback` | Goes back to the previous version | Yes | 2 |
 | `orcargo install <version>` | The first start on a new server | Yes | 2 |
 | `orcargo deploy <version>` | From a laptop: sends the files of a version, and installs or updates on the server | Yes | 2 |
-| `orcargo history` | Which version ran when, and how each update ended | No | 2 |
+| `orcargo history` | Which version ran when, and how each update ended. `--server` asks the server of an environment, adds the deployments from here and says how to recover | No | 2 |
 | `orcargo disk` | What uses the disk of the machine: Docker's totals and the images no container uses. It removes nothing | No | |
 | `orcargo export`, `orcargo plan` | Export the declared stack inventory and compare it with a saved snapshot | No | |
 | `orcargo backup` | Runs the backup command under the update lock and records the result | Writes a backup | 5 |
@@ -104,6 +104,7 @@ What happens on a failure depends on **where** it fails:
 |---|---|---|
 | Check or image download | Unchanged | Nothing was stopped; the old version still runs |
 | Stop or backup | Unchanged | Starts the old version again by itself |
+| An image is not the reviewed one | Unchanged | Starts the old version again by itself |
 | Migration | May be partly changed | Keeps the app stopped, shows the error and the choices |
 | Start or health check | Changed | Shows the choices; does not go back by itself |
 | Orcargo itself is stopped | Depends | `status` says so; run the update again, or go back |
@@ -124,6 +125,20 @@ stops during an update. What improves is that no step is forgotten and a failure
 - **The env file goes over once,** as input of `ssh`, never as an argument, and only when the server has none.
 - **A first start is asked for by name** (`--first`), and refuses a machine with a container or volume of the stack: a
   guess that is wrong could run on a live database.
+- **What will run is reviewed first,** and an agreement holds for that review only (`src/release.rs`). The id is a SHA-256 over what was
+  seen, without the time and the sentences. It is made again before the question and after the yes. It needs no age limit,
+  because its content is read again each time. `--yes` alone has no earlier review to hold on to.
+- **One script reads everything on the server,** with `sh` and `docker` only, and writes no file. The server has the sign-in of the
+  registry and the settings. The names of the images are asked from a Compose file that holds only these, so no other value of a
+  setting leaves the server. `docker compose config --images <service>` would also name the images of what the service depends on.
+- **Not known is said and never guessed,** and stops nothing by itself. What makes a deployment impossible is a failure: a review with one is
+  refused by the panel, `--approve` and `--yes`, where nobody could judge it.
+- **Digests of a registry are compared with `RepoDigests`,** the digest of the index, and never with the identifier Docker gives an image.
+- **The digests are enforced on the server** (`update` and `install` have a hidden `--expect <service>=<digest>`), after
+  `before_migrate` and before `migrate`: a difference is then a failure before the database could change. The remaining gap: a later step
+  that fetches by name can bring another image, and an older Orcargo does not compare. Both are found after the deployment, not prevented.
+- **The steps, the backup and the services come from the git tag,** not from the working copy.
+- **After files were sent, no message says that nothing was changed.** The files of the release stay in the folder.
 - **One stack, one server.** Several servers, building images, DNS and firewalls stay out.
 
 ## Watching production
@@ -299,8 +314,24 @@ terminal or a crash ends the page and not a migration.
 - **An answer is a file too,** made only once, so two pages cannot answer the same question differently. A page that starts later can
   still answer.
 - **The page only reads the files.** Two pages, or a page after a restart, show the same.
-- The last 50 changes are kept, with at most 50,000 lines each. The history of versions stays a file of its own, because an update in a
-  terminal has no such file.
+- The last 50 deployments and the last 50 other changes are kept, with at most 50,000 lines each. The history of versions stays a file
+  of its own, because an `update` in a terminal has no such file.
+- **A deployment from a terminal writes the same file,** so the page can follow it. Its questions are answered in the terminal only: it
+  never reads an answer file, and the page is refused. When the file cannot be written, the terminal says so once and goes on.
+
+### One history of deployments from two places
+
+The server writes down what it did, and this machine what it sent. `src/timeline.rs` reads both.
+
+- **A number joins them, never the time.** A deployment gives its number to the server, which writes it into its history. Clocks differ,
+  and one version may be tried twice, so without the same number both records are shown.
+- **The server says how it ended.** A connection that was lost here proves nothing about the work there.
+- **"Running" needs the lock.** A record without an end is running only while the lock of the stack is held, else it was interrupted;
+  when the lock cannot be looked at, it is unknown.
+- **The last attempt and the version that works are two facts.** An update can fail while the version before serves everybody.
+- **The ways to recover come from what is written down,** and only those that the command would accept. Nothing runs by itself; a choice
+  says from which moment data would be lost.
+- **A restore drill writes its start and its end into the history.** No record means only that: a drill may be older than the records.
 
 A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
 `orcargo.yaml`. After a backup or an update of a catalogue app that was made and verified, the older archives

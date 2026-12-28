@@ -76,6 +76,7 @@ export function running(report: Report): string | null {
 
 /** What is not good, by name. */
 export function wrong(report: Report): string {
+  if (!(report.services?.length || report.findings.length)) return "Nothing was checked.";
   const bad = (outcome: Outcome) => outcome === "fail" || outcome === "warn";
   const services = (report.services ?? [])
     .filter((one) => bad(one.outcome))
@@ -108,5 +109,6 @@ export function summary(report: Report): string {
   ]
     .filter(([number]) => number !== 0)
     .map(([number, words]) => `${number} ${words}`);
+  if (!(report.services?.length || report.findings.length)) return "Nothing was checked.";
   return parts.length === 0 ? "Everything is good." : `${parts.join(", ")}.`;
 }

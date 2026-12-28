@@ -282,9 +282,17 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
     let path = format!("stacks/{}/backups", database["number"]);
     page.of("GET stacks/<id>/backups", &path, &ann, &json!(null));
     page.of("POST stacks/<id>/backups", &path, &ann, &json!({"keep": 3}));
-    // Every address that is not about looking at a stack or changing one is shown and was checked.
+    page.of("GET workspace", "workspace", &ann, &json!(null));
+    // Workspace actions require a workspace panel and an SSH target. This is a shared panel.
+    for (method, pattern, ..) in ADDRESSES {
+        if pattern.starts_with("workspace/") {
+            let address = format!("{method} {pattern}");
+            assert!(!shown(&address).requests.is_empty(), "{address}");
+        }
+    }
     let all: BTreeSet<String> = ADDRESSES
         .iter()
+        .filter(|(_, pattern, ..)| !pattern.starts_with("workspace/"))
         .filter(|(method, pattern, ..)| {
             method == axum::http::Method::DELETE
                 || pattern.ends_with("/variables")

@@ -499,6 +499,217 @@ Takes the stack off the list. Nothing of the stack is touched.
 {}
 ```
 
+## Workspace
+
+A panel opened by running `orcargo` in a repository has a workspace. The POST routes below
+require an owner session and use the server configured for the requested environment.
+
+### `GET workspace`
+
+Returns `null` in a shared panel. In a workspace, each declared environment includes its local
+stack number or `null`, its configured `server` or `null`, and the latest `deployment` if the
+caller is an owner and one has been recorded. Server address and folder are sent only to an
+owner session. This request makes no SSH connection. A key is refused.
+
+A `deployment` has `id`, `title`, `running`, `finished` and `failed`, and what `workspace/job` tells about the way it
+went: `origin`, `stages`, `release`, `artifact` and `waiting_in_terminal`.
+
+```json answer
+null
+```
+
+```json answer
+{
+  "name": "shop",
+  "environments": [
+    { "name": "dev", "stack": 1, "server": null, "deployment": null },
+    { "name": "production", "stack": null, "deployment": null,
+      "server": { "address": "shop-production", "folder": "/srv/shop", "can_install": true, "can_update": true } }
+  ]
+}
+```
+
+### `POST workspace/status`
+
+Returns the remote `orcargo status --json` report, or `null` if the deployment settings file is still absent.
+
+```json request
+{ "environment": "production" }
+```
+
+### `POST workspace/check`
+
+Returns `orcargo check --json` from the configured server, or `null` if its deployment settings file is absent.
+The report may contain failed, warning, and unchecked findings. It runs no deployment.
+
+```json request
+{ "environment": "production" }
+```
+
+### `POST workspace/timeline`
+
+Reads the history of the server over SSH and puts the deployments that were started here beside it, newest
+first. It changes nothing. A server that does not answer is an answer too, not an error.
+
+```json request
+{ "environment": "production" }
+```
+
+```json answer
+{
+  "observed": 1800000000,
+  "server": "read",
+  "reason": null,
+  "entries": [
+    { "kind": "update", "from": "1.1.0", "to": "1.2.0", "started": 1799990000, "finished": 1799990090,
+      "ending": "failed", "message": "the migration failed", "by": { "kind": "terminal", "user": "ann" },
+      "origin": "terminal", "job": 12, "database": "may_have_changed" },
+    { "kind": "drill", "from": null, "to": null, "started": 1799900000, "finished": 1799900060,
+      "ending": "succeeded", "message": null, "by": null, "origin": "server", "job": null, "database": "unchanged" }
+  ],
+  "recovery": {
+    "active": null,
+    "settled": false,
+    "database": "may_have_changed",
+    "restore_point": 1799990010,
+    "backup": { "configured": true, "last": 1799990005, "succeeded": true },
+    "drill": { "last": 1799900060, "succeeded": true },
+    "options": [
+      { "kind": "retry_update", "command": "orcargo deploy 1.2.0 --env production",
+        "runs_on": "laptop", "address": null, "folder": "/home/ann/shop", "loses_since": null,
+        "note": "Fix the cause and update again, to this version or a newer one." },
+      { "kind": "rollback_code", "command": "orcargo rollback --database keep --env production",
+        "runs_on": "server", "address": "shop-production", "folder": "/srv/shop", "loses_since": null,
+        "note": "Start 1.1.0 on the database as it is now; only when 1.1.0 can work with it." },
+      { "kind": "rollback_restore", "command": "orcargo rollback --database restore --env production",
+        "runs_on": "server", "address": "shop-production", "folder": "/srv/shop", "loses_since": 1799990010,
+        "note": "Put the database back first and start 1.1.0; everything written since 2027-01-15 05:13:30+00 is lost." }
+    ]
+  }
+}
+```
+
+- `server` is `read`; `absent` when nothing was deployed there; `unreachable` when its history could not be
+  read; or `too_old` when its Orcargo cannot tell it. `reason` says why, or what is missing. In the last three
+  cases `entries` holds only what was started here, and `recovery` is `null`. It is `null` too when some
+  entries were written by a newer Orcargo.
+- `kind` is `install`, `update`, `rollback`, `backup`, `drill`, or `deploy`: a deployment that only this machine
+  knows of. A deployment and its record on the server are one entry when both hold the same number, and the
+  server says how it ended. Without that number both are listed.
+- `ending` is `succeeded`, `restored` (it failed and the version before runs again), `failed`, `stopped` (nothing
+  began on the server), `running`, `interrupted` or `unknown`. A record without an end is `running` only while the
+  lock of the stack is held, and `unknown` when that cannot be seen: the server needs the program `flock` for it.
+- `origin` is `panel` or `terminal` of this machine, or `server` when only the server knows of it. `job` is the
+  number for `workspace/job`.
+- `active` is the version that the last change left working, `null` when it does not tell. How the last attempt
+  ended is a different fact. `settled` is `false` when a person must choose, and `null` while something works or may
+  work there, or when there was no change.
+- A `null` in `backup` and `drill` means that there is no record, **not** that none was made: one may be older than
+  the records.
+- `runs_on` tells where a command runs: `server`, in `folder` at `address`, or `laptop`, in `folder` of this machine.
+  `loses_since` is the moment from which everything written to the database is lost, or `null`.
+
+### `POST workspace/versions`
+
+Returns up to 50 version strings found in the local repository's Git tags under the configured tag prefix.
+
+```json request
+{ "environment": "production" }
+```
+
+### `POST workspace/review`
+
+Shows what a deployment would bring. It reads over SSH, starts nothing and leaves no file on the server. `409`
+when there is no git tag for the version, or no steps for this kind of deployment.
+
+What is not known is `null` or `"unknown"`, never good. A variable in `reference`, other than the version, stays a
+variable, as it can hold a value of a setting. `digest` is what the registry gives now, asked by the server;
+`running` is what the service runs now. `steps` and `backup` come from the settings file in the git tag.
+
+`bound` says how the images are tied to the review: `enforced` when the Orcargo on the server compares them before
+the database can change, `detected_after` when it cannot and another image is found only afterwards, `not_bound` when
+a digest is not known. The `id` stands for everything here but the time and the sentences (`reason`, `detail`,
+`changes_reason`, `bound_reason`): a finding that gets another outcome gives another id.
+
+```json request
+{ "environment": "production", "version": "1.2.0", "first": false }
+```
+
+```json answer
+{
+  "id": "0000000000000000000000000000000000000000000000000000000000000000",
+  "observed": 1800000000,
+  "environment": "production", "address": "shop-production", "folder": "/srv/shop",
+  "version": "1.2.0", "tag": "v1.2.0", "revision": "1111111111111111111111111111111111111111", "first": false,
+  "active": "1.1.0", "platform": "linux/arm64",
+  "images": [
+    { "service": "app", "reference": "ghcr.io/example/shop:1.2.0",
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "running": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "platform_ok": true, "reason": null }
+  ],
+  "changes": {
+    "added": ["worker"], "removed": [],
+    "changed": [{ "service": "app", "fields": ["ports", "mounts", "variables"] }],
+    "unresolved": [{ "service": "app", "fields": ["image"] }],
+    "variables_added": ["SHOP_QUEUE"], "variables_removed": []
+  },
+  "changes_reason": null,
+  "bound": "enforced", "bound_reason": null,
+  "steps": { "before_migrate": 2, "migrate": 1, "after_migrate": 1 },
+  "backup": true,
+  "findings": [{ "label": "image app", "outcome": "ok", "detail": "the registry has it, for linux/arm64" }]
+}
+```
+
+### `POST workspace/deploy`
+
+Starts a job that prepares the deployment and waits for confirmation. `first` chooses the configured first
+install or update. The address and folder must match the current workspace configuration. `review` is the id of the
+review that the person agreed to. The job makes the review again before its question and after the yes, and stops
+before a file is sent when the id differs. A review with a finding that is `fail` is refused with `409`.
+
+```json request
+{ "environment": "production", "version": "1.0.0", "first": true, "address": "shop-production", "folder": "/srv/shop",
+  "review": "0000000000000000000000000000000000000000000000000000000000000000" }
+```
+
+```json answer
+{ "id": 1 }
+```
+
+### `POST workspace/job`
+
+Reads a deployment job and its pending question, if any. Use `next` from the response as `after` in the next request.
+A deployment that was started in a terminal of this machine is here too.
+
+These fields are there only when there is something to say, and never for a deployment of an older Orcargo:
+
+- `origin` is `panel` or `terminal`.
+- `stages` lists the parts that began, each with its `stage` and `time`; `release` says exactly what was sent, and
+  `artifact` what was seen of its image, once they are known.
+- `waiting_in_terminal` is `true` while a question waits for its answer in the terminal that asked. Then
+  `workspace/reply` is refused with 409.
+
+Deployments are seen and answered only at `workspace/*`: every `stacks/<n>/job`, `jobs` and `reply`, and `GET activity`,
+leave them out.
+
+```json request
+{ "environment": "production", "id": 1, "after": 0 }
+```
+
+### `POST workspace/reply`
+
+Answers the job's question using its current question number.
+
+```json request
+{ "environment": "production", "reply": { "job": 1, "question": 1, "yes": true } }
+```
+
+```json answer
+{}
+```
+
 ## Alerts for apps made in the panel
 
 `serve` watches every app that was made in the panel, and tells one Telegram chat when a problem starts and when it is over.

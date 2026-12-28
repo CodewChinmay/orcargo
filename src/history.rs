@@ -21,6 +21,39 @@ pub struct HistoryError {
     source: std::io::Error,
 }
 
+/// The variable that tells `install` and `update` which deployment they carry out.
+pub const DEPLOYMENT: &str = "ORCARGO_DEPLOYMENT";
+
+/// The number of one deployment: 32 hexadecimal digits. The machine that deploys makes it, and the
+/// server writes it down, so both know that they speak of the same one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct DeploymentId(String);
+
+impl TryFrom<String> for DeploymentId {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let good = text.len() == 32 && text.bytes().all(|byte| byte.is_ascii_hexdigit());
+        good.then_some(Self(text))
+            .ok_or("this is not the number of a deployment")
+    }
+}
+
+impl DeploymentId {
+    /// The one that this program was started for. A value of another form is left out.
+    #[must_use]
+    pub fn of(machine: &dyn Machine) -> Option<Self> {
+        machine.variable(DEPLOYMENT)?.try_into().ok()
+    }
+
+    /// As text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The kind of change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -66,6 +99,10 @@ pub enum Event {
         /// Who asked for it; absent in what an older Orcargo wrote.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<Asker>,
+        /// Which deployment from another machine this is; absent when it is none, or an older
+        /// Orcargo sent it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deployment: Option<DeploymentId>,
     },
     /// The next step can change the database.
     DatabaseTouched {
@@ -102,10 +139,24 @@ pub enum Event {
         /// The names of the files in the backup folder.
         names: Vec<String>,
     },
+    /// A restore drill begins: the newest archive is put back in a place of its own.
+    DrillStarted {
+        /// When.
+        time: u64,
+        /// Who asked.
+        by: Option<Asker>,
+    },
+    /// A restore drill ended.
+    DrillFinished {
+        /// When.
+        time: u64,
+        /// Whether the restored copy worked.
+        succeeded: bool,
+    },
 }
 
 /// A standalone backup, independent of the state of a version change.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Backup {
     /// When it began.
     pub started: u64,
@@ -128,8 +179,21 @@ impl Backup {
     }
 }
 
+/// A restore drill. It changes nothing in the stack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Drill {
+    /// When it began.
+    pub started: u64,
+    /// When it ended, absent if it was interrupted.
+    pub finished: Option<u64>,
+    /// Whether the restored copy worked, absent if it was interrupted.
+    pub succeeded: Option<bool>,
+    /// Who asked.
+    pub by: Option<Asker>,
+}
+
 /// One change, put together from its events.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attempt {
     /// The kind of change.
     pub kind: Kind,
@@ -152,6 +216,9 @@ pub struct Attempt {
     /// Who asked for it; absent when that was not written down.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<Asker>,
+    /// Which deployment from another machine it is, when that was written down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment: Option<DeploymentId>,
 }
 
 impl Attempt {
@@ -192,6 +259,9 @@ pub struct History {
     /// Standalone backups, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub backups: Vec<Backup>,
+    /// Restore drills, oldest first. Empty means that none was written down.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub drills: Vec<Drill>,
 }
 
 /// The folder where this tool keeps its own files of one environment.
@@ -218,7 +288,7 @@ impl History {
         }
     }
 
-    fn parse(text: &str) -> Self {
+    pub(crate) fn parse(text: &str) -> Self {
         let mut history = Self::default();
         // A line cut off by a crash is left out. That is safe: an event is written before its action,
         // so the action did not happen.
@@ -235,6 +305,7 @@ impl History {
                     first,
                     before,
                     by,
+                    deployment,
                 } => {
                     history.attempts.push(Attempt {
                         kind,
@@ -247,6 +318,7 @@ impl History {
                         ending: None,
                         message: ProgramText::default(),
                         by,
+                        deployment,
                     });
                 }
                 Event::DatabaseTouched { time } => {
@@ -279,6 +351,18 @@ impl History {
                 }
                 // Kept in the file for whoever asks what went away; it is no change of a version.
                 Event::BackupsRemoved { .. } => {}
+                Event::DrillStarted { time, by } => history.drills.push(Drill {
+                    started: time,
+                    finished: None,
+                    succeeded: None,
+                    by,
+                }),
+                Event::DrillFinished { time, succeeded } => {
+                    if let Some(last) = history.drills.last_mut() {
+                        last.finished = Some(time);
+                        last.succeeded = Some(succeeded);
+                    }
+                }
             }
         }
         history
@@ -338,6 +422,21 @@ mod tests {
         let last = history.attempts.last().unwrap();
         assert!(last.before == Some(110) && !last.settled());
         assert_eq!(last.finished, Some(120));
+    }
+
+    #[test]
+    fn a_drill_that_failed_differs_from_one_that_was_broken_off_and_from_none() {
+        let started = r#"{"event":"drill_started","time":130,"by":null}"#;
+        let failed = r#"{"event":"drill_finished","time":140,"succeeded":false}"#;
+        let history = History::parse(&format!("{START}\n{started}\n{failed}\n{started}\n"));
+        let seen: Vec<_> = history.drills.iter().map(|drill| drill.succeeded).collect();
+        assert_eq!(seen, [Some(false), None]);
+        // The change of a version beside it stays as it was.
+        assert_eq!(
+            (history.attempts.len(), history.attempts[0].finished),
+            (1, None)
+        );
+        assert_eq!(History::parse(START).drills, Vec::new());
     }
 
     #[test]

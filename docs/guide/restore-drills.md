@@ -30,5 +30,10 @@ for failures and plan enough Docker disk space for a second copy of the data.
 A database with changed credentials or an incompatible image may fail this
 check and need its own restore procedure.
 
+Each drill of an app that can be drilled writes its start and result into the
+history of the stack. `orcargo history --json` lists them as `drills`, and
+`orcargo history --server` shows the last one from another machine. No record
+means only that: a drill may have been made before these records existed.
+
 If a drill is interrupted, the next run cleans up the recorded test project
 before restoring another copy.

@@ -28,7 +28,8 @@ use orcargo::report::{Outcome, Report};
 use orcargo::serve;
 use orcargo::stacks;
 use orcargo::store::{self, AccessError, Store};
-use orcargo::update::{self, Database, Person, UpdateError};
+use orcargo::timeline::Timeline;
+use orcargo::update::{self, Database, Expected, Person, UpdateError};
 use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
 use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status, trust};
@@ -47,7 +48,7 @@ mod workspace_command;
 #[derive(Parser)]
 #[command(version)]
 #[command(
-    after_help = "Run orcargo without a command to set up or open the panel for this workspace."
+    after_help = "Daily work:\n  orcargo                         Open the workspace panel\n  orcargo status -e dev           Inspect service health\n  orcargo check -e production     Check deployment readiness\n  orcargo deploy --follow -e production\n                                  Read the latest remote deployment\n\nUse orcargo <command> --help for arguments and options."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -77,7 +78,15 @@ enum Command {
     /// How is the stack now? Changes nothing
     Status(Look),
     /// Which version ran when, and how each change or backup ended. Changes nothing
-    History(Look),
+    History {
+        #[command(flatten)]
+        options: Look,
+        /// From a laptop: the history on the server together with the deployments from here, and
+        /// the ways to recover. Exit code 1 when a person must decide, 2 when the server's history
+        /// could not be read
+        #[arg(long)]
+        server: bool,
+    },
     /// What uses the disk of this machine: Docker's totals, and the images no container uses. Changes nothing
     Disk {
         /// The result as JSON
@@ -101,6 +110,9 @@ enum Command {
     Update {
         /// The version, as in the tag of the image
         version: Version,
+        /// The digest a service must have, from the review of `deploy`: <service>=sha256:...
+        #[arg(long, hide = true)]
+        expect: Vec<Expected>,
         #[command(flatten)]
         options: Act,
     },
@@ -116,6 +128,9 @@ enum Command {
     Install {
         /// The version, as in the tag of the image
         version: Version,
+        /// The digest a service must have, from the review of `deploy`: <service>=sha256:...
+        #[arg(long, hide = true)]
+        expect: Vec<Expected>,
         #[command(flatten)]
         options: Act,
     },
@@ -137,6 +152,15 @@ enum Command {
         /// Send this orcargo too; it must be built for the server
         #[arg(long)]
         program: Option<PathBuf>,
+        /// Only show what this deployment would bring; nothing is sent
+        #[arg(long, conflicts_with_all = ["follow", "approve", "program", "yes"])]
+        review: bool,
+        /// The review as JSON
+        #[arg(long, requires = "review")]
+        json: bool,
+        /// Deploy only when the review still has this id
+        #[arg(long, value_name = "ID", conflicts_with = "follow")]
+        approve: Option<String>,
         /// Only show what the server is doing, or did last
         #[arg(long, conflicts_with_all = ["version", "first", "program"])]
         follow: bool,
@@ -182,8 +206,7 @@ enum Command {
     },
     /// Show the link that makes the first account of `serve`
     SetupLink,
-    /// For who is locked out of `serve`: end their password, sessions and keys, and show the link with
-    /// which they choose a new password
+    /// Show a password reset link for the workspace panel or the shared panel
     ResetPassword {
         /// The name they sign in with
         name: String,
@@ -258,6 +281,15 @@ enum DatabaseChoice {
     Keep,
     /// Put the database back first; everything written since the update is lost
     Restore,
+}
+
+impl From<DatabaseChoice> for Database {
+    fn from(choice: DatabaseChoice) -> Self {
+        match choice {
+            DatabaseChoice::Keep => Self::Keep,
+            DatabaseChoice::Restore => Self::Restore,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -371,6 +403,38 @@ fn change(
     }
 }
 
+/// Shows what a deployment would bring. The code says whether something must be fixed first.
+fn review_release(
+    place: &Place,
+    address: Option<&str>,
+    version: &Version,
+    first: bool,
+    json: bool,
+) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(place)?;
+    let server = Server::new(&stack, &machine, address)?;
+    let review = server.review(version, first)?;
+    if json {
+        print(&(serde_json::to_string_pretty(&review)? + "\n"))?;
+    } else {
+        print(&format!(
+            "{}, {}: what version {version} would bring\n{}",
+            stack.name,
+            stack.environment,
+            review.text()
+        ))?;
+    }
+    if let Err(error) = server.keep(&review) {
+        eprintln!(
+            "orcargo: this review is not kept, so a later one cannot say what changed: {error}"
+        );
+    }
+    Ok(match review.failure() {
+        Some(_) => ExitCode::from(1),
+        None => ExitCode::SUCCESS,
+    })
+}
+
 fn deploy(
     options: &Act,
     address: Option<&str>,
@@ -381,12 +445,28 @@ fn deploy(
     let server = Server::new(&stack, &machine, address)?;
     let mut terminal = Terminal::new(options.yes, &machine);
     let result = match plan {
-        Some(plan) if !follow => server.deploy(plan, &mut terminal),
+        Some(plan) if !follow => job::deploy_in_terminal(
+            &stack,
+            &machine,
+            &mut terminal,
+            plan.version,
+            |number, person| {
+                if let Some(number) = number {
+                    let page = workspace_command::deployment_page(&stack, number)
+                        .map_or_else(String::new, |page| format!(" in the panel: {page}"));
+                    // A closed terminal must not stop a deployment.
+                    drop(print(&format!("This is deployment {number}{page}\n")));
+                }
+                server.deploy(plan, person)
+            },
+        ),
         _ => server.follow(&mut terminal),
     };
     match result {
         Ok(()) => Ok(ExitCode::SUCCESS),
-        Err(error @ (DeployError::Failed(_) | DeployError::Lost)) => {
+        Err(
+            error @ (DeployError::Failed(_) | DeployError::Lost | DeployError::AfterSending { .. }),
+        ) => {
             eprintln!("\norcargo: {error}");
             Ok(ExitCode::from(1))
         }
@@ -550,7 +630,13 @@ fn serve_all(port: u16) -> anyhow::Result<ExitCode> {
         let (listener, port) = listen(port)?;
         (listener, port, serve::Port::Own)
     };
-    serve_panel(data, listener, port, from, false)
+    serve_panel(data, listener, port, from, PanelEntrance::Shared)
+}
+
+enum PanelEntrance<'a> {
+    Shared,
+    Workspace(Option<PathBuf>),
+    Reset(ResetRequest<'a>),
 }
 
 fn serve_panel(
@@ -558,7 +644,7 @@ fn serve_panel(
     listener: std::net::TcpListener,
     port: u16,
     from: serve::Port,
-    workspace: bool,
+    entrance: PanelEntrance<'_>,
 ) -> anyhow::Result<ExitCode> {
     // One panel for a data folder, held until this program ends. Taken before the database is
     // opened, so that a second one, maybe newer, changes nothing in it.
@@ -575,15 +661,31 @@ fn serve_panel(
     }));
     let accounts =
         Arc::new(Accounts::open(&data, port, clock()).context("the panel cannot start")?);
-    if workspace {
-        workspace_command::entrance(&data, port, &accounts)?;
-    } else {
-        // In one write: what reads only the first line, and goes away, must not end the panel.
-        print(&format!(
-            "http://127.0.0.1:{port}, on this machine only, for the stacks of `orcargo stacks`.\n{}",
-            greeting(&accounts)?
-        ))?;
-    }
+    let launch = launcher(true)?;
+    let workspace = !matches!(entrance, PanelEntrance::Shared);
+    let settings = match entrance {
+        PanelEntrance::Workspace(settings) => {
+            workspace_command::entrance(&data, port, &accounts)?;
+            settings
+        }
+        PanelEntrance::Reset(request) => {
+            let mut store =
+                Store::existing(&data)?.context("the workspace panel has no database")?;
+            print("Keep this terminal open while you choose a new password. Ctrl-C stops the panel.\n")?;
+            request.issue(&mut store, port)?;
+            data.parent()
+                .and_then(Path::parent)
+                .and_then(|root| config::find(root).ok())
+        }
+        PanelEntrance::Shared => {
+            // In one write: what reads only the first line, and goes away, must not end the panel.
+            print(&format!(
+                "http://127.0.0.1:{port}, on this machine only, for the stacks of `orcargo stacks`.\n{}",
+                greeting(&accounts)?
+            ))?;
+            None
+        }
+    };
     let machine = |stack: &Stack| Local::new(stack.folder.clone());
     let folder = data.clone();
     let gateway: serve::Gateway = Box::new(move |wake, tell, log| {
@@ -604,7 +706,7 @@ fn serve_panel(
         addresses: (!workspace).then(|| addresses(data.clone())),
         data,
         reread: serve::REREAD,
-        launch: launcher(true)?,
+        launch,
         accounts: Some(accounts.clone()),
         apps_every: serve::APPS_EVERY,
         port: from,
@@ -618,7 +720,7 @@ fn serve_panel(
         }),
     };
     let result = if workspace {
-        serve::run_workspace(listener, accounts, options, machine)
+        serve::run_workspace(listener, accounts, options, settings, machine)
     } else {
         serve::run(listener, accounts, options, machine)
     };
@@ -711,10 +813,20 @@ fn setup_link() -> anyhow::Result<ExitCode> {
 fn reset_password(name: &str, take_back: Option<bool>) -> anyhow::Result<ExitCode> {
     only_to_a_terminal()?;
     let name = Name::parse(name)?;
-    let data = store::data_folder_here()?;
+    let workspace =
+        if std::env::var_os(store::FOLDER_VARIABLE).is_some_and(|value| !value.is_empty()) {
+            None
+        } else {
+            workspace_command::recovery_folder(&std::env::current_dir()?)?
+        };
     let machine = this_machine();
-    let (mut store, port) = store_of_panel(&data)?;
     let mut terminal = Terminal::new(take_back == Some(true), &machine);
+    if let Some(data) = &workspace {
+        if !data.join(store::DATABASE).is_file() {
+            bail!("the workspace panel has no database in {}", data.display());
+        }
+        print(&format!("Workspace panel data: {}\n", data.display()))?;
+    }
     if take_back.is_some()
         && !terminal.agrees(&format!(
             "Only {name} will get in, as an owner; everybody else needs a new link."
@@ -723,48 +835,84 @@ fn reset_password(name: &str, take_back: Option<bool>) -> anyhow::Result<ExitCod
         print("Nothing was changed.\n")?;
         return Ok(ExitCode::from(2));
     }
-    let act = if take_back.is_some() {
-        store::take_back_panel
-    } else {
-        store::reset_password
+    let request = ResetRequest {
+        name: &name,
+        take_back: take_back.is_some(),
+        by: terminal.asker.as_ref(),
     };
-    let reset = act(
-        &mut store,
-        &name,
-        port,
-        |_| true,
-        terminal.asker.as_ref(),
-        Moment(machine.now()),
-    )
-    .map_err(|error| match error {
-        store::LinkError::Access(AccessError::NotFound) => {
-            anyhow::anyhow!("nobody has the name `{name}`")
+    if let Some(data) = workspace {
+        if let Some(port) = lock::panel_port(&data)? {
+            let mut store =
+                Store::existing(&data)?.context("the workspace panel has no database")?;
+            request.issue(&mut store, port)?;
+        } else {
+            let (listener, port) = workspace_command::workspace_listener(&data, &machine)?;
+            return serve_panel(
+                data,
+                listener,
+                port,
+                serve::Port::Own,
+                PanelEntrance::Reset(request),
+            );
         }
-        error => error.into(),
-    })?;
-    let ended = if take_back.is_some() {
-        "Everybody is shut out: passwords, authenticator apps, sessions, keys and links are ended."
-            .to_owned()
     } else {
-        format!("The password, authenticator app, sessions and keys of {name} are ended now.")
-    };
-    print(&format!(
+        let (mut store, port) = store_of_panel(&store::data_folder_here()?)?;
+        request.issue(&mut store, port)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+struct ResetRequest<'a> {
+    name: &'a Name,
+    take_back: bool,
+    by: Option<&'a Asker>,
+}
+
+impl ResetRequest<'_> {
+    fn issue(self, store: &mut Store, port: u16) -> anyhow::Result<()> {
+        let Self {
+            name,
+            take_back,
+            by,
+        } = self;
+        let act = if take_back {
+            store::take_back_panel
+        } else {
+            store::reset_password
+        };
+        let reset =
+            act(store, name, port, |_| true, by, Moment(clock()())).map_err(
+                |error| match error {
+                    store::LinkError::Access(AccessError::NotFound) => {
+                        anyhow::anyhow!("nobody has the name `{name}`")
+                    }
+                    error => error.into(),
+                },
+            )?;
+        let ended = if take_back {
+            "Everybody is shut out: passwords, authenticator apps, sessions, keys and links are ended."
+            .to_owned()
+        } else {
+            format!("The password, authenticator app, sessions and keys of {name} are ended now.")
+        };
+        print(&format!(
         "{ended}\nOpen this link to choose a new password. It works once, for 30 minutes:\n\n  {}\n\n",
         reset.link.expose()
     ))?;
-    if reset.no_owner_can_sign_in {
-        print(
+        if reset.no_owner_can_sign_in {
+            print(
             "Until this link is used, no owner can sign in. If it gets lost, run this command again.\n",
         )?;
-    }
-    if !reset.other_owners.is_empty() {
-        print(&format!(
-            "These owners can still sign in: {}. When one of them is not to be trusted, shut \
+        }
+        if !reset.other_owners.is_empty() {
+            print(&format!(
+                "These owners can still sign in: {}. When one of them is not to be trusted, shut \
              everybody else out with `orcargo reset-password {name} --shut-out-others`.\n",
-            reset.other_owners.join(", ")
-        ))?;
+                reset.other_owners.join(", ")
+            ))?;
+        }
+        Ok(())
     }
-    Ok(ExitCode::SUCCESS)
 }
 
 /// What the page shows when no folder is named: the stack of the settings file here, and when there
@@ -1015,10 +1163,43 @@ fn check_one(options: &Look) -> anyhow::Result<ExitCode> {
 fn show(report: &Report, json: bool) -> anyhow::Result<ExitCode> {
     if json {
         print(&(serde_json::to_string_pretty(report)? + "\n"))?;
+    } else if std::io::stdout().is_terminal() {
+        print(&report.terminal_text(in_color()))?;
     } else {
         print(&report.text())?;
     }
     Ok(ExitCode::from(u8::from(report.outcome == Outcome::Fail)))
+}
+
+/// Whether the output is a terminal that shows colours and nobody asked for none.
+fn in_color() -> bool {
+    std::io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none()
+        && std::env::var_os("TERM").is_some_and(|term| term != "dumb")
+}
+
+/// `orcargo history`.
+fn show_history(options: &Look) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(&options.place)?;
+    let history = History::read(&stack, &machine)?;
+    if options.json {
+        print(&(serde_json::to_string_pretty(&history)? + "\n"))?;
+    } else {
+        print(&history.text())?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `orcargo history --server`.
+fn show_timeline(options: &Look) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(&options.place)?;
+    let timeline = Timeline::read(&stack, &machine)?;
+    if options.json {
+        print(&(serde_json::to_string_pretty(&timeline)? + "\n"))?;
+    } else {
+        print(&timeline.text(&stack, in_color()))?;
+    }
+    Ok(ExitCode::from(timeline.exit_code()))
 }
 
 fn start(folder: &Path) -> anyhow::Result<ExitCode> {
@@ -1123,16 +1304,14 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Config { options, schema } => review_settings(&options, schema),
         Command::Check(options) => check_one(&options),
         Command::Status(options) => show_status(&options),
-        Command::History(options) => {
-            let (stack, machine) = open(&options.place)?;
-            let history = History::read(&stack, &machine)?;
-            if options.json {
-                print(&(serde_json::to_string_pretty(&history)? + "\n"))?;
-            } else {
-                print(&history.text())?;
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::History {
+            options,
+            server: true,
+        } => show_timeline(&options),
+        Command::History {
+            options,
+            server: false,
+        } => show_history(&options),
         Command::Disk { json } => show_disk(json),
         Command::Export(place) => {
             let (stack, machine) = open(&place)?;
@@ -1149,18 +1328,22 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::Backup(place) => backup_now(&place),
         Command::RestoreDrill(options) => options.run(),
-        Command::Update { version, options } => change(&options, |stack, machine, terminal| {
-            update::update(stack, machine, terminal, &version)
+        Command::Update {
+            version,
+            expect,
+            options,
+        } => change(&options, |stack, machine, terminal| {
+            update::update_to(stack, machine, terminal, &version, &expect)
         }),
         Command::Rollback { database, options } => change(&options, |stack, machine, terminal| {
-            let database = database.map(|choice| match choice {
-                DatabaseChoice::Keep => Database::Keep,
-                DatabaseChoice::Restore => Database::Restore,
-            });
-            update::rollback(stack, machine, terminal, database)
+            update::rollback(stack, machine, terminal, database.map(Into::into))
         }),
-        Command::Install { version, options } => change(&options, |stack, machine, terminal| {
-            update::install(stack, machine, terminal, &version)
+        Command::Install {
+            version,
+            expect,
+            options,
+        } => change(&options, |stack, machine, terminal| {
+            update::install_of(stack, machine, terminal, &version, &expect)
         }),
         Command::Tunnel(options) => options.run(),
         Command::TunnelEndpoint(options) => options.run(),
@@ -1169,13 +1352,21 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             server,
             first,
             program,
+            review,
+            json,
+            approve,
             follow,
             options,
         } => {
+            if let (true, Some(version)) = (review, &version) {
+                return review_release(&options.place, server.as_deref(), version, first, json);
+            }
             let plan = version.as_ref().map(|version| Plan {
                 version,
                 first,
                 program: program.as_deref(),
+                approved: approve.as_deref(),
+                unattended: options.yes,
             });
             deploy(&options, server.as_deref(), follow, plan.as_ref())
         }

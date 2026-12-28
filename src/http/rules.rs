@@ -298,6 +298,48 @@ pub(crate) const ADDRESSES: &[Address] = &[
         Endpoint::LookAtAddress(id)
     }),
     (Method::GET, "stacks", SEE, |_| Endpoint::Stacks),
+    (Method::GET, "workspace", person(Role::Viewer), |_| {
+        Endpoint::Stacks
+    }),
+    (Method::POST, "workspace/check", person(Role::Owner), |_| {
+        Endpoint::Stacks
+    }),
+    (
+        Method::POST,
+        "workspace/status",
+        person(Role::Owner),
+        |_| Endpoint::Stacks,
+    ),
+    (
+        Method::POST,
+        "workspace/versions",
+        person(Role::Owner),
+        |_| Endpoint::Stacks,
+    ),
+    (
+        Method::POST,
+        "workspace/review",
+        person(Role::Owner),
+        |_| Endpoint::Stacks,
+    ),
+    (
+        Method::POST,
+        "workspace/deploy",
+        person(Role::Owner),
+        |_| Endpoint::Stacks,
+    ),
+    (
+        Method::POST,
+        "workspace/timeline",
+        person(Role::Owner),
+        |_| Endpoint::Stacks,
+    ),
+    (Method::POST, "workspace/job", person(Role::Owner), |_| {
+        Endpoint::Stacks
+    }),
+    (Method::POST, "workspace/reply", person(Role::Owner), |_| {
+        Endpoint::Stacks
+    }),
     (
         Method::GET,
         "stacks/*/services",

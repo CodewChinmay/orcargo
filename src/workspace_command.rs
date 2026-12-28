@@ -75,19 +75,20 @@ impl Workspace {
         })
     }
 
-    fn settings(&self, machine: &Local) -> anyhow::Result<Option<PathBuf>> {
-        let name = config::FILE_NAME;
-        if let Some(file) = self
-            .folders
+    fn known_settings(&self, machine: &Local) -> Option<PathBuf> {
+        self.folders
             .iter()
-            .map(|folder| folder.join(name))
+            .map(|folder| folder.join(config::FILE_NAME))
             .find(|file| machine.exists(file))
-        {
+    }
+
+    fn settings(&self, machine: &Local) -> anyhow::Result<Option<PathBuf>> {
+        if let Some(file) = self.known_settings(machine) {
             return Ok(Some(file));
         }
         for folder in &self.folders {
             if has_compose(folder, machine)? {
-                let file = folder.join(name);
+                let file = folder.join(config::FILE_NAME);
                 trust::kept(folder, keeper(), |path| machine.entry(path))?;
                 print(&format!("Found Docker Compose in {}.\n", folder.display()))?;
                 if matches!(
@@ -186,19 +187,7 @@ pub(super) fn run(configure: bool) -> anyhow::Result<ExitCode> {
     let workspace = Workspace::discover(&here, &Local::new(here.clone()))?;
     let machine = Local::new(workspace.root.clone());
     let data = workspace.root.join(DATA);
-    trust::kept(&data, keeper(), |path| machine.entry(path))?;
-    workspace.check_git(&machine)?;
-    for path in [
-        workspace.root.join(".orcargo"),
-        data.clone(),
-        data.join(store::DATABASE),
-        data.join("orcargo.db-wal"),
-        data.join("orcargo.db-shm"),
-        data.join("secret.key"),
-        data.join("port"),
-    ] {
-        reject_link(&machine, &path)?;
-    }
+    check_panel(&workspace, &machine, &data)?;
     if machine.exists(&data.join(store::DATABASE)) {
         prepare(&data, &machine)?;
     }
@@ -218,7 +207,74 @@ pub(super) fn run(configure: bool) -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let (listener, port) = workspace_listener(&data, &machine)?;
-    serve_panel(data, listener, port, serve::Port::Own, true)
+    serve_panel(
+        data,
+        listener,
+        port,
+        serve::Port::Own,
+        crate::PanelEntrance::Workspace(workspace.known_settings(&machine)),
+    )
+}
+
+/// Find an existing workspace panel without registering any stack.
+pub(super) fn recovery_folder(here: &Path) -> anyhow::Result<Option<PathBuf>> {
+    let workspace = Workspace::discover(here, &Local::new(here.to_owned()))?;
+    let data = workspace.root.join(DATA);
+    let machine = Local::new(workspace.root.clone());
+    match machine.entry(&data) {
+        Ok(_) => check_panel(&workspace, &machine, &data)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    }
+    Ok(Some(data))
+}
+
+/// The page of one deployment in the workspace panel that runs for this stack; nothing when none runs or
+/// it cannot be told. It holds no sign-in token: who opens it signs in there.
+pub(super) fn deployment_page(stack: &config::Stack, job: u64) -> Option<String> {
+    let machine = Local::new(stack.folder.clone());
+    let workspace = Workspace::discover(&stack.folder, &machine).ok()?;
+    if workspace.known_settings(&machine)? != stack.file {
+        return None;
+    }
+    let data = workspace.root.join(DATA);
+    trust::kept(&data, keeper(), |path| machine.entry(path)).ok()?;
+    let port = lock::panel_port(&data).ok()??;
+    let environment = encoded(&stack.environment);
+    Some(format!(
+        "http://127.0.0.1:{port}/#/environments/{environment}/deploy/{job}"
+    ))
+}
+
+/// A name as one part of an address.
+fn encoded(name: &str) -> String {
+    use std::fmt::Write as _;
+    name.bytes().fold(String::new(), |mut text, byte| {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            text.push(char::from(byte));
+        } else {
+            // Writing to a String cannot fail.
+            let _ = write!(text, "%{byte:02X}");
+        }
+        text
+    })
+}
+
+fn check_panel(workspace: &Workspace, machine: &Local, data: &Path) -> anyhow::Result<()> {
+    trust::kept(data, keeper(), |path| machine.entry(path))?;
+    workspace.check_git(machine)?;
+    for path in [
+        workspace.root.join(".orcargo"),
+        data.to_owned(),
+        data.join(store::DATABASE),
+        data.join("orcargo.db-wal"),
+        data.join("orcargo.db-shm"),
+        data.join("secret.key"),
+        data.join("port"),
+    ] {
+        reject_link(machine, &path)?;
+    }
+    Ok(())
 }
 
 fn register(workspace: &Workspace, machine: &Local, data: &Path) -> anyhow::Result<bool> {
@@ -232,6 +288,13 @@ fn register(workspace: &Workspace, machine: &Local, data: &Path) -> anyhow::Resu
         workspace.root.display(),
         data.display()
     ))?;
+    if config
+        .environments()
+        .all(|(_, settings)| settings.server.is_some())
+    {
+        prepare(data, machine)?;
+        return Ok(true);
+    }
     let Some(environment) = choose_environment(&config)? else {
         return Ok(false);
     };
@@ -280,10 +343,10 @@ fn check_compose(stack: &config::Stack) -> anyhow::Result<()> {
 fn choose_environment(config: &config::Config) -> anyhow::Result<Option<&str>> {
     let names = config
         .environments()
-        .map(|(name, _)| name)
+        .filter_map(|(name, settings)| settings.server.is_none().then_some(name))
         .collect::<Vec<_>>();
     if names.is_empty() {
-        bail!("orcargo.yaml needs at least one environment");
+        return Ok(None);
     }
     let default = if names.len() == 1 {
         Some(0)
@@ -362,7 +425,11 @@ fn prepare_env(stack: &config::Stack, machine: &Local) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn workspace_listener(data: &Path, machine: &Local) -> anyhow::Result<(TcpListener, u16)> {
+/// Bind the workspace's saved port when available, or an unused loopback port.
+pub(super) fn workspace_listener(
+    data: &Path,
+    machine: &Local,
+) -> anyhow::Result<(TcpListener, u16)> {
     let path = data.join("port");
     let saved = match machine.read(&path) {
         Ok(text) => Some(
@@ -453,6 +520,7 @@ mod tests {
             workspace.settings(&machine)?,
             Some(deployment.join(config::FILE_NAME))
         );
+        assert_eq!(recovery_folder(&deployment)?, None);
         std::fs::remove_dir_all(&root)?;
         Ok(())
     }
