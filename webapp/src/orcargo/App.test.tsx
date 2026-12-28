@@ -160,7 +160,8 @@ describe("a stack", () => {
   it("shows the logo as its heading, with the name for who cannot see it", async () => {
     await shown();
     const heading = screen.getByRole("heading", { level: 1, name: "Orcargo" });
-    expect(heading.querySelector("svg")).toBeTruthy();
+    const logo = within(heading).getByRole("img", { name: "Orcargo" });
+    expect(logo.querySelectorAll('img[src^="data:image/svg+xml"]')).toHaveLength(2);
   });
 
   it("shows the other stack", async () => {
@@ -278,7 +279,7 @@ describe("a change", () => {
     expect(screen.queryByText("1 to fix, 1 not checked.")).toBeNull();
     expect(screen.getByText("Out of date")).toBeTruthy();
     answer(new Response(JSON.stringify({ ...REPORT, services: [], findings: [] })));
-    await screen.findByText("Everything is good.");
+    await screen.findByText("Nothing was checked.");
   });
 
   it("that another page began can be opened here", async () => {
@@ -383,5 +384,5 @@ describe("a log", () => {
 });
 
 it("sums up in the words of the command", () => {
-  expect(summary({ ...REPORT, services: undefined, findings: [] })).toBe("Everything is good.");
+  expect(summary({ ...REPORT, services: undefined, findings: [] })).toBe("Nothing was checked.");
 });

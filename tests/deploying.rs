@@ -216,6 +216,56 @@ fn an_update_leaves_the_settings_of_the_server_alone() {
 }
 
 #[test]
+fn deployment_sends_the_commit_reviewed_even_if_the_tag_moves_during_confirmation() {
+    struct Retag(PathBuf);
+    impl Person for Retag {
+        fn show(&mut self, _: &str) {}
+
+        fn agrees(&mut self, _: &str) -> bool {
+            assert!(Command::new("git")
+                .args(["tag", "-f", "v1.0"])
+                .current_dir(&self.0)
+                .output()
+                .unwrap()
+                .status
+                .success());
+            true
+        }
+    }
+
+    let world = World::new("reviewed-commit");
+    let repo = world.root.join("repo");
+    std::fs::write(repo.join("deployment/compose.yaml"), "two").unwrap();
+    assert!(Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qam",
+            "next"
+        ])
+        .current_dir(&repo)
+        .status()
+        .unwrap()
+        .success());
+    let stack = world.stack();
+    Server::new(&stack, &world, None)
+        .unwrap()
+        .deploy(
+            &Plan {
+                version: &"1.0".parse().unwrap(),
+                first: true,
+                program: Some(&world.root.join("sent-program")),
+            },
+            &mut Retag(repo),
+        )
+        .unwrap();
+    assert_eq!(world.on_server("compose.yaml"), "one");
+}
+
+#[test]
 fn a_failure_on_the_server_is_a_failure_here_and_can_be_read_again() {
     let world = World::new("failure");
     std::fs::create_dir_all(world.server()).unwrap();
@@ -230,6 +280,43 @@ fn a_failure_on_the_server_is_a_failure_here_and_can_be_read_again() {
         .unwrap_err();
     assert!(matches!(error, DeployError::Failed(_)), "{error}");
     assert!(later.saw.contains("ran install 1.0"), "{}", later.saw);
+}
+
+#[test]
+fn following_a_fresh_server_says_to_start_the_deployment() {
+    let world = World::new("not-deployed");
+    let stack = world.stack();
+    let server = Server::new(&stack, &world, None).unwrap();
+    let mut person = someone(true);
+    for folder_exists in [false, true] {
+        if folder_exists {
+            std::fs::create_dir(world.server()).unwrap();
+            std::fs::write(world.server().join("compose.yaml"), "staged").unwrap();
+        }
+        let error = server.follow(&mut person).unwrap_err();
+        assert!(matches!(error, DeployError::NoDeployment { .. }), "{error}");
+        assert!(error
+            .to_string()
+            .contains("orcargo deploy <version> --first"));
+    }
+    assert!(person.saw.is_empty(), "{}", person.saw);
+}
+
+#[test]
+fn ssh_failure_is_not_reported_as_a_missing_deployment() {
+    let world = World::new("follow-ssh-failure");
+    program(
+        &world.root.join("bin/ssh"),
+        "echo 'Connection refused' >&2\nexit 255",
+    );
+    let stack = world.stack();
+    let mut person = someone(true);
+    let error = Server::new(&stack, &world, None)
+        .unwrap()
+        .follow(&mut person)
+        .unwrap_err();
+    assert!(matches!(error, DeployError::CannotFollow(_)), "{error}");
+    assert!(person.saw.contains("Connection refused"), "{}", person.saw);
 }
 
 #[test]

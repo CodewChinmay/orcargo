@@ -27,6 +27,8 @@ use crate::store::Number;
 use crate::text::{self, ProgramText};
 use crate::{act, backup, check, compose, disk, status, version, watch};
 
+mod workspace;
+
 /// Pages that ask at the same time get one look: it runs Docker and the commands of the stack.
 const FRESH: Duration = Duration::from_secs(5);
 /// How many of the last changes the page lists.
@@ -249,6 +251,7 @@ pub(crate) struct StackChanges {
 
 /// The stacks of one page.
 pub struct Panel<M> {
+    workspace: Option<PathBuf>,
     sites: RwLock<Vec<Arc<Site<M>>>>,
     launch: Launch,
     /// Where the gateway says who holds each name.
@@ -314,6 +317,7 @@ impl<M: Machine + Sync> Panel<M> {
             })
             .collect();
         Self {
+            workspace: None,
             sites: RwLock::new(sites),
             launch,
             data: None,
@@ -328,6 +332,7 @@ impl<M: Machine + Sync> Panel<M> {
     #[must_use]
     pub fn listed(list: Vec<Listed>, machine: &dyn Fn(&Stack) -> M, launch: Launch) -> Self {
         let panel = Self {
+            workspace: None,
             sites: RwLock::new(Vec::new()),
             launch,
             data: None,
@@ -343,6 +348,11 @@ impl<M: Machine + Sync> Panel<M> {
     #[must_use]
     pub fn names_in(mut self, data: PathBuf) -> Self {
         self.data = Some(data);
+        self
+    }
+
+    pub(crate) fn workspace(mut self, file: Option<PathBuf>) -> Self {
+        self.workspace = file;
         self
     }
 
@@ -371,6 +381,11 @@ impl<M: Machine + Sync> Panel<M> {
         let mut sites = self.sites.write().unwrap_or_else(PoisonError::into_inner);
         *sites = list
             .into_iter()
+            .filter(|listed| {
+                !listed.stack.as_ref().is_some_and(|stack| {
+                    self.workspace.as_ref() == Some(&stack.file) && stack.settings.server.is_some()
+                })
+            })
             .map(|listed| {
                 if let Some(known) = sites.iter().find(|site| site.is(&listed)) {
                     return known.clone();
@@ -456,6 +471,9 @@ impl<M: Machine + Sync> Panel<M> {
     }
 
     fn route(&self, ask: Ask<'_>) -> Answer {
+        if ask.path == "workspace" || ask.path.starts_with("workspace/") {
+            return self.workspace_answer(ask);
+        }
         let mut parts = ask.path.split('/');
         match parts.next() {
             Some("problems") if parts.next().is_none() && ask.method == "GET" => {
@@ -906,6 +924,12 @@ impl<M: Machine + Sync> Ready<M> {
         if order.is_removal() {
             return Err(refuse(StatusCode::FORBIDDEN, "use the app removal form"));
         }
+        if order.is_deploy() {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "use the workspace deployment form",
+            ));
+        }
         // Said before anything is written down, as the page says it before the button.
         if order.is_backup() && backup::command(&self.stack).is_none() {
             return Err(refuse(
@@ -950,6 +974,10 @@ impl<M: Machine + Sync> Ready<M> {
     fn reply(&self, asker: &Asker, body: &str) -> Answer {
         let reply: Reply =
             object(body).ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "this is not an answer"))?;
+        self.answer_job(asker, &reply)
+    }
+
+    fn answer_job(&self, asker: &Asker, reply: &Reply) -> Answer {
         let late = || refuse(StatusCode::CONFLICT, "nobody waits for this answer now");
         let jobs = self.jobs();
         let job = jobs.read(reply.job).map_err(|_| late())?;

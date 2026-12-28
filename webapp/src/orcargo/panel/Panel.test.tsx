@@ -117,6 +117,7 @@ beforeEach(() => {
       problem: null,
     },
     "GET problems": [],
+    "GET workspace": null,
     "GET activity": { entries: [], next: null, unread: [] },
     "GET people": PEOPLE,
     "GET keys": [],
@@ -138,6 +139,114 @@ beforeEach(() => {
       return value instanceof Response ? value : new Response(JSON.stringify(value));
     }),
   );
+});
+
+it("discovers an unregistered remote environment and prepares its tagged release from the workspace", async () => {
+  server["GET workspace"] = {
+    name: "Shop workspace",
+    environments: [
+      { name: "dev", stack: 3, server: null },
+      {
+        name: "production",
+        stack: null,
+        server: {
+          address: "shop-server",
+          folder: "/srv/shop",
+          can_install: true,
+          can_update: true,
+        },
+      },
+    ],
+  };
+  server["POST workspace/status"] = null;
+  server["POST workspace/versions"] = ["1.2.0", "1.1.0"];
+  server["POST workspace/deploy"] = { id: 45 };
+  server["POST workspace/job"] = {
+    id: 45,
+    title: "Deploy 1.2.0",
+    running: true,
+    started: 1,
+    finished: null,
+    problem: null,
+    question: { number: 1, text: "The stack may stop. Go on?" },
+    lines: [],
+    next: 0,
+  };
+  server["POST workspace/reply"] = {};
+  await signedIn("owner");
+  const environments = await screen.findByRole("region", { name: "Workspace environments" });
+  expect(within(environments).getByText("dev")).toBeTruthy();
+  expect(within(environments).getByText("production")).toBeTruthy();
+  expect(within(environments).getByText("shop-server")).toBeTruthy();
+  expect(
+    within(environments).getByRole("link", { name: "Open services" }).getAttribute("href"),
+  ).toBe("#/stacks/3");
+  expect(sent("POST workspace/status")).toHaveLength(0);
+  fireEvent.click(within(environments).getByRole("button", { name: "Check VPS" }));
+  await within(environments).findByText("Deployment files not found");
+  server["POST workspace/status"] = {
+    name: "shop",
+    environment: "production",
+    outcome: "fail",
+    findings: [{ label: "backup", outcome: "fail", detail: "No completed backup found" }],
+  };
+  fireEvent.click(within(environments).getByRole("button", { name: "Check VPS" }));
+  const findings = await within(environments).findByRole("list", { name: "production findings" });
+  expect(within(findings).getByText("No completed backup found")).toBeTruthy();
+  server["POST workspace/check"] = {
+    name: "shop",
+    environment: "production",
+    outcome: "warn",
+    findings: [{ label: "ports", outcome: "warn", detail: "UDP ports could not be checked" }],
+  };
+  fireEvent.click(within(environments).getByRole("button", { name: "Deployment readiness" }));
+  const check = await screen.findByRole("dialog", { name: "Deployment readiness" });
+  await within(check).findByText("UDP ports could not be checked");
+  expect(sent("POST workspace/check")[0]?.body).toEqual({ environment: "production" });
+  expect(sent("POST workspace/deploy")).toHaveLength(0);
+  fireEvent.click(within(check).getByRole("button", { name: "Close" }));
+  fireEvent.click(within(environments).getByRole("button", { name: "Deploy release…" }));
+  await screen.findByRole("option", { name: "1.2.0" });
+  fireEvent.change(screen.getByLabelText("Release"), { target: { value: "1.2.0" } });
+  fireEvent.change(screen.getByLabelText("Deployment type"), { target: { value: "install" } });
+  fireEvent.click(screen.getByRole("button", { name: "Prepare deployment" }));
+  const confirm = await screen.findByRole("button", { name: "Deploy to production" });
+  expect(sent("POST workspace/deploy")[0]?.body).toEqual({
+    environment: "production",
+    version: "1.2.0",
+    first: true,
+    address: "shop-server",
+    folder: "/srv/shop",
+  });
+  expect(sent("POST workspace/reply")).toHaveLength(0);
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(sent("POST workspace/reply")[0]?.body).toEqual({
+      environment: "production",
+      reply: { job: 45, question: 1, yes: true },
+    }),
+  );
+});
+
+it("finds a terminal command and links to the matching panel screen", async () => {
+  server["GET workspace"] = {
+    name: "Shop workspace",
+    environments: [{ name: "production", stack: null, server: null }],
+  };
+  await signedIn("owner", "#/commands");
+  await screen.findByRole("heading", { name: "Commands" });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find a command" }), {
+    target: { value: "deploy follow" },
+  });
+  expect(screen.getByText("orcargo deploy --follow -e <environment>")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open Workspace" }).getAttribute("href")).toBe(
+    "#/stacks",
+  );
+  expect(screen.queryByText("orcargo status -e <environment>")).toBeNull();
+  fireEvent.change(await screen.findByRole("combobox", { name: "Environment" }), {
+    target: { value: "production" },
+  });
+  expect(screen.getByText("orcargo deploy --follow -e production")).toBeTruthy();
 });
 
 afterEach(() => {

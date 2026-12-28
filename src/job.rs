@@ -17,6 +17,7 @@ use crate::act::{self, Action};
 use crate::asker::Asker;
 use crate::backup;
 use crate::config::Stack;
+use crate::deploy::{Plan, Server};
 use crate::history;
 use crate::lock;
 use crate::machine::Machine;
@@ -63,6 +64,17 @@ pub enum ChangeOrder {
         /// To which one.
         version: Version,
     },
+    /// Send a release from a workspace to its configured server.
+    Deploy {
+        /// The tagged version to deploy.
+        version: Version,
+        /// Whether to run the first installation.
+        first: bool,
+        /// The configured SSH address that the person reviewed.
+        address: String,
+        /// The configured server folder that the person reviewed.
+        folder: String,
+    },
     /// `orcargo rollback`.
     Rollback {
         /// What happens to a database that may have changed.
@@ -89,6 +101,10 @@ impl Order {
         matches!(self, Self::Change(ChangeOrder::Backup {}))
     }
 
+    pub(crate) const fn is_deploy(&self) -> bool {
+        matches!(self, Self::Change(ChangeOrder::Deploy { .. }))
+    }
+
     /// What the person sees as its name.
     #[must_use]
     pub fn title(&self) -> String {
@@ -99,6 +115,7 @@ impl Order {
             Self::Act(Action::StartAll) => "Start everything".to_owned(),
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
+            Self::Change(ChangeOrder::Deploy { version, .. }) => format!("Deploy {version}"),
             Self::Change(ChangeOrder::Rollback { .. }) => "Go back".to_owned(),
             Self::Change(ChangeOrder::RemoveApp {
                 without_backup: false,
@@ -126,6 +143,36 @@ impl Order {
             }
             Self::Change(ChangeOrder::Update { version }) => {
                 update::update(stack, machine, person, version).map_err(|error| error.to_string())
+            }
+            Self::Change(ChangeOrder::Deploy {
+                version,
+                first,
+                address,
+                folder,
+            }) => {
+                let target = stack
+                    .settings
+                    .server
+                    .as_ref()
+                    .ok_or("the server is no longer configured")?;
+                if target.address.as_deref() != Some(address.as_str()) || target.folder != *folder {
+                    return Err(
+                        "the server target changed. Review the current target and start again"
+                            .to_owned(),
+                    );
+                }
+                Server::for_panel(stack, machine)
+                    .and_then(|server| {
+                        server.deploy(
+                            &Plan {
+                                version,
+                                first: *first,
+                                program: None,
+                            },
+                            person,
+                        )
+                    })
+                    .map_err(|error| error.to_string())
             }
             Self::Change(ChangeOrder::Rollback { database }) => {
                 let database = database.map(|choice| match choice {

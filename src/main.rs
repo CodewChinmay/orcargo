@@ -47,7 +47,7 @@ mod workspace_command;
 #[derive(Parser)]
 #[command(version)]
 #[command(
-    after_help = "Run orcargo without a command to set up or open the panel for this workspace."
+    after_help = "Daily work:\n  orcargo                         Open the workspace panel\n  orcargo status -e dev           Inspect service health\n  orcargo check -e production     Check deployment readiness\n  orcargo deploy --follow -e production\n                                  Read the latest remote deployment\n\nUse orcargo <command> --help for arguments and options."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -182,8 +182,7 @@ enum Command {
     },
     /// Show the link that makes the first account of `serve`
     SetupLink,
-    /// For who is locked out of `serve`: end their password, sessions and keys, and show the link with
-    /// which they choose a new password
+    /// Show a password reset link for the workspace panel or the shared panel
     ResetPassword {
         /// The name they sign in with
         name: String,
@@ -550,7 +549,13 @@ fn serve_all(port: u16) -> anyhow::Result<ExitCode> {
         let (listener, port) = listen(port)?;
         (listener, port, serve::Port::Own)
     };
-    serve_panel(data, listener, port, from, false)
+    serve_panel(data, listener, port, from, PanelEntrance::Shared)
+}
+
+enum PanelEntrance<'a> {
+    Shared,
+    Workspace(Option<PathBuf>),
+    Reset(ResetRequest<'a>),
 }
 
 fn serve_panel(
@@ -558,7 +563,7 @@ fn serve_panel(
     listener: std::net::TcpListener,
     port: u16,
     from: serve::Port,
-    workspace: bool,
+    entrance: PanelEntrance<'_>,
 ) -> anyhow::Result<ExitCode> {
     // One panel for a data folder, held until this program ends. Taken before the database is
     // opened, so that a second one, maybe newer, changes nothing in it.
@@ -575,15 +580,31 @@ fn serve_panel(
     }));
     let accounts =
         Arc::new(Accounts::open(&data, port, clock()).context("the panel cannot start")?);
-    if workspace {
-        workspace_command::entrance(&data, port, &accounts)?;
-    } else {
-        // In one write: what reads only the first line, and goes away, must not end the panel.
-        print(&format!(
-            "http://127.0.0.1:{port}, on this machine only, for the stacks of `orcargo stacks`.\n{}",
-            greeting(&accounts)?
-        ))?;
-    }
+    let launch = launcher(true)?;
+    let workspace = !matches!(entrance, PanelEntrance::Shared);
+    let settings = match entrance {
+        PanelEntrance::Workspace(settings) => {
+            workspace_command::entrance(&data, port, &accounts)?;
+            settings
+        }
+        PanelEntrance::Reset(request) => {
+            let mut store =
+                Store::existing(&data)?.context("the workspace panel has no database")?;
+            print("Keep this terminal open while you choose a new password. Ctrl-C stops the panel.\n")?;
+            request.issue(&mut store, port)?;
+            data.parent()
+                .and_then(Path::parent)
+                .and_then(|root| config::find(root).ok())
+        }
+        PanelEntrance::Shared => {
+            // In one write: what reads only the first line, and goes away, must not end the panel.
+            print(&format!(
+                "http://127.0.0.1:{port}, on this machine only, for the stacks of `orcargo stacks`.\n{}",
+                greeting(&accounts)?
+            ))?;
+            None
+        }
+    };
     let machine = |stack: &Stack| Local::new(stack.folder.clone());
     let folder = data.clone();
     let gateway: serve::Gateway = Box::new(move |wake, tell, log| {
@@ -604,7 +625,7 @@ fn serve_panel(
         addresses: (!workspace).then(|| addresses(data.clone())),
         data,
         reread: serve::REREAD,
-        launch: launcher(true)?,
+        launch,
         accounts: Some(accounts.clone()),
         apps_every: serve::APPS_EVERY,
         port: from,
@@ -618,7 +639,7 @@ fn serve_panel(
         }),
     };
     let result = if workspace {
-        serve::run_workspace(listener, accounts, options, machine)
+        serve::run_workspace(listener, accounts, options, settings, machine)
     } else {
         serve::run(listener, accounts, options, machine)
     };
@@ -711,10 +732,20 @@ fn setup_link() -> anyhow::Result<ExitCode> {
 fn reset_password(name: &str, take_back: Option<bool>) -> anyhow::Result<ExitCode> {
     only_to_a_terminal()?;
     let name = Name::parse(name)?;
-    let data = store::data_folder_here()?;
+    let workspace =
+        if std::env::var_os(store::FOLDER_VARIABLE).is_some_and(|value| !value.is_empty()) {
+            None
+        } else {
+            workspace_command::recovery_folder(&std::env::current_dir()?)?
+        };
     let machine = this_machine();
-    let (mut store, port) = store_of_panel(&data)?;
     let mut terminal = Terminal::new(take_back == Some(true), &machine);
+    if let Some(data) = &workspace {
+        if !data.join(store::DATABASE).is_file() {
+            bail!("the workspace panel has no database in {}", data.display());
+        }
+        print(&format!("Workspace panel data: {}\n", data.display()))?;
+    }
     if take_back.is_some()
         && !terminal.agrees(&format!(
             "Only {name} will get in, as an owner; everybody else needs a new link."
@@ -723,48 +754,84 @@ fn reset_password(name: &str, take_back: Option<bool>) -> anyhow::Result<ExitCod
         print("Nothing was changed.\n")?;
         return Ok(ExitCode::from(2));
     }
-    let act = if take_back.is_some() {
-        store::take_back_panel
-    } else {
-        store::reset_password
+    let request = ResetRequest {
+        name: &name,
+        take_back: take_back.is_some(),
+        by: terminal.asker.as_ref(),
     };
-    let reset = act(
-        &mut store,
-        &name,
-        port,
-        |_| true,
-        terminal.asker.as_ref(),
-        Moment(machine.now()),
-    )
-    .map_err(|error| match error {
-        store::LinkError::Access(AccessError::NotFound) => {
-            anyhow::anyhow!("nobody has the name `{name}`")
+    if let Some(data) = workspace {
+        if let Some(port) = lock::panel_port(&data)? {
+            let mut store =
+                Store::existing(&data)?.context("the workspace panel has no database")?;
+            request.issue(&mut store, port)?;
+        } else {
+            let (listener, port) = workspace_command::workspace_listener(&data, &machine)?;
+            return serve_panel(
+                data,
+                listener,
+                port,
+                serve::Port::Own,
+                PanelEntrance::Reset(request),
+            );
         }
-        error => error.into(),
-    })?;
-    let ended = if take_back.is_some() {
-        "Everybody is shut out: passwords, authenticator apps, sessions, keys and links are ended."
-            .to_owned()
     } else {
-        format!("The password, authenticator app, sessions and keys of {name} are ended now.")
-    };
-    print(&format!(
+        let (mut store, port) = store_of_panel(&store::data_folder_here()?)?;
+        request.issue(&mut store, port)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+struct ResetRequest<'a> {
+    name: &'a Name,
+    take_back: bool,
+    by: Option<&'a Asker>,
+}
+
+impl ResetRequest<'_> {
+    fn issue(self, store: &mut Store, port: u16) -> anyhow::Result<()> {
+        let Self {
+            name,
+            take_back,
+            by,
+        } = self;
+        let act = if take_back {
+            store::take_back_panel
+        } else {
+            store::reset_password
+        };
+        let reset =
+            act(store, name, port, |_| true, by, Moment(clock()())).map_err(
+                |error| match error {
+                    store::LinkError::Access(AccessError::NotFound) => {
+                        anyhow::anyhow!("nobody has the name `{name}`")
+                    }
+                    error => error.into(),
+                },
+            )?;
+        let ended = if take_back {
+            "Everybody is shut out: passwords, authenticator apps, sessions, keys and links are ended."
+            .to_owned()
+        } else {
+            format!("The password, authenticator app, sessions and keys of {name} are ended now.")
+        };
+        print(&format!(
         "{ended}\nOpen this link to choose a new password. It works once, for 30 minutes:\n\n  {}\n\n",
         reset.link.expose()
     ))?;
-    if reset.no_owner_can_sign_in {
-        print(
+        if reset.no_owner_can_sign_in {
+            print(
             "Until this link is used, no owner can sign in. If it gets lost, run this command again.\n",
         )?;
-    }
-    if !reset.other_owners.is_empty() {
-        print(&format!(
-            "These owners can still sign in: {}. When one of them is not to be trusted, shut \
+        }
+        if !reset.other_owners.is_empty() {
+            print(&format!(
+                "These owners can still sign in: {}. When one of them is not to be trusted, shut \
              everybody else out with `orcargo reset-password {name} --shut-out-others`.\n",
-            reset.other_owners.join(", ")
-        ))?;
+                reset.other_owners.join(", ")
+            ))?;
+        }
+        Ok(())
     }
-    Ok(ExitCode::SUCCESS)
 }
 
 /// What the page shows when no folder is named: the stack of the settings file here, and when there
@@ -1015,6 +1082,10 @@ fn check_one(options: &Look) -> anyhow::Result<ExitCode> {
 fn show(report: &Report, json: bool) -> anyhow::Result<ExitCode> {
     if json {
         print(&(serde_json::to_string_pretty(report)? + "\n"))?;
+    } else if std::io::stdout().is_terminal() {
+        let color = std::env::var_os("NO_COLOR").is_none()
+            && std::env::var_os("TERM").is_some_and(|term| term != "dumb");
+        print(&report.terminal_text(color))?;
     } else {
         print(&report.text())?;
     }

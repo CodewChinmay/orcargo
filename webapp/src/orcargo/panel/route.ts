@@ -7,7 +7,17 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { screen: "stacks" }
   | { screen: "stack"; number: number; change?: number }
-  | { screen: "addresses" | "disk" | "activity" | "problems" | "people" | "settings" | "account" };
+  | {
+      screen:
+        | "addresses"
+        | "disk"
+        | "activity"
+        | "problems"
+        | "people"
+        | "settings"
+        | "account"
+        | "commands";
+    };
 
 export function routeOf(hash: string): Route {
   const [first, second, third, fourth] = hash.replace(/^#\/?/, "").split("/");
@@ -24,6 +34,7 @@ export function routeOf(hash: string): Route {
     case "people":
     case "settings":
     case "account":
+    case "commands":
       return { screen: first };
     default:
       return { screen: "stacks" };

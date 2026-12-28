@@ -57,21 +57,61 @@ h1.brand {
   margin: 0;
 }
 .logo {
+  display: inline-block;
   height: 32px;
-  fill: var(--oc-logo);
 }
-.logoDark,
-:root[data-mantine-color-scheme="dark"] .logoLight {
+.logo img {
+  display: block;
+  width: auto;
+  height: 100%;
+}
+.logo .logoDark,
+:root[data-mantine-color-scheme="dark"] .logo .logoLight {
   display: none;
 }
-:root[data-mantine-color-scheme="dark"] .logoDark {
-  display: inline;
+:root[data-mantine-color-scheme="dark"] .logo .logoDark {
+  display: block;
 }
 .pageHead {
   display: flex;
   flex-direction: column;
   gap: 10px;
   margin-bottom: 4px;
+}
+.environments {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.target,
+.environmentStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.targetFolder {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.environmentServices,
+.environmentFindings {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+.environmentFindings li {
+  display: grid;
+  overflow-wrap: anywhere;
+  gap: 2px;
+}
+.environmentServices li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
 }
 .title {
   margin: 0;
@@ -1704,9 +1744,6 @@ h1.brand {
   .side .brand {
     padding: 0;
   }
-  .side .logo {
-    height: 28px;
-  }
   .work {
     position: fixed;
     right: 0;
@@ -1816,4 +1853,99 @@ h1.brand {
     margin: 0;
     padding: 12px 16px calc(104px + env(safe-area-inset-bottom));
   }
+}
+
+.commandFilters {
+  display: grid;
+  grid-template-columns: minmax(0, 28rem) minmax(11rem, 15rem);
+  gap: 12px;
+  align-items: end;
+}
+@media (max-width: 600px) {
+  .commandFilters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.commandSearch {
+  display: grid;
+  max-width: 28rem;
+  gap: 6px;
+  font-weight: 620;
+}
+.commandSearch > span:last-child {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 0 12px;
+  min-height: 44px;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-sm);
+  background: var(--bb-surface);
+}
+.commandSearch > span:focus-within {
+  outline: 2px solid var(--oc-accent);
+  outline-offset: 2px;
+}
+.commandSearch input {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+.commandGroup h2,
+.reportSection h3 {
+  margin: 6px 0 10px;
+  font-size: 17px;
+}
+.commandGroup ul,
+.reportSection ul {
+  list-style: none;
+  display: grid;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-sm);
+  background: var(--bb-surface);
+}
+.commandGroup li,
+.reportSection li {
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+.commandGroup li + li,
+.reportSection li + li {
+  border-top: 1px solid var(--bb-border);
+}
+.commandGroup p {
+  margin: 4px 0;
+  color: var(--bb-text);
+}
+.commandLine,
+.reportContext {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.commandLine {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.commandLine code {
+  min-width: 0;
+  max-width: 100%;
+}
+.reportSection li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+}
+.reportSection li > span:not(.state) {
+  grid-column: 1 / -1;
+  color: var(--bb-text);
 }

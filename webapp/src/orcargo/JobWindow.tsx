@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
-import { api, type Job, problemOf, Refused } from "./api";
+import { api, type Job, problemOf, Refused, send } from "./api";
 import { stagesOf } from "./flow";
 import s from "./page.module.css";
 import { Button, Flow, Lines, Window } from "./parts";
@@ -14,13 +14,13 @@ export const JOB_EVERY = 700;
  */
 export function JobWindow({
   stack,
+  remote,
   environment,
   only,
   onClose,
   next,
   onEnd,
-}: {
-  stack: number;
+}: ({ stack: number; remote?: never } | { stack?: never; remote: string }) & {
   /** Names the folder of the stack that holds the whole output. */
   environment: string;
   /** A change from before; the last one when left out. */
@@ -53,7 +53,10 @@ export function JobWindow({
       }
       let wait = JOB_EVERY;
       try {
-        const now = await api.job(stack, after, only);
+        const now =
+          stack === undefined
+            ? await send<Job>("workspace/job", "POST", { environment: remote, after, id: only })
+            : await api.job(stack, after, only);
         if (gone) return;
         if (now.id !== id && id !== -1) {
           // Another page began another change: read that one from its start.
@@ -92,14 +95,21 @@ export function JobWindow({
       gone = true;
       clearTimeout(timer);
     };
-  }, [stack, only]);
+  }, [stack, remote, only]);
 
   const question = job?.question && job.question.number !== answered ? job.question : null;
   const reply = async (yes: boolean) => {
     if (!job || !question) return;
     setAnswered(question.number);
     try {
-      await api.reply(stack, job.id, question.number, yes);
+      if (stack === undefined) {
+        await send("workspace/reply", "POST", {
+          environment: remote,
+          reply: { job: job.id, question: question.number, yes },
+        });
+      } else {
+        await api.reply(stack, job.id, question.number, yes);
+      }
     } catch (error) {
       setAnswered(0);
       setProblem(problemOf(error));
@@ -116,7 +126,7 @@ export function JobWindow({
 
   return (
     <Window
-      title={job?.title ?? "Starting…"}
+      title={job?.title ?? (remote ? "Preparing deployment…" : "Starting…")}
       wide
       onClose={onClose}
       footer={
@@ -125,7 +135,7 @@ export function JobWindow({
             <p className={s.question}>{question.text}</p>
             <Button onClick={() => void reply(false)}>No</Button>
             <Button tone="danger" onClick={() => void reply(true)}>
-              Yes, go on
+              {remote ? `Deploy to ${remote}` : "Yes, go on"}
             </Button>
           </>
         ) : null
@@ -137,7 +147,8 @@ export function JobWindow({
       {missing > 0 && job ? (
         <p className={s.quiet}>
           The first {missing.toLocaleString("en")} {missing === 1 ? "line is" : "lines are"} not
-          shown here. The whole output is on the server, in the folder of the stack:{" "}
+          shown here. The whole output is in {remote ? "this workspace" : "the folder of the stack"}
+          :{" "}
           <code>
             .orcargo/{environment}/jobs/{job.id}.jsonl
           </code>

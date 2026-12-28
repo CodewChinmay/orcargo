@@ -29,6 +29,9 @@ It looks at the server, says what it will do, and asks. Then:
 3. It runs `install` or `update` there, **apart from your connection:** when that breaks, the server goes on, and `--follow`
    shows the rest.
 
+`--follow` reads the deployment log for the selected environment. If the first deployment has not started yet, run
+`orcargo deploy <version> --first` for that environment.
+
 - **Prepare the server first:** Docker, SSH with a key, the firewall, DNS, and `docker login` for a private registry. The user needs
   to write in `folder` and to use Docker. Images come from your registry; Orcargo does not build or send them.
 - **`--program` sends Orcargo itself,** to `.orcargo/` on the server. It must be built for the server; without it, the server needs

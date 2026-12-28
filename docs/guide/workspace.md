@@ -31,9 +31,9 @@ holds the workspace panel's data.
    environment, and opens the panel on an available IPv4 loopback port. If
    the browser cannot open, use the link shown in the terminal. On the first
    visit, use the one-time link to create the workspace owner account.
-4. Review the stack's status and checks in the panel. Start or adopt the
-   stack according to its own deployment guide. Setup registers the stack
-   and prepares the panel without starting its containers.
+4. The workspace page shows all declared environments. A registered local
+   environment opens its services and checks. An environment with a
+   `server` section shows its SSH destination. Setup does not start containers.
 
 ## Open it again
 
@@ -42,6 +42,31 @@ for that workspace is reused. When a new instance starts, it tries the port
 used during setup first and falls back to a free port. The panel runs in the
 foreground. Press Ctrl-C in its terminal to stop it. Run `orcargo setup`
 to add another environment from the current project's configuration.
+
+## Deploy to a server from the workspace
+
+Set `server.address` to the SSH destination or an alias in your SSH config.
+Connect from a terminal once so the host key can be verified and the local
+SSH session can authenticate without prompts. The workspace owner's **Check
+VPS** action reads the remote service report. **Full status report** includes
+every reported check, service and port. **Deployment readiness** runs the
+remote preflight that the CLI exposes as `orcargo check` on the files currently
+on the server. Deploying a release runs its own checks. In the panel menu,
+**Commands** lets you search for terminal commands and find related screens.
+Opening the workspace does not connect to the server by itself.
+
+Choose **Deploy release**, select a Git tag and choose first deployment or
+update. Prepare the server's env file beforehand. Orcargo uses that file for
+the workspace workflow. It checks the destination and shows the release plan
+before asking to send any files. The job window follows the output, and **Last
+deployment log** reopens the most recent attempt if the window was closed.
+
+## Reset a password
+
+From the project folder, run `orcargo reset-password <username>` and open
+the one-time link it prints. Orcargo starts the workspace panel if needed.
+If the command starts the panel, keep that terminal open while choosing the
+new password. A nonempty `ORCARGO_DATA` selects a data folder explicitly.
 
 ## Where the files go
 

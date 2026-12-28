@@ -2,6 +2,7 @@
 //! there do the work. The work does not depend on the connection: it goes on when that breaks.
 
 use std::path::Path;
+use std::time::Duration;
 
 use thiserror::Error;
 
@@ -18,6 +19,8 @@ use crate::version::Version;
 const END: &str = "orcargo-exit ";
 /// What the first look at the server prints when it could look.
 const SEEN: &str = "orcargo-seen ";
+/// What the server prints before streaming any deployment output.
+const FOLLOW: &str = "orcargo-follow ";
 
 /// Why a deploy stopped.
 #[derive(Debug, Error)]
@@ -46,14 +49,32 @@ pub enum DeployError {
     /// The person said no.
     #[error("nothing was changed")]
     Refused,
-    /// The connection broke while the server was working.
+    /// The server has no deploy record for this environment.
+    #[error("no deployment has started for `{environment}` in {folder}. Start it with `orcargo deploy <version> --first`")]
+    NoDeployment {
+        /// The selected environment.
+        environment: String,
+        /// Its deployment folder on the server.
+        folder: String,
+    },
+    /// SSH or the remote log could not be opened.
+    #[error("could not open the deployment log in {0} over SSH")]
+    CannotFollow(String),
+    /// The log stopped before reporting a result.
     #[error(
-        "the connection was lost; the server goes on by itself. Look again with `orcargo deploy --follow`"
+        "the deployment log ended before Orcargo saw the result. Check again with `orcargo deploy --follow`"
     )]
     Lost,
     /// The server says it failed, and has shown why.
     #[error("the server did not finish it; the reason is above. Commands named there run on the server, in {0}")]
     Failed(String),
+}
+
+enum Follow {
+    Connecting,
+    NotDeployed,
+    Reading,
+    Finished(bool),
 }
 
 /// What to do.
@@ -74,11 +95,20 @@ pub struct Server<'a> {
     address: String,
     folder: &'a str,
     tag_prefix: &'a str,
+    panel: bool,
 }
 
 /// A word for a shell, whatever is in it.
 pub(crate) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+fn message_of_server(said: &str) -> String {
+    if said.trim().is_empty() {
+        "the server did not return an Orcargo status report".to_owned()
+    } else {
+        probe::message_of(&Settings::default(), said)
+    }
 }
 
 impl<'a> Server<'a> {
@@ -105,6 +135,20 @@ impl<'a> Server<'a> {
             address: address.to_owned(),
             folder: &config.folder,
             tag_prefix: &config.tag_prefix,
+            panel: false,
+        })
+    }
+
+    /// A workspace panel uses a configured server and only noninteractive, verified SSH.
+    /// # Errors
+    /// When there is no usable configured target.
+    pub(crate) fn for_panel(
+        stack: &'a Stack,
+        machine: &'a dyn Machine,
+    ) -> Result<Self, DeployError> {
+        Ok(Self {
+            panel: true,
+            ..Self::new(stack, machine, None)?
         })
     }
 
@@ -117,8 +161,13 @@ impl<'a> Server<'a> {
     fn anywhere(&self, script: &str) -> String {
         // Two shells read it: the login shell of the server, and the `sh` it starts.
         let command = format!("exec sh -c {}", quoted(script));
+        let panel = if self.panel {
+            " -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o ControlMaster=no -o ControlPath=none"
+        } else {
+            ""
+        };
         format!(
-            "ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -- {} {}",
+            "ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4{panel} -- {} {}",
             quoted(&self.address),
             quoted(&command)
         )
@@ -147,6 +196,47 @@ impl<'a> Server<'a> {
         quoted(&format!(".orcargo/{}", self.stack.environment))
     }
 
+    /// Reads the status or the preflight report of the configured remote stack.
+    pub(crate) fn report(&self, check: bool) -> Result<Option<crate::report::Report>, DeployError> {
+        let folder = quoted(self.folder);
+        let environment = quoted(&self.stack.environment);
+        let command = if check { "check" } else { "status" };
+        let script = format!(
+            "[ -d {folder} ] || {{ echo '{SEEN}nothing'; exit 0; }}\n\
+             cd {folder} || exit 1\n\
+             [ -f orcargo.yaml ] || {{ echo '{SEEN}nothing'; exit 0; }}\n\
+             program=./.orcargo/orcargo\n\
+             [ -x \"$program\" ] || program=$(command -v orcargo) || {{ echo 'install Orcargo on the server to read reports' >&2; exit 1; }}\n\
+             exec \"$program\" {command} --env {environment} --json"
+        );
+        let answer = self.machine.run(
+            "sh",
+            &["-c", &self.anywhere(&script)],
+            Duration::from_secs(75),
+        )?;
+        if answer.stdout.trim() == format!("{SEEN}nothing") {
+            return Ok(None);
+        }
+        let report: crate::report::Report = serde_json::from_str(&answer.stdout).map_err(|_| {
+            let said = if answer.stderr.trim().is_empty() {
+                "the server did not return an Orcargo JSON report"
+            } else {
+                &answer.stderr
+            };
+            DeployError::Server(message_of_server(said))
+        })?;
+        if report.format != 1
+            || report.command != command
+            || report.environment != self.stack.environment
+            || report.name != self.stack.name
+        {
+            return Err(DeployError::Server(
+                "the remote report does not match this environment".to_owned(),
+            ));
+        }
+        Ok(Some(report))
+    }
+
     /// Brings a version to the server and waits until it runs there.
     ///
     /// # Errors
@@ -157,9 +247,19 @@ impl<'a> Server<'a> {
             "git rev-parse --quiet --verify {}",
             quoted(&format!("refs/tags/{tag}^{{commit}}"))
         );
-        if !self.quiet(&known)?.0 {
+        let (found, lines) = self.quiet(&known)?;
+        if !found {
             return Err(DeployError::NoTag(tag));
         }
+        let revision = lines
+            .first()
+            .map(String::as_str)
+            .filter(|id| {
+                matches!(id.len(), 40 | 64) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .ok_or_else(|| {
+                DeployError::Server("git did not return the release commit".to_owned())
+            })?;
         let send_settings = self.look(person)?;
         let (action, what) = if plan.first {
             ("install", "for the first time")
@@ -171,7 +271,7 @@ impl<'a> Server<'a> {
             self.stack.name, self.stack.environment, plan.version, self.address
         ));
         person.show(&format!(
-            "The files of {tag} go to {}. Files on the server that git does not know stay.",
+            "The files of {tag} ({revision}) go to {}. Files on the server that git does not know stay.",
             self.folder
         ));
         if let Some(path) = &send_settings {
@@ -183,7 +283,7 @@ impl<'a> Server<'a> {
             return Err(DeployError::Refused);
         }
 
-        self.send(plan, &tag, send_settings.as_deref(), person)?;
+        self.send(plan, &tag, revision, send_settings.as_deref(), person)?;
         self.start(action, plan.version)?;
         self.follow(person)
     }
@@ -208,6 +308,11 @@ impl<'a> Server<'a> {
         let (false, Some(path)) = (there, env_path) else {
             return Ok(None);
         };
+        if self.panel {
+            return Err(DeployError::Settings(format!(
+                "prepare {path} on the server before deploying from the workspace panel"
+            )));
+        }
         // What is sent is never replaced later, so it must be good now.
         let settings = probe::settings(self.stack, self.machine).map_err(|error| {
             DeployError::Settings(format!(
@@ -230,6 +335,7 @@ impl<'a> Server<'a> {
         &self,
         plan: &Plan<'_>,
         tag: &str,
+        revision: &str,
         env_file: Option<&str>,
         person: &mut dyn Person,
     ) -> Result<(), DeployError> {
@@ -243,10 +349,7 @@ impl<'a> Server<'a> {
              mkdir -p {folder} && tar -x -C {folder} -f -",
             quoted(&self.stack.environment)
         ));
-        let archive = format!(
-            "git archive --format=tar {}",
-            quoted(&format!("refs/tags/{tag}"))
-        );
+        let archive = format!("git archive --format=tar {}", quoted(revision));
         self.must(&format!("{archive} | {unpack}"), "sending the files")?;
         if let Some(path) = env_file {
             person.show(&format!("Sending {path}."));
@@ -294,29 +397,42 @@ impl<'a> Server<'a> {
     /// Shows what the server writes until it has finished.
     ///
     /// # Errors
-    /// When it failed there, or the connection broke.
+    /// When the deployment has not started, the log cannot be followed, or the deployment failed.
     pub fn follow(&self, person: &mut dyn Person) -> Result<(), DeployError> {
         let state = self.state();
+        let folder = quoted(self.folder);
         let script = format!(
-            "[ -s {state}/deploy.pid ] || {{ echo 'nothing was deployed there yet'; exit 1; }}\n\
-             pid=$(cat {state}/deploy.pid)\n\
+            "[ -d {folder} ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
+             cd {folder} || exit 1\n\
+             [ -s {state}/deploy.pid ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
+             [ -r {state}/deploy.log ] || exit 1\n\
+             pid=$(cat {state}/deploy.pid) || exit 1\n\
+             echo '{FOLLOW}ready'\n\
              tail -n +1 -f {state}/deploy.log & tail=$!\n\
              trap 'kill $tail 2>/dev/null' EXIT; trap 'exit 1' HUP TERM PIPE\n\
              while kill -0 \"$pid\" 2>/dev/null && kill -0 $tail 2>/dev/null; do sleep 1; done\n\
              sleep 1"
         );
-        let mut code = None;
-        self.machine.step(&self.remote(&script), &[], &mut |text| {
-            let text = probe::clean(&Settings::default(), text);
-            match text.strip_prefix(END) {
-                Some(end) => code = Some(end.trim() == "0"),
-                None => person.show(&text),
-            }
-        })?;
-        match code {
-            Some(true) => Ok(()),
-            Some(false) => Err(DeployError::Failed(self.folder.to_owned())),
-            None => Err(DeployError::Lost),
+        let mut status = Follow::Connecting;
+        self.machine
+            .step(&self.anywhere(&script), &[], &mut |text| {
+                let text = probe::clean(&Settings::default(), text);
+                match (&status, text.strip_prefix(FOLLOW), text.strip_prefix(END)) {
+                    (Follow::Connecting, Some("missing"), _) => status = Follow::NotDeployed,
+                    (Follow::Connecting, Some("ready"), _) => status = Follow::Reading,
+                    (Follow::Reading, _, Some(end)) => status = Follow::Finished(end.trim() == "0"),
+                    _ => person.show(&text),
+                }
+            })?;
+        match status {
+            Follow::Connecting => Err(DeployError::CannotFollow(self.folder.to_owned())),
+            Follow::NotDeployed => Err(DeployError::NoDeployment {
+                environment: self.stack.environment.clone(),
+                folder: self.folder.to_owned(),
+            }),
+            Follow::Reading => Err(DeployError::Lost),
+            Follow::Finished(true) => Ok(()),
+            Follow::Finished(false) => Err(DeployError::Failed(self.folder.to_owned())),
         }
     }
 }

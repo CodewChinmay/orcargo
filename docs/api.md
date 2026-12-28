@@ -499,6 +499,91 @@ Takes the stack off the list. Nothing of the stack is touched.
 {}
 ```
 
+## Workspace
+
+A panel opened by running `orcargo` in a repository has a workspace. The POST routes below
+require an owner session and use the server configured for the requested environment.
+
+### `GET workspace`
+
+Returns `null` in a shared panel. In a workspace, each declared environment includes its local
+stack number or `null`, its configured `server` or `null`, and the latest `deployment` if the
+caller is an owner and one has been recorded. Server address and folder are sent only to an
+owner session. This request makes no SSH connection.
+
+```json answer
+null
+```
+
+```json answer
+{
+  "name": "shop",
+  "environments": [
+    { "name": "dev", "stack": 1, "server": null, "deployment": null },
+    { "name": "production", "stack": null, "deployment": null,
+      "server": { "address": "shop-production", "folder": "/srv/shop", "can_install": true, "can_update": true } }
+  ]
+}
+```
+
+### `POST workspace/status`
+
+Returns the remote `orcargo status --json` report, or `null` if the deployment settings file is still absent.
+
+```json request
+{ "environment": "production" }
+```
+
+### `POST workspace/check`
+
+Returns `orcargo check --json` from the configured server, or `null` if its deployment settings file is absent.
+The report may contain failed, warning, and unchecked findings. It runs no deployment.
+
+```json request
+{ "environment": "production" }
+```
+
+### `POST workspace/versions`
+
+Returns up to 50 version strings found in the local repository's Git tags under the configured tag prefix.
+
+```json request
+{ "environment": "production" }
+```
+
+### `POST workspace/deploy`
+
+Starts a job that prepares the deployment and waits for confirmation. `first` chooses the configured first
+install or update. The address and folder must match the current workspace configuration.
+
+```json request
+{ "environment": "production", "version": "1.0.0", "first": true, "address": "shop-production", "folder": "/srv/shop" }
+```
+
+```json answer
+{ "id": 1 }
+```
+
+### `POST workspace/job`
+
+Reads a deployment job and its pending question, if any. Use `next` from the response as `after` in the next request.
+
+```json request
+{ "environment": "production", "id": 1, "after": 0 }
+```
+
+### `POST workspace/reply`
+
+Answers the job's question using its current question number.
+
+```json request
+{ "environment": "production", "reply": { "job": 1, "question": 1, "yes": true } }
+```
+
+```json answer
+{}
+```
+
 ## Alerts for apps made in the panel
 
 `serve` watches every app that was made in the panel, and tells one Telegram chat when a problem starts and when it is over.
