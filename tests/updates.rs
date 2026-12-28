@@ -10,13 +10,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use orcargo::config::{self, Stack};
-use orcargo::history::{Ending, History};
+use orcargo::history::{DeploymentId, Ending, History};
 use orcargo::machine::{Held, Machine, Output, RunError};
 use orcargo::update::{self, Database, Person, UpdateError};
 
 const START: u64 = 1_800_000_000;
 
 struct Server {
+    /// The number of a deployment that this machine is told; empty when none is.
+    deployment: Cell<&'static str>,
     files: RefCell<HashMap<PathBuf, String>>,
     /// The version that runs; empty while the app is stopped.
     running: RefCell<String>,
@@ -69,6 +71,7 @@ enum Gateway {
 impl Server {
     fn new() -> Self {
         Self {
+            deployment: Cell::new(""),
             files: RefCell::new(HashMap::from([(
                 "/srv/shop/.env".into(),
                 "IMAGE=shop:1.0\nKEY=topsecret\n".to_owned(),
@@ -300,6 +303,10 @@ impl Machine for Server {
     fn has_variable(&self, name: &str) -> bool {
         name == "IMAGE" && self.in_shell.get()
     }
+    fn variable(&self, name: &str) -> Option<String> {
+        let told = self.deployment.get();
+        (name == "ORCARGO_DEPLOYMENT" && !told.is_empty()).then(|| told.to_owned())
+    }
     fn wait(&self, time: Duration) {
         self.clock.set(self.clock.get() + time.as_secs());
     }
@@ -387,6 +394,30 @@ fn a_good_update_follows_the_order() {
     assert_eq!(server.did(), "pull, stop, backup, migrate, up");
     assert_eq!(*server.running.borrow(), "1.1");
     assert_eq!(last_ending(&server), Some(Ending::Succeeded));
+}
+
+#[test]
+fn an_update_writes_down_the_number_of_its_deployment_and_nothing_else_as_one() {
+    let number = "0123456789abcdef0123456789abcdef";
+    for (told, written) in [
+        (number, Some(number)),
+        ("", None),
+        ("0123456789abcdef0123456789abcde", None),
+        ("0123456789abcdef0123456789abcdeg", None),
+        ("$(id)\n", None),
+    ] {
+        let server = Server::new();
+        server.deployment.set(told);
+        update_to(&server, "1.1").unwrap();
+        let history = server.history();
+        let last = history.attempts.last().unwrap();
+        let kept = last.deployment.as_ref().map(DeploymentId::as_str);
+        assert_eq!(kept, written, "{told}");
+        // Going back is not a part of that deployment.
+        go_back(&server, Some(Database::Keep)).unwrap();
+        let history = server.history();
+        assert_eq!(history.attempts.last().unwrap().deployment, None);
+    }
 }
 
 #[test]

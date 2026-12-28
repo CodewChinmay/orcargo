@@ -3,6 +3,7 @@
 use std::process::ExitCode;
 
 use clap::Args;
+use orcargo::asker::Asker;
 use orcargo::machine::Machine as _;
 use orcargo::{restore_drill, time, units::Length};
 
@@ -24,7 +25,7 @@ impl Options {
         }
         loop {
             let (stack, machine) = open(&self.place)?;
-            let result = restore_drill::run(&stack, &machine);
+            let result = restore_drill::run(&stack, &machine, Asker::at_terminal(&machine));
             let time = time::utc(machine.now());
             match &result {
                 Ok(()) => print(&format!("{time}  Isolated catalogue restore verified.\n"))?,
