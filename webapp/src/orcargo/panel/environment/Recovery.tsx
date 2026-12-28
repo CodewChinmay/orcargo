@@ -30,9 +30,9 @@ export function backupSignal(backup: RecoveryFacts["backup"], now: number): Sign
   if (backup.last === null) {
     return backup.configured === null
       ? {
-          word: "Not known",
-          tone: "neutral",
-          said: "Whether a backup command is set could not be read, and no backup is recorded.",
+          word: "None known",
+          tone: "warn",
+          said: "The settings of this environment name no backup, and none is written down on the server.",
         }
       : {
           word: "No record",

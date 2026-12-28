@@ -239,6 +239,15 @@ it("follows a deployment by its stages and keeps the output second", async () =>
   ).toBe("true");
 });
 
+it("does not send the reader of the page to lines above, as the terminal does", async () => {
+  const problem =
+    "the server did not finish it; the reason is above. The files of the release are in /srv/shop already";
+  job({ ...failedJob(NOW), problem });
+  await open("environments/production/deploy/47");
+  expect(await screen.findByText(/Its last lines say why/)).toBeTruthy();
+  expect(screen.queryByText(/the reason is above/)).toBeNull();
+});
+
 it("names who approved a deployment beside who started it", async () => {
   job({ ...failedJob(NOW), answered_by: [{ kind: "person", name: "bea" }] } as DeploymentJob);
   await open("environments/production/deploy/47");

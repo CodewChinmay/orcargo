@@ -79,6 +79,17 @@ describe("a review", () => {
     expect(blind.map((one) => one.what)).toContain("Changes in the declarations");
     expect(blind.map((one) => one.what)).toContain("Platform of the server");
   });
+
+  it("lists one thing once when a finding gives the same reason", () => {
+    const why = "there is no Compose file on the server yet";
+    const first = unchecked({
+      ...review(NOW),
+      changes: null,
+      changes_reason: why,
+      findings: [{ label: "changes", outcome: "unknown", detail: why }],
+    });
+    expect(first.filter((one) => one.why === why)).toHaveLength(1);
+  });
 });
 
 describe("the stages of a deployment", () => {

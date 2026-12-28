@@ -199,7 +199,10 @@ export function unchecked(review: Review): { what: string; why: string }[] {
     }
   }
   for (const finding of review.findings) {
-    if (finding.outcome === "unknown") all.push({ what: finding.label, why: finding.detail });
+    // A finding repeats the reason that an image or the comparison gave already.
+    if (finding.outcome === "unknown" && !all.some((one) => one.why === finding.detail)) {
+      all.push({ what: finding.label, why: finding.detail });
+    }
   }
   return all;
 }

@@ -19,6 +19,13 @@ const TAIL = 12;
 
 const clock = (at: Date) => at.toLocaleTimeString([], { hour12: false });
 
+/** What went wrong. The words for a terminal point to the lines above them; here those come below. */
+function reasonOf(problem: string | null): string | undefined {
+  return problem?.startsWith("the server did not finish it")
+    ? "The server did not finish it. Its last lines say why."
+    : problem?.split("\n\n")[0];
+}
+
 /**
  * One deployment, from a terminal or from the panel: who started it, its stages with the time each took,
  * whether news still arrives, what it asks or where it stopped, and below that everything it printed.
@@ -265,7 +272,7 @@ export function Attempt({
             <IconX size={18} stroke={2.4} aria-hidden />
             {staged?.failed ? `Stopped at: ${stageName(staged.failed)}` : "It did not work"}
           </h2>
-          <p className={s.why}>{job.problem?.split("\n\n")[0]}</p>
+          <p className={s.why}>{reasonOf(job.problem)}</p>
           <p>
             {sent
               ? "The files of the release are already in the folder on the server. Whether the services or the database changed is under Recovery, once the server is checked again."
