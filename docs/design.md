@@ -104,6 +104,7 @@ What happens on a failure depends on **where** it fails:
 |---|---|---|
 | Check or image download | Unchanged | Nothing was stopped; the old version still runs |
 | Stop or backup | Unchanged | Starts the old version again by itself |
+| An image is not the reviewed one | Unchanged | Starts the old version again by itself |
 | Migration | May be partly changed | Keeps the app stopped, shows the error and the choices |
 | Start or health check | Changed | Shows the choices; does not go back by itself |
 | Orcargo itself is stopped | Depends | `status` says so; run the update again, or go back |
@@ -124,6 +125,20 @@ stops during an update. What improves is that no step is forgotten and a failure
 - **The env file goes over once,** as input of `ssh`, never as an argument, and only when the server has none.
 - **A first start is asked for by name** (`--first`), and refuses a machine with a container or volume of the stack: a
   guess that is wrong could run on a live database.
+- **What will run is reviewed first,** and an agreement holds for that review only (`src/release.rs`). The id is a SHA-256 over what was
+  seen, without the time and the sentences. It is made again before the question and after the yes. It needs no age limit,
+  because its content is read again each time. `--yes` alone has no earlier review to hold on to.
+- **One script reads everything on the server,** with `sh` and `docker` only, and writes no file. The server has the sign-in of the
+  registry and the settings. The names of the images are asked from a Compose file that holds only these, so no other value of a
+  setting leaves the server. `docker compose config --images <service>` would also name the images of what the service depends on.
+- **Not known is said and never guessed,** and stops nothing by itself. What makes a deployment impossible is a failure: a review with one is
+  refused by the panel, `--approve` and `--yes`, where nobody could judge it.
+- **Digests of a registry are compared with `RepoDigests`,** the digest of the index, and never with the identifier Docker gives an image.
+- **The digests are enforced on the server** (`update` and `install` have a hidden `--expect <service>=<digest>`), after
+  `before_migrate` and before `migrate`: a difference is then a failure before the database could change. The remaining gap: a later step
+  that fetches by name can bring another image, and an older Orcargo does not compare. Both are found after the deployment, not prevented.
+- **The steps, the backup and the services come from the git tag,** not from the working copy.
+- **After files were sent, no message says that nothing was changed.** The files of the release stay in the folder.
 - **One stack, one server.** Several servers, building images, DNS and firewalls stay out.
 
 ## Watching production

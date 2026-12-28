@@ -551,13 +551,61 @@ Returns up to 50 version strings found in the local repository's Git tags under 
 { "environment": "production" }
 ```
 
+### `POST workspace/review`
+
+Shows what a deployment would bring. It reads over SSH, starts nothing and leaves no file on the server. `409`
+when there is no git tag for the version, or no steps for this kind of deployment.
+
+What is not known is `null` or `"unknown"`, never good. A variable in `reference`, other than the version, stays a
+variable, as it can hold a value of a setting. `digest` is what the registry gives now, asked by the server;
+`running` is what the service runs now. `steps` and `backup` come from the settings file in the git tag.
+
+`bound` says how the images are tied to the review: `enforced` when the Orcargo on the server compares them before
+the database can change, `detected_after` when it cannot and another image is found only afterwards, `not_bound` when
+a digest is not known. The `id` stands for everything here but the time and the sentences (`reason`, `detail`,
+`changes_reason`, `bound_reason`): a finding that gets another outcome gives another id.
+
+```json request
+{ "environment": "production", "version": "1.2.0", "first": false }
+```
+
+```json answer
+{
+  "id": "0000000000000000000000000000000000000000000000000000000000000000",
+  "observed": 1800000000,
+  "environment": "production", "address": "shop-production", "folder": "/srv/shop",
+  "version": "1.2.0", "tag": "v1.2.0", "revision": "1111111111111111111111111111111111111111", "first": false,
+  "active": "1.1.0", "platform": "linux/arm64",
+  "images": [
+    { "service": "app", "reference": "ghcr.io/example/shop:1.2.0",
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "running": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "platform_ok": true, "reason": null }
+  ],
+  "changes": {
+    "added": ["worker"], "removed": [],
+    "changed": [{ "service": "app", "fields": ["ports", "mounts", "variables"] }],
+    "unresolved": [{ "service": "app", "fields": ["image"] }],
+    "variables_added": ["SHOP_QUEUE"], "variables_removed": []
+  },
+  "changes_reason": null,
+  "bound": "enforced", "bound_reason": null,
+  "steps": { "before_migrate": 2, "migrate": 1, "after_migrate": 1 },
+  "backup": true,
+  "findings": [{ "label": "image app", "outcome": "ok", "detail": "the registry has it, for linux/arm64" }]
+}
+```
+
 ### `POST workspace/deploy`
 
 Starts a job that prepares the deployment and waits for confirmation. `first` chooses the configured first
-install or update. The address and folder must match the current workspace configuration.
+install or update. The address and folder must match the current workspace configuration. `review` is the id of the
+review that the person agreed to. The job makes the review again before its question and after the yes, and stops
+before a file is sent when the id differs. A review with a finding that is `fail` is refused with `409`.
 
 ```json request
-{ "environment": "production", "version": "1.0.0", "first": true, "address": "shop-production", "folder": "/srv/shop" }
+{ "environment": "production", "version": "1.0.0", "first": true, "address": "shop-production", "folder": "/srv/shop",
+  "review": "0000000000000000000000000000000000000000000000000000000000000000" }
 ```
 
 ```json answer

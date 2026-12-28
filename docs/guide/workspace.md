@@ -57,8 +57,12 @@ Opening the workspace does not connect to the server by itself.
 
 Choose **Deploy release**, select a Git tag and choose first deployment or
 update. Prepare the server's env file beforehand. Orcargo uses that file for
-the workspace workflow. It checks the destination and shows the release plan
-before asking to send any files. The job window follows the output, and **Last
+the workspace workflow. It first reviews the release: which images it brings
+and their digests, what runs now, what changes in the Compose file, and what
+could not be known. Your approval holds for that review only. Orcargo looks
+again when the job starts and after you answered, and stops before sending
+anything when something changed. A review that shows a failure cannot be
+deployed. See [What a review tells](servers.md#what-a-review-tells). The job window follows the output, and **Last
 deployment log** reopens the most recent attempt if the window was closed.
 
 ## Reset a password
