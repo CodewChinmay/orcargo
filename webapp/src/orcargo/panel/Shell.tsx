@@ -22,6 +22,8 @@ import { Activity } from "./Activity";
 import { Addresses } from "./Addresses";
 import { Commands } from "./Commands";
 import { Disk } from "./Disk";
+import { EnvironmentPage } from "./environment/EnvironmentPage";
+import { useObservations } from "./environment/observations";
 import type { SignOut } from "./Panel";
 import { People } from "./People";
 import { Problems } from "./Problems";
@@ -38,6 +40,7 @@ export const LIST_EVERY = 30_000;
 const TITLES: Record<Route["screen"], string> = {
   stacks: "Stacks",
   stack: "Stacks",
+  environment: "Stacks",
   addresses: "Addresses",
   disk: "Disk",
   activity: "Activity",
@@ -68,6 +71,7 @@ export function Shell({
   const watched = useLook(() => send<Watch[]>("problems", "GET"), LIST_EVERY);
   // The newest of what was done: the menu says whether a change runs, and the screen of activity shows it.
   const news = useLook(() => send<ActivityPage>("activity", "GET"), LIST_EVERY);
+  const observations = useObservations();
   const [tally, setTally] = useState<Tallied | null>(null);
   // While a change waits to be applied, its end is soon.
   const [soon, setSoon] = useState(false);
@@ -110,16 +114,22 @@ export function Shell({
       "account",
     ] as const
   ).filter((screen) => admin || (screen !== "people" && screen !== "settings"));
-  const here = route.screen === "stack" ? "stacks" : route.screen;
+  const here = route.screen === "stack" || route.screen === "environment" ? "stacks" : route.screen;
 
   // A new screen starts at its heading, also for who uses the keyboard or a screen reader.
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const { screen: at } = route;
-  const place = route.screen === "stack" ? `stack ${route.number}` : route.screen;
+  // The parts of one environment are one screen: moving between them leaves the keyboard on their links.
+  const place =
+    route.screen === "stack"
+      ? `stack ${route.number}`
+      : route.screen === "environment"
+        ? `environment ${route.name} ${route.job ?? ""}`
+        : route.screen;
   useEffect(() => {
     setMenu(false);
-    if (at !== "stack") document.title = `${TITLES[at]} · Orcargo`;
+    if (at !== "stack" && at !== "environment") document.title = `${TITLES[at]} · Orcargo`;
     if (!first.current || entered) main.current?.focus();
     first.current = false;
     // The number too: from one stack to another is a new screen.
@@ -156,6 +166,10 @@ export function Shell({
         onTakenOff={onTakenOff}
       />
     );
+  } else if (route.screen === "environment") {
+    screen = (
+      <EnvironmentPage me={me} route={route} workspace={workspace} observations={observations} />
+    );
   } else if (route.screen === "addresses") {
     screen = <Addresses me={me} look={names} stacks={stacks.seen?.value} />;
   } else if (route.screen === "disk") {
@@ -182,6 +196,7 @@ export function Shell({
         problems={problems.seen?.value}
         addresses={current}
         workspace={workspace}
+        observations={observations}
         onTally={setTally}
       />
     );

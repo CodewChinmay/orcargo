@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { screen: "stacks" }
   | { screen: "stack"; number: number; change?: number }
+  | { screen: "environment"; name: string; part: EnvironmentPart; job?: number }
   | {
       screen:
         | "addresses"
@@ -19,8 +20,36 @@ export type Route =
         | "commands";
     };
 
+/** The parts of the page of one environment; each has an address of its own. */
+export const ENVIRONMENT_PARTS = ["overview", "services", "releases", "recovery"] as const;
+export type EnvironmentPart = (typeof ENVIRONMENT_PARTS)[number] | "deploy";
+
+/** The address of a part of an environment's page, or of one attempt on it. */
+export function environmentPath(name: string, part: EnvironmentPart = "overview", job?: number) {
+  const base = `environments/${encodeURIComponent(name)}`;
+  if (part === "deploy") return `${base}/deploy/${job}`;
+  return part === "overview" ? base : `${base}/${part}`;
+}
+
+function named(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    // Not a name that the page made: there is no such environment.
+    return null;
+  }
+}
+
 export function routeOf(hash: string): Route {
   const [first, second, third, fourth] = hash.replace(/^#\/?/, "").split("/");
+  const name = first === "environments" && second ? named(second) : null;
+  if (name !== null) {
+    if (third === "deploy" && fourth && /^\d+$/.test(fourth)) {
+      return { screen: "environment", name, part: "deploy", job: Number(fourth) };
+    }
+    const part = ENVIRONMENT_PARTS.find((one) => one === third) ?? "overview";
+    return { screen: "environment", name, part };
+  }
   if (first === "stacks" && second && /^\d+$/.test(second)) {
     const change =
       third === "change" && fourth && /^\d+$/.test(fourth) ? Number(fourth) : undefined;

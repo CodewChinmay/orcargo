@@ -12,6 +12,7 @@ import { type Look, useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { AddressLink } from "./AddressLinks";
 import { BackupsKept } from "./BackupsKept";
+import type { Observations } from "./environment/observations";
 import { Field, Problem, useSending } from "./fields";
 import { go, type Route } from "./route";
 import { atLeast } from "./session";
@@ -27,6 +28,7 @@ export function Stacks({
   problems,
   addresses,
   workspace,
+  observations,
   onTally,
 }: {
   me: Me;
@@ -34,6 +36,7 @@ export function Stacks({
   problems: Watch[] | undefined;
   addresses: Address[] | undefined;
   workspace: Look<Workspace | null>;
+  observations: Observations;
   /** Tells the menu how the stacks stand, in the words of this screen; null when this screen is left. */
   onTally?: (tally: Tallied | null) => void;
 }) {
@@ -91,7 +94,7 @@ export function Stacks({
         <WorkspaceEnvironments
           workspace={project}
           owner={me.role === "owner"}
-          onChange={workspace.again}
+          observations={observations}
           onStatus={onStatus}
         />
       ) : null}
