@@ -322,10 +322,10 @@ mod tests {
 
     impl World {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir()
-                .canonicalize()
-                .unwrap()
-                .join(format!("orcargo-workspace-{name}-{}", std::process::id()));
+            // Beside the test program: a folder that others may write in, such as /tmp, is refused.
+            let program = std::env::current_exe().unwrap().canonicalize().unwrap();
+            let root =
+                program.with_file_name(format!("orcargo-workspace-{name}-{}", std::process::id()));
             drop(std::fs::remove_dir_all(&root));
             std::fs::create_dir_all(&root).unwrap();
             std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
