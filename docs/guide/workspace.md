@@ -47,19 +47,23 @@ to add another environment from the current project's configuration.
 
 Set `server.address` to the SSH destination or an alias in your SSH config.
 Connect from a terminal once so the host key can be verified and the local
-SSH session can authenticate without prompts. The workspace owner's **Check
-VPS** action reads the remote service report. **Full status report** includes
-every reported check, service and port. **Deployment readiness** runs the
-remote preflight that the CLI exposes as `orcargo check` on the files currently
-on the server. Deploying a release runs its own checks. In the panel menu,
+SSH session can authenticate without prompts. On the workspace screen, each
+environment is a short card. **Open environment** leads to its page, which
+is for the owner of the workspace. Opening the page does not connect to the
+server by itself: **Check the server** reads the services and what was done
+there, and the page says how old that is. Under **Services**, **Run the
+readiness check** runs the remote preflight that the CLI exposes as
+`orcargo check` on the files currently on the server. In the panel menu,
 **Commands** lets you search for terminal commands and find related screens.
-Opening the workspace does not connect to the server by itself.
 
-Choose **Deploy release**, select a Git tag and choose first deployment or
-update. Prepare the server's env file beforehand. Orcargo uses that file for
-the workspace workflow. It checks the destination and shows the release plan
-before asking to send any files. The job window follows the output, and **Last
-deployment log** reopens the most recent attempt if the window was closed.
+Under **Releases**, select a Git tag, choose first deployment or update, and
+choose **Read the review**. Prepare the server's env file beforehand. The
+review shows where the release goes, the versions, the images, what changes
+and what could not be checked, and it changes nothing on the server. **Start
+deployment** opens the page of the attempt, which asks once more before any
+file is sent and then shows its stages and its output. The same list holds
+earlier attempts, and **Recovery** shows the backup, the restore drill and
+the ways back with the machine each command runs on.
 
 ## Reset a password
 
