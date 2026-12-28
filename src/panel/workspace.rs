@@ -3,16 +3,17 @@
 use std::path::Path;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{
-    failed, object, refuse, text_of, unknown, unreadable, Answer, Ask, Panel, Ready, Reply, SHOWN,
+    failed, object, refuse, text_of, unknown, unreadable, Answer, Ask, Panel, Ready, Reply,
 };
-use crate::asker::Role;
+use crate::asker::{Caller, Role};
 use crate::config::{self, Stack};
 use crate::deploy::Server;
-use crate::job::{ChangeOrder, Jobs, Order};
+use crate::job::{ChangeOrder, Followed, Job, Jobs, Order};
 use crate::machine::{Local, Machine};
+use crate::timeline::Timeline;
 use crate::trust;
 use crate::version::Version;
 use axum::http::StatusCode;
@@ -60,7 +61,7 @@ impl<M: Machine + Sync> Panel<M> {
         };
         trust::settings_file(file).map_err(|error| failed(error.to_string()))?;
         if ask.path == "workspace" && ask.method == "GET" {
-            return self.environments(file, ask.caller.role);
+            return self.environments(file, ask.caller);
         }
         // These routes are only for a person who owns this workspace panel.
         if ask.method != "POST" || ask.caller.role != Role::Owner || ask.caller.asker.is_key() {
@@ -86,6 +87,10 @@ impl<M: Machine + Sync> Panel<M> {
                         .map_err(|error| failed(error.to_string()))?;
                     text_of(&report)
                 }
+            }
+            "workspace/timeline" => {
+                let request: Environment = object(ask.body).ok_or_else(invalid)?;
+                timeline(&remote(file, &request.environment)?)
             }
             "workspace/deploy" => {
                 let Start {
@@ -132,16 +137,16 @@ impl<M: Machine + Sync> Panel<M> {
                 } = object(ask.body).ok_or_else(invalid)?;
                 let ready = remote(file, &environment)?;
                 let job = ready.jobs().read(id).map_err(unreadable)?;
-                if !is_deployment(&job.title) {
+                if !job.is_deployment() {
                     return Err(unknown());
                 }
-                ready.job(&format!("id={id}&after={after}"))
+                ready.job(&format!("id={id}&after={after}"), Job::is_deployment)
             }
             "workspace/reply" => {
                 let AnswerJob { environment, reply } = object(ask.body).ok_or_else(invalid)?;
                 let ready = remote(file, &environment)?;
                 let job = ready.jobs().read(reply.job).map_err(unreadable)?;
-                if !is_deployment(&job.title) {
+                if !job.is_deployment() {
                     return Err(unknown());
                 }
                 ready.answer_job(&ask.caller.asker, &reply)
@@ -150,7 +155,9 @@ impl<M: Machine + Sync> Panel<M> {
         }
     }
 
-    fn environments(&self, file: &Path, role: Role) -> Answer {
+    fn environments(&self, file: &Path, caller: &Caller) -> Answer {
+        // A key is never the owner here, whoever it belongs to.
+        let owner = caller.role == Role::Owner && !caller.asker.is_key();
         let text = std::fs::read_to_string(file).map_err(unreadable)?;
         let config = config::parse(&text, file).map_err(|error| failed(error.to_string()))?;
         let sites = self.sites();
@@ -159,15 +166,15 @@ impl<M: Machine + Sync> Panel<M> {
                 ready.stack.file == file && ready.stack.environment == name
             }));
             let server = settings.server.as_ref().map(|server| json!({
-                "address": if role == Role::Owner { server.address.as_deref() } else { None },
-                "folder": if role == Role::Owner { Some(server.folder.as_str()) } else { None },
-                "can_install": role == Role::Owner && !settings.install.is_empty(),
-                "can_update": role == Role::Owner && settings.update.is_some(),
+                "address": if owner { server.address.as_deref() } else { None },
+                "folder": if owner { Some(server.folder.as_str()) } else { None },
+                "can_install": owner && !settings.install.is_empty(),
+                "can_update": owner && settings.update.is_some(),
             }));
-            let deployment = if server.is_some() && role == Role::Owner {
+            let deployment = if server.is_some() && owner {
                 config::load(file, Some(name)).ok().and_then(|stack| {
-                    Jobs::of(&stack).recent(SHOWN).ok().and_then(|jobs| jobs.into_iter().filter(|job| is_deployment(&job.title)).max_by_key(|job| job.id))
-                }).map(|job| json!({"id": job.id, "title":job.title, "running": job.running, "finished":job.finished, "failed": job.problem.is_some()}))
+                    Jobs::of(&stack).recent(1, Job::is_deployment).ok().and_then(|jobs| jobs.into_iter().next())
+                }).map(|job| Deployment { id: job.id, failed: job.problem.is_some(), title: job.title, running: job.running, finished: job.finished, followed: job.followed })
             } else { None };
             json!({"name": name, "stack": listed.map(|site| site.number), "server": server, "deployment": deployment})
         }).collect();
@@ -175,8 +182,16 @@ impl<M: Machine + Sync> Panel<M> {
     }
 }
 
-fn is_deployment(title: &str) -> bool {
-    title.starts_with("Deploy ")
+/// The last deployment of an environment, for an owner.
+#[derive(Serialize)]
+struct Deployment {
+    id: u64,
+    title: String,
+    running: bool,
+    finished: Option<u64>,
+    failed: bool,
+    #[serde(flatten)]
+    followed: Followed,
 }
 
 fn remote(file: &Path, environment: &str) -> Result<Ready<Local>, super::Refusal> {
@@ -186,6 +201,12 @@ fn remote(file: &Path, environment: &str) -> Result<Ready<Local>, super::Refusal
     }
     let machine = Local::new(stack.folder.clone());
     Ok(Ready { stack, machine })
+}
+
+fn timeline(ready: &Ready<Local>) -> Answer {
+    let timeline =
+        Timeline::read(&ready.stack, &ready.machine).map_err(|error| failed(error.to_string()))?;
+    text_of(&timeline)
 }
 
 fn versions(ready: &Ready<Local>) -> Result<Vec<String>, super::Refusal> {

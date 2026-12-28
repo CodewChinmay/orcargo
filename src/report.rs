@@ -21,7 +21,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    fn mark(self) -> &'static str {
+    pub(crate) fn mark(self) -> &'static str {
         match self {
             Self::Ok => "ok  ",
             Self::Unknown => "?   ",
@@ -40,6 +40,9 @@ pub struct Finding {
     pub outcome: Outcome,
     /// What was seen, or what to do.
     pub detail: ProgramText,
+    /// The moment that it is about, such as that of the last backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<u64>,
 }
 
 impl Finding {
@@ -49,6 +52,7 @@ impl Finding {
             label: label.into(),
             outcome,
             detail: detail.into().into(),
+            time: None,
         }
     }
 }
@@ -283,7 +287,7 @@ fn table(rows: &[Vec<&str>], color: bool) -> String {
     text
 }
 
-fn paint<'a>(text: &'a str, style: &str, color: bool) -> std::borrow::Cow<'a, str> {
+pub(crate) fn paint<'a>(text: &'a str, style: &str, color: bool) -> std::borrow::Cow<'a, str> {
     if color && !style.is_empty() {
         format!("\x1b[{style}m{text}\x1b[0m").into()
     } else {

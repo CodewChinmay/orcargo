@@ -5,8 +5,9 @@
 //! is therefore a change that was interrupted, also after a crash or a lost machine.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
 use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
-use std::io::{self, Write as _};
+use std::io::{self, BufRead as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -21,6 +22,7 @@ use crate::deploy::{Plan, Server};
 use crate::history;
 use crate::lock;
 use crate::machine::Machine;
+use crate::progress::{Artifact, ReleaseRef, Stage};
 use crate::text::ProgramText;
 use crate::time::utc;
 use crate::update::{self, Database, Person};
@@ -33,6 +35,9 @@ const MOST_LINES: usize = 50_000;
 /// How many changes are kept.
 const KEPT: usize = 50;
 const INTERRUPTED: &str = "it stopped in the middle; look at the state of the stack";
+
+/// How the title of a deployment begins; its version follows.
+const DEPLOY: &str = "Deploy ";
 
 /// What a page can start. There is no free command among it.
 #[derive(Debug, Serialize, Deserialize)]
@@ -115,7 +120,7 @@ impl Order {
             Self::Act(Action::StartAll) => "Start everything".to_owned(),
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
-            Self::Change(ChangeOrder::Deploy { version, .. }) => format!("Deploy {version}"),
+            Self::Change(ChangeOrder::Deploy { version, .. }) => deployment(version),
             Self::Change(ChangeOrder::Rollback { .. }) => "Go back".to_owned(),
             Self::Change(ChangeOrder::RemoveApp {
                 without_backup: false,
@@ -201,7 +206,22 @@ impl Order {
     }
 }
 
-/// One line of the file.
+/// The name of a deployment of this version.
+fn deployment(version: &Version) -> String {
+    format!("{DEPLOY}{version}")
+}
+
+/// Where a change was ordered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// On a page.
+    Panel,
+    /// In a terminal.
+    Terminal,
+}
+
+/// One line of the file. An older Orcargo skips the lines and fields that it does not know.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 enum Event {
@@ -211,6 +231,8 @@ enum Event {
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<Asker>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<Origin>,
     },
     Line {
         text: String,
@@ -222,6 +244,16 @@ enum Event {
     Answered {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<Asker>,
+    },
+    /// A question that only the terminal can answer. `Answered` follows.
+    AskedInTerminal {},
+    /// A deployment reached this part.
+    Stage(Reached),
+    /// What a deployment brings.
+    Release(ReleaseRef),
+    /// Whether what runs is what was reviewed.
+    Artifact {
+        seen: Artifact,
     },
     Ended {
         time: u64,
@@ -242,6 +274,36 @@ pub struct Question {
     pub number: u64,
     /// The question.
     pub text: ProgramText,
+}
+
+/// A part of a deployment, and when it was reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reached {
+    /// Which one.
+    pub stage: Stage,
+    /// When, in seconds since 1970, by the clock of this machine.
+    pub time: u64,
+}
+
+/// What a deployment says about itself besides its lines. Everything is absent in the file of an
+/// older Orcargo.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Followed {
+    /// Where it was ordered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+    /// The parts it reached, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<Reached>,
+    /// The release it brings. It holds the address of the server, which is for owners.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release: Option<ReleaseRef>,
+    /// Whether what runs is what was reviewed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<Artifact>,
+    /// It waits for an answer that only the terminal can give.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waiting_in_terminal: bool,
 }
 
 /// What a file says about its change.
@@ -270,6 +332,31 @@ pub struct Job {
     /// Who answered its questions, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub answered_by: Vec<Asker>,
+    /// How far a deployment is.
+    #[serde(flatten)]
+    pub followed: Followed,
+}
+
+impl Job {
+    /// Whether it deploys to a server. Only an owner sees and answers such a change, at the
+    /// addresses of the workspace.
+    #[must_use]
+    pub fn is_deployment(&self) -> bool {
+        self.title.starts_with(DEPLOY)
+    }
+
+    /// Whether it is a change of the stack on this machine, for everybody who may change that. One
+    /// that does not say what it is counts as none.
+    #[must_use]
+    pub fn is_of_stack(&self) -> bool {
+        self.id == 0 || !(self.title.is_empty() || self.is_deployment())
+    }
+
+    /// The version that it deploys to a server.
+    #[must_use]
+    pub fn deploys(&self) -> Option<Version> {
+        self.title.strip_prefix(DEPLOY)?.parse().ok()
+    }
 }
 
 /// What [`Jobs::summaries`] keeps of changes that are over, by number.
@@ -322,17 +409,18 @@ impl Jobs {
         Ok(self.numbers()?.last().copied().unwrap_or(0))
     }
 
-    /// The last changes, newest first, as far as they can be read.
+    /// The last changes that are wanted, newest first.
     ///
     /// # Errors
-    /// When the folder cannot be read.
-    pub fn recent(&self, count: usize) -> io::Result<Vec<Job>> {
+    /// When the folder or one of the files cannot be read.
+    pub fn recent(&self, count: usize, wanted: impl Fn(&Job) -> bool) -> io::Result<Vec<Job>> {
         let numbers = self.numbers()?;
         numbers
             .into_iter()
             .rev()
-            .take(count)
             .map(|number| self.read(number))
+            .filter(|job| job.as_ref().map_or(true, &wanted))
+            .take(count)
             .collect()
     }
 
@@ -394,8 +482,14 @@ impl Jobs {
                 continue;
             };
             match event {
-                Event::Started { time, title, by } => {
+                Event::Started {
+                    time,
+                    title,
+                    by,
+                    origin,
+                } => {
                     (job.started, job.title, job.by) = (time, title, by);
+                    job.followed.origin = origin;
                 }
                 Event::Line { text } => job.lines.push(text.into()),
                 Event::Asked { number, text } => {
@@ -404,8 +498,13 @@ impl Jobs {
                 }
                 Event::Answered { by } => {
                     job.question = None;
+                    job.followed.waiting_in_terminal = false;
                     job.answered_by.extend(by);
                 }
+                Event::AskedInTerminal {} => job.followed.waiting_in_terminal = true,
+                Event::Stage(reached) => job.followed.stages.push(reached),
+                Event::Release(release) => job.followed.release = Some(release),
+                Event::Artifact { seen } => job.followed.artifact = Some(seen),
                 Event::Ended { time, problem } => {
                     ended = true;
                     job.finished = Some(time);
@@ -418,6 +517,7 @@ impl Jobs {
             job.problem = Some(INTERRUPTED.into());
         }
         let running = job.running;
+        job.followed.waiting_in_terminal &= running;
         job.question = job
             .question
             .filter(|open| running && !self.reply_file(number, open.number).exists());
@@ -428,7 +528,13 @@ impl Jobs {
     ///
     /// # Errors
     /// `AlreadyExists` when another page was faster, or why the file cannot be made.
-    pub fn begin(&self, title: &str, now: u64, by: Option<&Asker>) -> io::Result<(u64, File)> {
+    pub fn begin(
+        &self,
+        title: &str,
+        now: u64,
+        by: Option<&Asker>,
+        origin: Origin,
+    ) -> io::Result<(u64, File)> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -447,12 +553,39 @@ impl Jobs {
                 time: now,
                 title: title.to_owned(),
                 by: by.cloned(),
+                origin: Some(origin),
             },
         )?;
         file.sync_all()?;
-        let old = (numbers.len() + 1).saturating_sub(KEPT);
-        self.forget(&numbers.into_iter().take(old).collect())?;
+        self.forget(&self.too_old(title.starts_with(DEPLOY), numbers)?)?;
         Ok((number, file))
+    }
+
+    /// The changes to forget before another one. Deployments are counted by themselves, so many of
+    /// them take no other change away.
+    fn too_old(&self, deployment: bool, numbers: BTreeSet<u64>) -> io::Result<BTreeSet<u64>> {
+        // Fewer files than are kept of one kind need no look.
+        if numbers.len() < KEPT {
+            return Ok(BTreeSet::new());
+        }
+        let mut same = Vec::new();
+        for number in numbers {
+            if self.deploys(number)? == deployment {
+                same.push(number);
+            }
+        }
+        let old = (same.len() + 1).saturating_sub(KEPT);
+        Ok(same.into_iter().take(old).collect())
+    }
+
+    /// Whether the first line of a file says that it is a deployment.
+    fn deploys(&self, number: u64) -> io::Result<bool> {
+        let mut line = String::new();
+        io::BufReader::new(File::open(self.file(number))?).read_line(&mut line)?;
+        Ok(matches!(
+            serde_json::from_str(&line),
+            Ok(Event::Started { title, .. }) if title.starts_with(DEPLOY)
+        ))
     }
 
     fn forget(&self, numbers: &BTreeSet<u64>) -> io::Result<()> {
@@ -528,14 +661,7 @@ pub fn work(
     let jobs = Jobs::of(stack);
     // Written by whoever ordered it, before this program began.
     let by = jobs.read(number)?.by;
-    let mut recorder = Recorder {
-        by,
-        jobs,
-        number,
-        file,
-        asked: 0,
-        lines: 0,
-    };
+    let mut recorder = Recorder::new(jobs, machine, number, file, by);
     let result = order.carry_out(stack, machine, &mut recorder);
     write(
         file,
@@ -546,20 +672,152 @@ pub fn work(
     )
 }
 
+/// Deploys from a terminal, and writes it down as a change of the stack, so a page shows it too. The
+/// terminal alone answers its question. A file that cannot be written is said once in the terminal and
+/// stops nothing. `deploy` gets the number of the change, when it has one, and the person to follow.
+///
+/// # Errors
+/// Those of `deploy`.
+pub fn deploy_in_terminal<E: Display>(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+    deploy: impl FnOnce(Option<u64>, &mut dyn Person) -> Result<(), E>,
+) -> Result<(), E> {
+    let jobs = Jobs::of(stack);
+    let by = person.asker();
+    let begun = lock::make_folder(stack)
+        .map_err(|error| error.to_string())
+        .and_then(|()| {
+            jobs.begin(
+                &deployment(version),
+                machine.now(),
+                by.as_ref(),
+                Origin::Terminal,
+            )
+            .map_err(|error| error.to_string())
+        });
+    let (number, file) = match begun {
+        Ok(begun) => begun,
+        Err(error) => {
+            person.show(&format!(
+                "The panel will not show this deployment, as it cannot be written down: {error}"
+            ));
+            return deploy(None, person);
+        }
+    };
+    let mut both = InTerminal {
+        terminal: person,
+        recorder: Recorder::new(jobs, machine, number, &file, by),
+        told: false,
+    };
+    let result = deploy(Some(number), &mut both);
+    both.record(|recorder| {
+        recorder.write(&Event::Ended {
+            time: machine.now(),
+            problem: result.as_ref().err().map(ToString::to_string),
+        });
+    });
+    result
+}
+
+/// The person at a terminal, whose deployment is written down as well.
+struct InTerminal<'a> {
+    terminal: &'a mut dyn Person,
+    recorder: Recorder<'a>,
+    /// Whether the terminal knows that the file is not complete.
+    told: bool,
+}
+
+impl InTerminal<'_> {
+    fn record(&mut self, write: impl FnOnce(&mut Recorder<'_>)) {
+        write(&mut self.recorder);
+        if self.recorder.incomplete && !self.told {
+            self.told = true;
+            self.terminal.show(
+                "The panel may show this deployment only in part: its file cannot be written.",
+            );
+        }
+    }
+}
+
+impl Person for InTerminal<'_> {
+    fn asker(&self) -> Option<Asker> {
+        self.terminal.asker()
+    }
+
+    fn show(&mut self, line: &str) {
+        self.terminal.show(line);
+        self.record(|recorder| recorder.show(line));
+    }
+
+    fn agrees(&mut self, question: &str) -> bool {
+        self.record(|recorder| {
+            recorder.show(question);
+            recorder.write(&Event::AskedInTerminal {});
+        });
+        let yes = self.terminal.agrees(question);
+        self.record(|recorder| {
+            let by = recorder.by.clone();
+            recorder.write(&Event::Answered { by });
+            recorder.line(if yes { "yes" } else { "no" });
+        });
+        yes
+    }
+
+    fn stage(&mut self, stage: Stage) {
+        self.terminal.stage(stage);
+        self.record(|recorder| recorder.stage(stage));
+    }
+
+    fn release(&mut self, release: &ReleaseRef) {
+        self.terminal.release(release);
+        self.record(|recorder| recorder.release(release));
+    }
+
+    fn artifact(&mut self, seen: Artifact) {
+        self.terminal.artifact(seen);
+        self.record(|recorder| recorder.artifact(seen));
+    }
+}
+
 /// The person who may look at the page.
 struct Recorder<'a> {
     jobs: Jobs,
+    machine: &'a dyn Machine,
     number: u64,
     file: &'a File,
     asked: u64,
     lines: usize,
     by: Option<Asker>,
+    /// Whether something could not be written.
+    incomplete: bool,
 }
 
-impl Recorder<'_> {
-    fn write(&self, event: &Event) {
+impl<'a> Recorder<'a> {
+    fn new(
+        jobs: Jobs,
+        machine: &'a dyn Machine,
+        number: u64,
+        file: &'a File,
+        by: Option<Asker>,
+    ) -> Self {
+        Self {
+            jobs,
+            machine,
+            number,
+            file,
+            asked: 0,
+            lines: 0,
+            by,
+            incomplete: false,
+        }
+    }
+
+    fn write(&mut self, event: &Event) {
         // A full disk must not stop an update halfway.
-        drop(write(self.file, event));
+        self.incomplete |= write(self.file, event).is_err();
     }
 
     fn line(&mut self, text: &str) {
@@ -628,6 +886,19 @@ impl Person for Recorder<'_> {
         self.line(&format!("{question} {said}"));
         answer == Some(true)
     }
+
+    fn stage(&mut self, stage: Stage) {
+        let time = self.machine.now();
+        self.write(&Event::Stage(Reached { stage, time }));
+    }
+
+    fn release(&mut self, release: &ReleaseRef) {
+        self.write(&Event::Release(release.clone()));
+    }
+
+    fn artifact(&mut self, seen: Artifact) {
+        self.write(&Event::Artifact { seen });
+    }
 }
 
 #[cfg(test)]
@@ -644,7 +915,9 @@ mod tests {
         assert_eq!(jobs.last().unwrap(), 0);
         assert!(!jobs.read(0).unwrap().running);
 
-        let (first, file) = jobs.begin("Stop everything", 100, None).unwrap();
+        let (first, file) = jobs
+            .begin("Stop everything", 100, None, Origin::Panel)
+            .unwrap();
         // The program of the change gets the same open file, so the lock is its own too.
         let theirs = file.try_clone().unwrap();
         drop(file);
@@ -668,14 +941,21 @@ mod tests {
             io::ErrorKind::AlreadyExists
         );
         for _ in 0..KEPT {
-            let (_, file) = jobs.begin("Go back", 200, None).unwrap();
+            let (_, file) = jobs.begin("Go back", 200, None, Origin::Panel).unwrap();
             fail(&file, 201, "no").unwrap();
         }
         assert_eq!(jobs.numbers().unwrap().len(), KEPT);
         assert!(!jobs.reply_file(first, 1).exists());
-        let last = jobs.recent(1).unwrap().remove(0);
+        let last = jobs.recent(1, |_| true).unwrap().remove(0);
         assert_eq!((last.id, last.finished), (51, Some(201)));
         assert_eq!(last.problem.as_deref(), Some("no"));
+        // Deployments have their own count and push nothing else out.
+        for _ in 0..=KEPT {
+            let deploy = jobs.begin("Deploy 1.0.0", 300, None, Origin::Terminal);
+            fail(&deploy.unwrap().1, 301, "no").unwrap();
+        }
+        assert_eq!(jobs.numbers().unwrap().len(), 2 * KEPT);
+        assert_eq!(jobs.recent(200, Job::is_of_stack).unwrap().len(), KEPT);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -48,4 +48,8 @@ pub struct ReleaseRef {
     pub address: String,
     /// The folder on the server.
     pub folder: String,
+    /// The number that names this one deployment, here and in the history on the server; empty when
+    /// an older Orcargo wrote it down.
+    #[serde(default)]
+    pub deployment: String,
 }

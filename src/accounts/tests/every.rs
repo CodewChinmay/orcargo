@@ -99,6 +99,7 @@ const TABLE: &[Line] = &[
     line("POST", "workspace/status", From(Owner, false)),
     line("POST", "workspace/versions", From(Owner, false)),
     line("POST", "workspace/deploy", From(Owner, false)),
+    line("POST", "workspace/timeline", From(Owner, false)),
     line("POST", "workspace/job", From(Owner, false)),
     line("POST", "workspace/reply", From(Owner, false)),
     line("GET", "stacks/*/services", From(Admin, false)),

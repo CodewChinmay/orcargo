@@ -322,6 +322,12 @@ pub(crate) const ADDRESSES: &[Address] = &[
         person(Role::Owner),
         |_| Endpoint::Stacks,
     ),
+    (
+        Method::POST,
+        "workspace/timeline",
+        person(Role::Owner),
+        |_| Endpoint::Stacks,
+    ),
     (Method::POST, "workspace/job", person(Role::Owner), |_| {
         Endpoint::Stacks
     }),

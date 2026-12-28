@@ -12,7 +12,7 @@ use super::{send, Folder, Member, Pretend, World, OTHER, PASSWORD, T};
 use crate::accounts::Accounts;
 use crate::asker::Asker;
 use crate::asker::Role::{Admin, Operator, Viewer};
-use crate::job::Jobs;
+use crate::job::{Jobs, Origin};
 use crate::panel::Panel;
 use crate::people::Gate;
 use crate::stacks::{Listed, State};
@@ -303,7 +303,10 @@ fn the_activity_names_who_did_it_in_pages_and_hides_from_a_viewer() {
     // Sixty more, and the pages hold them all once, newest first.
     for _ in 0..60 {
         world.pass(1);
-        drop(jobs.begin("Stop everything", world.now(), None).unwrap());
+        drop(
+            jobs.begin("Stop everything", world.now(), None, Origin::Panel)
+                .unwrap(),
+        );
     }
     let first = entries(&vic.token, "").json();
     assert_eq!(first["entries"].as_array().unwrap().len(), 50);
