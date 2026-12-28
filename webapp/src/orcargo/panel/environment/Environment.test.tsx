@@ -82,6 +82,8 @@ async function open(at: string, role: Role = "owner") {
   render(<Root />);
   await screen.findByRole("navigation", { name: "Menu" });
   await screen.findByRole("heading", { level: 1 });
+  // The heading is there before the workspace was read.
+  await waitFor(() => expect(screen.queryByText("One moment…")).toBeNull());
 }
 
 const facts = () => within(screen.getByLabelText("How production stands"));
