@@ -48,6 +48,7 @@ pub mod store;
 pub mod telegram;
 pub mod text;
 pub mod time;
+pub mod timeline;
 pub mod trust;
 pub mod tunnel;
 pub mod units;

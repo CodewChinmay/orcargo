@@ -28,6 +28,7 @@ use orcargo::report::{Outcome, Report};
 use orcargo::serve;
 use orcargo::stacks;
 use orcargo::store::{self, AccessError, Store};
+use orcargo::timeline::Timeline;
 use orcargo::update::{self, Database, Expected, Person, UpdateError};
 use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
@@ -77,7 +78,15 @@ enum Command {
     /// How is the stack now? Changes nothing
     Status(Look),
     /// Which version ran when, and how each change or backup ended. Changes nothing
-    History(Look),
+    History {
+        #[command(flatten)]
+        options: Look,
+        /// From a laptop: the history on the server together with the deployments from here, and
+        /// the ways to recover. Exit code 1 when a person must decide, 2 when the server's history
+        /// could not be read
+        #[arg(long)]
+        server: bool,
+    },
     /// What uses the disk of this machine: Docker's totals, and the images no container uses. Changes nothing
     Disk {
         /// The result as JSON
@@ -436,7 +445,21 @@ fn deploy(
     let server = Server::new(&stack, &machine, address)?;
     let mut terminal = Terminal::new(options.yes, &machine);
     let result = match plan {
-        Some(plan) if !follow => server.deploy(plan, &mut terminal),
+        Some(plan) if !follow => job::deploy_in_terminal(
+            &stack,
+            &machine,
+            &mut terminal,
+            plan.version,
+            |number, person| {
+                if let Some(number) = number {
+                    let page = workspace_command::deployment_page(&stack, number)
+                        .map_or_else(String::new, |page| format!(" in the panel: {page}"));
+                    // A closed terminal must not stop a deployment.
+                    drop(print(&format!("This is deployment {number}{page}\n")));
+                }
+                server.deploy(plan, person)
+            },
+        ),
         _ => server.follow(&mut terminal),
     };
     match result {
@@ -1141,13 +1164,42 @@ fn show(report: &Report, json: bool) -> anyhow::Result<ExitCode> {
     if json {
         print(&(serde_json::to_string_pretty(report)? + "\n"))?;
     } else if std::io::stdout().is_terminal() {
-        let color = std::env::var_os("NO_COLOR").is_none()
-            && std::env::var_os("TERM").is_some_and(|term| term != "dumb");
-        print(&report.terminal_text(color))?;
+        print(&report.terminal_text(in_color()))?;
     } else {
         print(&report.text())?;
     }
     Ok(ExitCode::from(u8::from(report.outcome == Outcome::Fail)))
+}
+
+/// Whether the output is a terminal that shows colours and nobody asked for none.
+fn in_color() -> bool {
+    std::io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none()
+        && std::env::var_os("TERM").is_some_and(|term| term != "dumb")
+}
+
+/// `orcargo history`.
+fn show_history(options: &Look) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(&options.place)?;
+    let history = History::read(&stack, &machine)?;
+    if options.json {
+        print(&(serde_json::to_string_pretty(&history)? + "\n"))?;
+    } else {
+        print(&history.text())?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `orcargo history --server`.
+fn show_timeline(options: &Look) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(&options.place)?;
+    let timeline = Timeline::read(&stack, &machine)?;
+    if options.json {
+        print(&(serde_json::to_string_pretty(&timeline)? + "\n"))?;
+    } else {
+        print(&timeline.text(&stack, in_color()))?;
+    }
+    Ok(ExitCode::from(timeline.exit_code()))
 }
 
 fn start(folder: &Path) -> anyhow::Result<ExitCode> {
@@ -1252,16 +1304,14 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Config { options, schema } => review_settings(&options, schema),
         Command::Check(options) => check_one(&options),
         Command::Status(options) => show_status(&options),
-        Command::History(options) => {
-            let (stack, machine) = open(&options.place)?;
-            let history = History::read(&stack, &machine)?;
-            if options.json {
-                print(&(serde_json::to_string_pretty(&history)? + "\n"))?;
-            } else {
-                print(&history.text())?;
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::History {
+            options,
+            server: true,
+        } => show_timeline(&options),
+        Command::History {
+            options,
+            server: false,
+        } => show_history(&options),
         Command::Disk { json } => show_disk(json),
         Command::Export(place) => {
             let (stack, machine) = open(&place)?;

@@ -11,7 +11,7 @@ use crate::asker::Asker;
 use crate::compose;
 use crate::config::{Stack, UpdateConfig};
 use crate::gateway::way;
-use crate::history::{self, Ending, Event, History, HistoryError, Kind};
+use crate::history::{self, DeploymentId, Ending, Event, History, HistoryError, Kind};
 use crate::machine::{Held, Machine};
 use crate::probe::{self, message_of};
 use crate::progress::{Artifact, ReleaseRef, Stage};
@@ -506,6 +506,7 @@ pub fn update_to(
         first: change.first,
         before: change.before,
         by: change.person.asker(),
+        deployment: DeploymentId::of(machine),
     })?;
 
     let prepared = change
@@ -604,6 +605,7 @@ pub fn install_of(
         first: now,
         before: None,
         by: change.person.asker(),
+        deployment: DeploymentId::of(machine),
     })?;
     let result = change
         .set_version(version)
@@ -801,6 +803,7 @@ pub fn rollback(
         first: change.first,
         before: change.before,
         by: change.person.asker(),
+        deployment: None,
     })?;
     let steps: &[String] = if database == Database::Restore {
         restore

@@ -56,7 +56,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo rollback` | Goes back to the previous version | Yes | 2 |
 | `orcargo install <version>` | The first start on a new server | Yes | 2 |
 | `orcargo deploy <version>` | From a laptop: sends the files of a version, and installs or updates on the server | Yes | 2 |
-| `orcargo history` | Which version ran when, and how each update ended | No | 2 |
+| `orcargo history` | Which version ran when, and how each update ended. `--server` asks the server of an environment, adds the deployments from here and says how to recover | No | 2 |
 | `orcargo disk` | What uses the disk of the machine: Docker's totals and the images no container uses. It removes nothing | No | |
 | `orcargo export`, `orcargo plan` | Export the declared stack inventory and compare it with a saved snapshot | No | |
 | `orcargo backup` | Runs the backup command under the update lock and records the result | Writes a backup | 5 |
@@ -314,8 +314,24 @@ terminal or a crash ends the page and not a migration.
 - **An answer is a file too,** made only once, so two pages cannot answer the same question differently. A page that starts later can
   still answer.
 - **The page only reads the files.** Two pages, or a page after a restart, show the same.
-- The last 50 changes are kept, with at most 50,000 lines each. The history of versions stays a file of its own, because an update in a
-  terminal has no such file.
+- The last 50 deployments and the last 50 other changes are kept, with at most 50,000 lines each. The history of versions stays a file
+  of its own, because an `update` in a terminal has no such file.
+- **A deployment from a terminal writes the same file,** so the page can follow it. Its questions are answered in the terminal only: it
+  never reads an answer file, and the page is refused. When the file cannot be written, the terminal says so once and goes on.
+
+### One history of deployments from two places
+
+The server writes down what it did, and this machine what it sent. `src/timeline.rs` reads both.
+
+- **A number joins them, never the time.** A deployment gives its number to the server, which writes it into its history. Clocks differ,
+  and one version may be tried twice, so without the same number both records are shown.
+- **The server says how it ended.** A connection that was lost here proves nothing about the work there.
+- **"Running" needs the lock.** A record without an end is running only while the lock of the stack is held, else it was interrupted;
+  when the lock cannot be looked at, it is unknown.
+- **The last attempt and the version that works are two facts.** An update can fail while the version before serves everybody.
+- **The ways to recover come from what is written down,** and only those that the command would accept. Nothing runs by itself; a choice
+  says from which moment data would be lost.
+- **A restore drill writes its start and its end into the history.** No record means only that: a drill may be older than the records.
 
 A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
 `orcargo.yaml`. After a backup or an update of a catalogue app that was made and verified, the older archives

@@ -11,7 +11,7 @@ use crate::check;
 use crate::config::{self, Environment, Stack};
 use crate::history;
 use crate::lock;
-use crate::machine::{Machine, RunError};
+use crate::machine::{Machine, Output, RunError};
 use crate::probe;
 use crate::progress::{Artifact, ReleaseRef, Stage};
 use crate::release::look::{input, is_name, script, Look, Question};
@@ -161,7 +161,7 @@ fn environment_of<'a>(config: &'a config::Config, name: &str) -> Option<&'a Envi
         .find_map(|(known, settings)| (known == name).then_some(settings))
 }
 
-fn message_of_server(said: &str) -> String {
+pub(crate) fn message_of_server(said: &str) -> String {
     if said.trim().is_empty() {
         "the server did not return an Orcargo status report".to_owned()
     } else {
@@ -254,27 +254,41 @@ impl<'a> Server<'a> {
         quoted(&format!(".orcargo/{}", self.stack.environment))
     }
 
-    /// Reads the status or the preflight report of the configured remote stack.
-    pub(crate) fn report(&self, check: bool) -> Result<Option<crate::report::Report>, DeployError> {
+    /// What the Orcargo on the server answers as JSON to a command that only looks; nothing when no
+    /// settings file is there yet. The shell lines `before` and `after` run around it.
+    pub(crate) fn ask(
+        &self,
+        before: &str,
+        command: &str,
+        after: &str,
+    ) -> Result<Option<Output>, DeployError> {
         let folder = quoted(self.folder);
         let environment = quoted(&self.stack.environment);
-        let command = if check { "check" } else { "status" };
         let script = format!(
             "[ -d {folder} ] || {{ echo '{SEEN}nothing'; exit 0; }}\n\
              cd {folder} || exit 1\n\
              [ -f orcargo.yaml ] || {{ echo '{SEEN}nothing'; exit 0; }}\n\
              program=./.orcargo/orcargo\n\
              [ -x \"$program\" ] || program=$(command -v orcargo) || {{ echo 'install Orcargo on the server to read reports' >&2; exit 1; }}\n\
-             exec \"$program\" {command} --env {environment} --json"
+             {before}\n\
+             \"$program\" {command} --env {environment} --json\n\
+             {after}"
         );
         let answer = self.machine.run(
             "sh",
             &["-c", &self.anywhere(&script)],
             Duration::from_secs(75),
         )?;
-        if answer.stdout.trim() == format!("{SEEN}nothing") {
+        let nothing = answer.stdout.trim() == format!("{SEEN}nothing");
+        Ok((!nothing).then_some(answer))
+    }
+
+    /// Reads the status or the preflight report of the configured remote stack.
+    pub(crate) fn report(&self, check: bool) -> Result<Option<crate::report::Report>, DeployError> {
+        let command = if check { "check" } else { "status" };
+        let Some(answer) = self.ask("", command, "")? else {
             return Ok(None);
-        }
+        };
         let report: crate::report::Report = serde_json::from_str(&answer.stdout).map_err(|_| {
             let said = if answer.stderr.trim().is_empty() {
                 "the server did not return an Orcargo JSON report"
@@ -425,7 +439,7 @@ impl<'a> Server<'a> {
             Some(None) => Err("the Compose file of the release cannot be read here"),
             Some(Some(source)) => Ok(source),
         };
-        let look = self.ask(
+        let look = self.see(
             version,
             settings,
             target.bare,
@@ -484,7 +498,7 @@ impl<'a> Server<'a> {
     }
 
     /// Asks the server everything at once, with a shell and Docker only.
-    fn ask(
+    fn see(
         &self,
         version: &Version,
         settings: &Environment,
@@ -689,7 +703,7 @@ impl<'a> Server<'a> {
         let settings = self.settings_of(config.as_ref());
         let text = self.compose_of(&release.revision, settings)?;
         let text = text.unwrap_or_default();
-        let look = self.ask(&review.version, settings, false, true, &text, "")?;
+        let look = self.see(&review.version, settings, false, true, &text, "")?;
         Ok(review.compare(look.running().as_ref(), &settings.finishes))
     }
 

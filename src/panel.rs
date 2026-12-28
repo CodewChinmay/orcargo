@@ -17,7 +17,7 @@ use crate::addresses::AddressBook;
 use crate::asker::{Asker, Caller, Role};
 use crate::config::Stack;
 use crate::history::{Attempt, Backup, History};
-use crate::job::{self, Jobs, Order};
+use crate::job::{self, Job, Jobs, Order, Origin};
 use crate::lock;
 use crate::machine::Machine;
 use crate::probe::{self, message_of};
@@ -113,6 +113,13 @@ pub(crate) fn shown_to<T>(
 #[allow(clippy::needless_pass_by_value, reason = "it is given to `map_err`")]
 fn unreadable(error: io::Error) -> Refusal {
     failed(format!("cannot use the files of the changes: {error}"))
+}
+
+fn unreadable_or_unknown(error: io::Error) -> Refusal {
+    match error.kind() {
+        io::ErrorKind::NotFound => unknown(),
+        _ => unreadable(error),
+    }
 }
 
 pub(crate) fn text_of(value: &impl Serialize) -> Answer {
@@ -246,7 +253,7 @@ pub(crate) struct StackChanges {
     pub(crate) name: String,
     pub(crate) environment: String,
     pub(crate) history: History,
-    pub(crate) jobs: Vec<job::Job>,
+    pub(crate) jobs: Vec<Job>,
 }
 
 /// The stacks of one page.
@@ -541,8 +548,14 @@ impl<M: Machine + Sync> Panel<M> {
             ("GET", "services") => ready.services(),
             ("GET", "history") => ready.history(ask.query),
             ("GET", "logs") => ready.logs(ask.query),
-            ("GET", "job") => ready.job(ask.query),
-            ("GET", "jobs") => text_of(&ready.jobs().recent(SHOWN).map_err(unreadable)?),
+            // A deployment is seen and answered by an owner of the workspace only.
+            ("GET", "job") => ready.job(ask.query, Job::is_of_stack),
+            ("GET", "jobs") => text_of(
+                &ready
+                    .jobs()
+                    .recent(SHOWN, Job::is_of_stack)
+                    .map_err(unreadable)?,
+            ),
             ("POST", "act") => ready.begin(&self.launch, &ask.caller.asker, ask.body),
             ("POST", "reply") => ready.reply(&ask.caller.asker, ask.body),
             _ => Err(unknown()),
@@ -560,13 +573,16 @@ impl<M: Machine + Sync> Panel<M> {
                 let mut ended = site.ended.lock().unwrap_or_else(PoisonError::into_inner);
                 let jobs = ready.jobs().summaries(&mut ended).ok();
                 Some(match (history, jobs) {
-                    (Some(history), Some(jobs)) => Ok(StackChanges {
-                        number: site.number,
-                        name: site.name.clone(),
-                        environment: site.environment.clone(),
-                        history,
-                        jobs,
-                    }),
+                    (Some(history), Some(mut jobs)) => {
+                        jobs.retain(|job| !job.is_deployment());
+                        Ok(StackChanges {
+                            number: site.number,
+                            name: site.name.clone(),
+                            environment: site.environment.clone(),
+                            history,
+                            jobs,
+                        })
+                    }
                     _ => Err(site.number),
                 })
             })
@@ -891,18 +907,20 @@ impl<M: Machine + Sync> Ready<M> {
         text_of(&lines)
     }
 
-    /// A change, or the last one, with the lines from number `after` on.
-    fn job(&self, query: &str) -> Answer {
+    /// A change that is wanted, or the last one, with the lines from number `after` on.
+    fn job(&self, query: &str, wanted: fn(&Job) -> bool) -> Answer {
         let number = |name| value(query, name).and_then(|text| text.parse::<u64>().ok());
         let jobs = self.jobs();
-        let id = match number("id") {
-            Some(id) => id,
-            None => jobs.last().map_err(unreadable)?,
+        let id = if let Some(id) = number("id") {
+            id
+        } else {
+            let last = jobs.recent(1, wanted).map_err(unreadable)?;
+            last.first().map_or(0, |job| job.id)
         };
-        let job = jobs.read(id).map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => unknown(),
-            _ => unreadable(error),
-        })?;
+        let job = jobs.read(id).map_err(unreadable_or_unknown)?;
+        if !wanted(&job) {
+            return Err(unknown());
+        }
         let after = number("after")
             .unwrap_or(0)
             .try_into()
@@ -954,7 +972,12 @@ impl<M: Machine + Sync> Ready<M> {
         }
         let order_text = text_of(order)?;
         let (id, file) = jobs
-            .begin(&order.title(), self.machine.now(), Some(asker))
+            .begin(
+                &order.title(),
+                self.machine.now(),
+                Some(asker),
+                Origin::Panel,
+            )
             .map_err(|error| match error.kind() {
                 io::ErrorKind::AlreadyExists => {
                     refuse(StatusCode::CONFLICT, "another page was faster; look again")
@@ -974,6 +997,11 @@ impl<M: Machine + Sync> Ready<M> {
     fn reply(&self, asker: &Asker, body: &str) -> Answer {
         let reply: Reply =
             object(body).ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "this is not an answer"))?;
+        let job = self.jobs().read(reply.job).map_err(unreadable_or_unknown)?;
+        // Before anything else is said about it.
+        if !job.is_of_stack() {
+            return Err(unknown());
+        }
         self.answer_job(asker, &reply)
     }
 
@@ -981,6 +1009,12 @@ impl<M: Machine + Sync> Ready<M> {
         let late = || refuse(StatusCode::CONFLICT, "nobody waits for this answer now");
         let jobs = self.jobs();
         let job = jobs.read(reply.job).map_err(|_| late())?;
+        if job.followed.waiting_in_terminal {
+            return Err(refuse(
+                StatusCode::CONFLICT,
+                "this deployment was started in a terminal; answer its question there",
+            ));
+        }
         if job.question.map(|question| question.number) != Some(reply.question) {
             return Err(late());
         }

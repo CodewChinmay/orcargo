@@ -8,8 +8,10 @@ use data_encoding::HEXLOWER;
 use serde_json::{json, Value};
 use thiserror::Error;
 
+use crate::asker::Asker;
 use crate::catalogue::{BACKUP, VALKEY_ENTRY};
 use crate::config::Stack;
+use crate::history::{Event, HistoryError};
 use crate::machine::Machine;
 use crate::secret::{random, SealError};
 use crate::{compose, history, lock, probe};
@@ -56,6 +58,9 @@ pub enum DrillError {
     /// The drill could not durably record which isolated project it owns.
     #[error("could not read or write the restore drill state")]
     State,
+    /// Its start or its result could not be written into the history.
+    #[error(transparent)]
+    History(#[from] HistoryError),
 }
 
 struct Recipe {
@@ -121,11 +126,12 @@ fn recipe(image: &str) -> Option<Recipe> {
     })
 }
 
-/// Restore and probe the latest catalogue archive under a separate drill lock.
+/// Restore and probe the latest catalogue archive under a separate drill lock. The history keeps
+/// that it began and how it ended; a stack that no drill can be made for gets no entry.
 ///
 /// # Errors
 /// If the archive could not be restored, the service could not be verified or cleanup failed.
-pub fn run(stack: &Stack, machine: &dyn Machine) -> Result<(), DrillError> {
+pub fn run(stack: &Stack, machine: &dyn Machine, by: Option<Asker>) -> Result<(), DrillError> {
     if stack
         .settings
         .backup
@@ -150,6 +156,28 @@ pub fn run(stack: &Stack, machine: &dyn Machine) -> Result<(), DrillError> {
         .and_then(|app| app.image.as_deref())
         .ok_or(DrillError::Catalogue)?;
     let recipe = recipe(image).ok_or(DrillError::Catalogue)?;
+    let begun = Event::DrillStarted {
+        time: machine.now(),
+        by,
+    };
+    history::write(stack, machine, &begun)?;
+    let result = restore(stack, machine, image, &recipe, &state);
+    let ended = Event::DrillFinished {
+        time: machine.now(),
+        succeeded: result.is_ok(),
+    };
+    // Why the drill failed says more than that this could not be written down.
+    result.and(history::write(stack, machine, &ended).map_err(Into::into))
+}
+
+/// Puts the newest archive back in a project of its own, asks the service, and cleans up.
+fn restore(
+    stack: &Stack,
+    machine: &dyn Machine,
+    image: &str,
+    recipe: &Recipe,
+    state: &Path,
+) -> Result<(), DrillError> {
     let archive = latest_archive(&stack.folder, machine)?;
     let archive = archive
         .to_str()
@@ -198,7 +226,7 @@ pub fn run(stack: &Stack, machine: &dyn Machine) -> Result<(), DrillError> {
     .to_string();
     let name = format!("{PROJECT_PREFIX}{}", HEXLOWER.encode(&random::<16>()?));
     machine
-        .replace(&state, &name)
+        .replace(state, &name)
         .map_err(|_| DrillError::State)?;
     let drill = Project {
         machine,
@@ -206,7 +234,7 @@ pub fn run(stack: &Stack, machine: &dyn Machine) -> Result<(), DrillError> {
         model: &model,
     };
     let result = drill.verify(recipe.probe);
-    recover(machine, &state)?;
+    recover(machine, state)?;
     result
 }
 
@@ -341,7 +369,125 @@ pub(crate) fn is_archive(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+    use crate::history::History;
+    use crate::machine::{Local, Output, RunError};
+
+    /// The files of this machine, with a pretend Docker.
+    struct Host {
+        files: Local,
+        restores: Cell<bool>,
+        clock: Cell<u64>,
+    }
+
+    impl Machine for Host {
+        fn run(&self, _: &str, _: &[&str], _: Duration) -> Result<Output, RunError> {
+            Ok(Output {
+                success: true,
+                stdout: r#"{"services":{"app":{"image":"valkey/valkey:8.0-alpine"}}}"#.to_owned(),
+                stderr: String::new(),
+            })
+        }
+        fn feed(&self, _: &str, _: &[&str], _: &str, _: Duration) -> Result<Output, RunError> {
+            Ok(Output {
+                success: self.restores.get(),
+                ..Output::default()
+            })
+        }
+        fn now(&self) -> u64 {
+            self.clock.set(self.clock.get() + 1);
+            self.clock.get()
+        }
+        fn step(
+            &self,
+            _: &str,
+            _: &[(&str, &str)],
+            _: &mut dyn FnMut(&str),
+        ) -> Result<bool, RunError> {
+            unreachable!("a drill runs no line of the settings file")
+        }
+        fn read(&self, path: &Path) -> io::Result<String> {
+            self.files.read(path)
+        }
+        fn replace(&self, path: &Path, text: &str) -> io::Result<()> {
+            self.files.replace(path, text)
+        }
+        fn create(&self, path: &Path, text: &str) -> io::Result<()> {
+            self.files.create(path, text)
+        }
+        fn create_private(&self, path: &Path, text: &str) -> io::Result<()> {
+            self.files.create_private(path, text)
+        }
+        fn list(&self, folder: &Path) -> io::Result<Vec<String>> {
+            self.files.list(folder)
+        }
+        fn nonempty_file_time(&self, path: &Path) -> io::Result<Option<SystemTime>> {
+            self.files.nonempty_file_time(path)
+        }
+        fn append(&self, path: &Path, line: &str) -> io::Result<()> {
+            self.files.append(path, line)
+        }
+        fn has_variable(&self, _: &str) -> bool {
+            false
+        }
+        fn locked(&self, _: &Path) -> bool {
+            false
+        }
+        fn wait(&self, _: Duration) {}
+        fn exists(&self, path: &Path) -> bool {
+            self.files.exists(path)
+        }
+        fn port_in_use(&self, _: &str, _: u16) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn the_history_keeps_every_drill_and_how_it_ended() {
+        let folder = std::env::temp_dir().join(format!("orcargo-drill-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("backups")).unwrap();
+        let file = folder.join(crate::config::FILE_NAME);
+        let settings = |command: &str| {
+            json!({"version": 1, "name": "cache", "environments": {"production": {
+                "compose_file": "compose.yaml",
+                "backup": {"max_age": "7d", "last_backup_command": "cat backups/latest", "command": command},
+            }}})
+        };
+        let load = |command| {
+            std::fs::write(&file, settings(command).to_string()).unwrap();
+            crate::config::load(&file, None).unwrap()
+        };
+        let host = Host {
+            files: Local::new(folder.clone()),
+            restores: Cell::new(false),
+            clock: Cell::new(100),
+        };
+        let user = "ann".to_owned();
+        let by = Some(Asker::Terminal { user });
+        // Another backup command: no drill is made, and none is written down.
+        let other = load("./backup.sh");
+        run(&other, &host, by.clone()).unwrap_err();
+        assert_eq!(History::read(&other, &host).unwrap().drills, []);
+
+        let stack = load(BACKUP);
+        // No archive, then one that does not come back, then one that does.
+        run(&stack, &host, by.clone()).unwrap_err();
+        std::fs::write(folder.join("backups/manual.A1234567"), "archive").unwrap();
+        run(&stack, &host, by.clone()).unwrap_err();
+        host.restores.set(true);
+        // The project that could not be removed goes first.
+        run(&stack, &host, by.clone()).unwrap();
+        let drills = History::read(&stack, &host).unwrap().drills;
+        let ended: Vec<_> = drills.iter().map(|drill| drill.succeeded).collect();
+        assert_eq!(ended, [Some(false), Some(false), Some(true)]);
+        assert!(drills.iter().all(|drill| drill.by == by
+            && drill
+                .finished
+                .is_some_and(|finished| finished > drill.started)));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn accepts_only_catalogue_archive_names() {

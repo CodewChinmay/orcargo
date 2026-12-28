@@ -65,6 +65,33 @@ anything when something changed. A review that shows a failure cannot be
 deployed. See [What a review tells](servers.md#what-a-review-tells). The job window follows the output, and **Last
 deployment log** reopens the most recent attempt if the window was closed.
 
+`orcargo deploy` in a terminal is written down in the same place. It prints the
+number of the deployment and, while the workspace panel runs, a link to it. The
+page follows it, but the question is answered in the terminal that asked.
+
+## See what happened on the server
+
+```sh
+orcargo history --server --env production
+```
+
+It reads the history of the server over SSH and adds the deployments that were
+started on this machine, from a terminal or the page. A deployment is one entry
+when the server wrote down its number; otherwise both records are listed. Then it
+says which version works, what the last change did to the database, when the last
+backup and restore drill were, and which commands can go on from there, with the
+machine to run them on. It runs none of them. `--json` gives the same for programs.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Nobody has to decide anything, or nothing was deployed there yet |
+| 1 | The last change failed or was broken off, and a person must choose how to go on |
+| 2 | The history of the server could not be read, or not completely |
+
+"No record" of a backup or a drill does not say that none was made: it may be
+older than the records. Whether a change still works there is only known when the
+server has the program `flock`, which most Linux systems have.
+
 ## Reset a password
 
 From the project folder, run `orcargo reset-password <username>` and open

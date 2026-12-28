@@ -229,6 +229,37 @@ pub(super) fn recovery_folder(here: &Path) -> anyhow::Result<Option<PathBuf>> {
     Ok(Some(data))
 }
 
+/// The page of one deployment in the workspace panel that runs for this stack; nothing when none runs or
+/// it cannot be told. It holds no sign-in token: who opens it signs in there.
+pub(super) fn deployment_page(stack: &config::Stack, job: u64) -> Option<String> {
+    let machine = Local::new(stack.folder.clone());
+    let workspace = Workspace::discover(&stack.folder, &machine).ok()?;
+    if workspace.known_settings(&machine)? != stack.file {
+        return None;
+    }
+    let data = workspace.root.join(DATA);
+    trust::kept(&data, keeper(), |path| machine.entry(path)).ok()?;
+    let port = lock::panel_port(&data).ok()??;
+    let environment = encoded(&stack.environment);
+    Some(format!(
+        "http://127.0.0.1:{port}/#/environments/{environment}/deploy/{job}"
+    ))
+}
+
+/// A name as one part of an address.
+fn encoded(name: &str) -> String {
+    use std::fmt::Write as _;
+    name.bytes().fold(String::new(), |mut text, byte| {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            text.push(char::from(byte));
+        } else {
+            // Writing to a String cannot fail.
+            let _ = write!(text, "%{byte:02X}");
+        }
+        text
+    })
+}
+
 fn check_panel(workspace: &Workspace, machine: &Local, data: &Path) -> anyhow::Result<()> {
     trust::kept(data, keeper(), |path| machine.entry(path))?;
     workspace.check_git(machine)?;
