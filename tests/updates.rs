@@ -35,6 +35,9 @@ struct Server {
     /// Whether the gateway is kept out of the networks now, and what was done without that.
     held: Arc<AtomicBool>,
     open: RefCell<Vec<String>>,
+    /// The digests of the image of the app here, and what fetching it brings.
+    here: RefCell<String>,
+    fetches: Cell<Option<&'static str>>,
 }
 
 /// Lets the gateway in again.
@@ -85,6 +88,8 @@ impl Server {
             gateway: Cell::new(Gateway::None),
             held: Arc::default(),
             open: RefCell::default(),
+            here: RefCell::new("null".to_owned()),
+            fetches: Cell::new(None),
         }
     }
 
@@ -115,6 +120,40 @@ impl Server {
 
     fn did(&self) -> String {
         self.done.borrow().join(", ")
+    }
+
+    /// Answers about the image of the app, and fetches it.
+    fn image(&self, line: &str) -> Option<Output> {
+        if line.contains("config --format") {
+            return Some(Output {
+                success: true,
+                stdout: format!(
+                    r#"{{"name":"shop","services":{{"app":{{"image":"shop:{}"}}}}}}"#,
+                    self.written_version()
+                ),
+                stderr: String::new(),
+            });
+        }
+        if line.starts_with("docker image inspect") {
+            assert!(line.ends_with(&self.written_version()), "{line}");
+            return Some(Output {
+                success: true,
+                stdout: self.here.borrow().clone(),
+                stderr: String::new(),
+            });
+        }
+        if !line.ends_with("pull --quiet app") {
+            return None;
+        }
+        self.done.borrow_mut().push("fetch".to_owned());
+        if let Some(brings) = self.fetches.get() {
+            *self.here.borrow_mut() = format!(r#"["shop@{brings}"]"#);
+        }
+        Some(Output {
+            success: self.fetches.get().is_some(),
+            stdout: String::new(),
+            stderr: "no answer for topsecret".to_owned(),
+        })
     }
 
     fn history(&self) -> History {
@@ -194,10 +233,11 @@ impl Machine for Server {
                 stderr: "cannot".to_owned(),
             });
         }
+        if let Some(output) = self.image(&line) {
+            return Ok(output);
+        }
         if line.contains("docker info") {
             good(r#"{"ServerVersion":"27","MemTotal":1,"DockerRootDir":"/"}"#.to_owned())
-        } else if line.contains("config --format") {
-            good(r#"{"name":"shop","services":{"app":{}}}"#.to_owned())
         } else if line.contains("volume ls") {
             assert!(
                 line.ends_with("label=com.docker.compose.project=shop"),
@@ -403,6 +443,75 @@ fn every_failure_before_the_migration_starts_the_old_version_again() {
         assert_eq!(*server.running.borrow(), "1.0", "{step}");
         assert_eq!(server.written_version(), "1.0", "{step}");
         assert_eq!(last_ending(&server), Some(Ending::Restored));
+    }
+}
+
+const REVIEWED: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+const OTHER: &str = "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+
+#[test]
+fn only_the_reviewed_image_reaches_the_migration() {
+    let expected = [format!("app={REVIEWED}").parse().unwrap()];
+    let version = "1.1".parse().unwrap();
+    for (here, fetches, did) in [
+        (REVIEWED, None, "pull, stop, backup, migrate, up"),
+        (
+            OTHER,
+            Some(REVIEWED),
+            "pull, stop, backup, fetch, migrate, up",
+        ),
+    ] {
+        let server = Server::new();
+        *server.here.borrow_mut() = format!(r#"["shop@{here}"]"#);
+        server.fetches.set(fetches);
+        update::update_to(&stack(), &server, &mut yes(), &version, &expected).unwrap();
+        assert_eq!(server.did(), did);
+    }
+    // Another image, one that cannot be fetched, and one that no registry gave, such as a built one.
+    for (here, fetches) in [(OTHER, Some(OTHER)), (OTHER, None), ("", None)] {
+        let server = Server::new();
+        if !here.is_empty() {
+            *server.here.borrow_mut() = format!(r#"["shop@{here}"]"#);
+        }
+        server.fetches.set(fetches);
+        let error =
+            update::update_to(&stack(), &server, &mut yes(), &version, &expected).unwrap_err();
+        assert!(matches!(error, UpdateError::Restored { .. }), "{error}");
+        let said = error.to_string();
+        assert!(said.contains("not the reviewed one"), "{said}");
+        assert!(!said.contains("topsecret"), "{said}");
+        assert_eq!(server.did(), "pull, stop, backup, fetch, up");
+        assert_eq!(*server.running.borrow(), "1.0");
+        assert_eq!(server.written_version(), "1.0");
+        assert_eq!(last_ending(&server), Some(Ending::Restored));
+    }
+}
+
+#[test]
+fn a_first_start_compares_the_images_before_its_first_step() {
+    let server = Server::new();
+    server.empty.set(true);
+    server.fetches.set(Some(OTHER));
+    let expected = [format!("app={REVIEWED}").parse().unwrap()];
+    let error = update::install_of(
+        &stack(),
+        &server,
+        &mut yes(),
+        &"1.1".parse().unwrap(),
+        &expected,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("not the reviewed one"),
+        "{error}"
+    );
+    assert_eq!(server.did(), "fetch");
+}
+
+#[test]
+fn an_expected_digest_has_one_form() {
+    for text in ["app", "app=1", "=sha256:1", "app=sha256:12", "app=md5:1"] {
+        assert!(text.parse::<update::Expected>().is_err(), "{text}");
     }
 }
 

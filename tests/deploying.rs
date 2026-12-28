@@ -105,6 +105,8 @@ environments:
                 version: &version.parse().unwrap(),
                 first,
                 program: Some(&sent),
+                approved: None,
+                unattended: false,
             },
             person,
         )
@@ -126,11 +128,23 @@ impl Machine for World {
     fn read(&self, path: &Path) -> std::io::Result<String> {
         self.laptop.read(path)
     }
-    fn run(&self, _: &str, _: &[&str], _: Duration) -> Result<Output, RunError> {
-        unreachable!("deploy has no time limit to give")
+    fn run(&self, program: &str, args: &[&str], limit: Duration) -> Result<Output, RunError> {
+        assert_eq!(program, "git", "only the review asks, and it asks git");
+        self.laptop.run(program, args, limit)
     }
-    fn feed(&self, _: &str, _: &[&str], _: &str, _: Duration) -> Result<Output, RunError> {
-        unreachable!("deploy has no short text to give")
+    fn feed(
+        &self,
+        program: &str,
+        args: &[&str],
+        input: &str,
+        limit: Duration,
+    ) -> Result<Output, RunError> {
+        let ["-c", line] = args else {
+            unreachable!("only a line for the server is fed")
+        };
+        assert!(!line.contains("secret-value"), "{line}");
+        let line = format!("PATH='{}':$PATH; {line}", self.root.join("bin").display());
+        self.laptop.feed(program, &["-c", &line], input, limit)
     }
     fn replace(&self, _: &Path, _: &str) -> std::io::Result<()> {
         unreachable!("deploy changes nothing on the laptop")
@@ -258,6 +272,8 @@ fn deployment_sends_the_commit_reviewed_even_if_the_tag_moves_during_confirmatio
                 version: &"1.0".parse().unwrap(),
                 first: true,
                 program: Some(&world.root.join("sent-program")),
+                approved: None,
+                unattended: false,
             },
             &mut Retag(repo),
         )

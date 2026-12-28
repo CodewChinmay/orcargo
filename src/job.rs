@@ -74,6 +74,8 @@ pub enum ChangeOrder {
         address: String,
         /// The configured server folder that the person reviewed.
         folder: String,
+        /// The id of the review that the person agreed to.
+        review: String,
     },
     /// `orcargo rollback`.
     Rollback {
@@ -149,6 +151,7 @@ impl Order {
                 first,
                 address,
                 folder,
+                review,
             }) => {
                 let target = stack
                     .settings
@@ -168,6 +171,8 @@ impl Order {
                                 version,
                                 first: *first,
                                 program: None,
+                                approved: Some(review),
+                                unattended: false,
                             },
                             person,
                         )

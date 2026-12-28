@@ -10,7 +10,7 @@ use super::{
 };
 use crate::asker::Role;
 use crate::config::{self, Stack};
-use crate::deploy::Server;
+use crate::deploy::{DeployError, Server};
 use crate::job::{ChangeOrder, Jobs, Order};
 use crate::machine::{Local, Machine};
 use crate::trust;
@@ -32,6 +32,15 @@ struct Start {
     first: bool,
     address: String,
     folder: String,
+    review: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    environment: String,
+    version: Version,
+    first: bool,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +96,7 @@ impl<M: Machine + Sync> Panel<M> {
                     text_of(&report)
                 }
             }
+            "workspace/review" => review(file, &object(ask.body).ok_or_else(invalid)?),
             "workspace/deploy" => {
                 let Start {
                     environment,
@@ -94,6 +104,7 @@ impl<M: Machine + Sync> Panel<M> {
                     first,
                     address,
                     folder,
+                    review,
                 } = object(ask.body).ok_or_else(invalid)?;
                 let ready = remote(file, &environment)?;
                 let target = ready.stack.settings.server.as_ref().ok_or_else(unknown)?;
@@ -103,16 +114,10 @@ impl<M: Machine + Sync> Panel<M> {
                         "the server target changed. Reopen the deployment form to review it",
                     ));
                 }
-                if (first && ready.stack.settings.install.is_empty())
-                    || (!first && ready.stack.settings.update.is_none())
-                {
-                    return Err(refuse(
-                        StatusCode::CONFLICT,
-                        "this deployment method is not configured for the environment",
-                    ));
-                }
-                Server::for_panel(&ready.stack, &ready.machine)
+                configured(&ready.stack, first)?;
+                let server = Server::for_panel(&ready.stack, &ready.machine)
                     .map_err(|error| failed(error.to_string()))?;
+                approved(&server, &review)?;
                 ready.begin_order(
                     &self.launch,
                     &ask.caller.asker,
@@ -121,6 +126,7 @@ impl<M: Machine + Sync> Panel<M> {
                         first,
                         address,
                         folder,
+                        review,
                     }),
                 )
             }
@@ -175,6 +181,51 @@ impl<M: Machine + Sync> Panel<M> {
     }
 }
 
+/// Shows what a deployment would bring. Nothing is started, and nothing is written on the server.
+fn review(file: &Path, request: &Review) -> Answer {
+    let ready = remote(file, &request.environment)?;
+    configured(&ready.stack, request.first)?;
+    let server = Server::for_panel(&ready.stack, &ready.machine)
+        .map_err(|error| failed(error.to_string()))?;
+    let review = server
+        .review(&request.version, request.first)
+        .map_err(|error| match error {
+            DeployError::NoTag(_) => refuse(StatusCode::CONFLICT, error.to_string()),
+            error => failed(error.to_string()),
+        })?;
+    // Without it a later refusal cannot name what changed, and refuses all the same.
+    drop(server.keep(&review));
+    text_of(&review)
+}
+
+/// Refuses early what the job would refuse too: the job makes the review again and decides.
+fn approved(server: &Server<'_>, id: &str) -> Result<(), super::Refusal> {
+    if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "review the release before deploying it",
+        ));
+    }
+    match server.kept(id).and_then(|review| review.failure()) {
+        Some(wrong) => Err(refuse(
+            StatusCode::CONFLICT,
+            format!("the review found what must be fixed first: {wrong}"),
+        )),
+        None => Ok(()),
+    }
+}
+
+fn configured(stack: &Stack, first: bool) -> Result<(), super::Refusal> {
+    let settings = &stack.settings;
+    if (first && settings.install.is_empty()) || (!first && settings.update.is_none()) {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "this deployment method is not configured for the environment",
+        ));
+    }
+    Ok(())
+}
+
 fn is_deployment(title: &str) -> bool {
     title.starts_with("Deploy ")
 }
@@ -217,4 +268,184 @@ fn versions(ready: &Ready<Local>) -> Result<Vec<String>, super::Refusal> {
         })
         .take(50)
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use crate::asker::{Asker, Caller};
+
+    const ID: &str = "4444444444444444444444444444444444444444444444444444444444444444";
+
+    struct World {
+        root: PathBuf,
+        panel: Panel<Local>,
+        orders: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            drop(std::fs::remove_dir_all(&self.root));
+        }
+    }
+
+    fn person(role: Role) -> Caller {
+        let asker = json!({"kind": "person", "id": 1, "name": "ann"});
+        Caller::new(serde_json::from_value(asker).unwrap(), role)
+    }
+
+    impl World {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir()
+                .canonicalize()
+                .unwrap()
+                .join(format!("orcargo-workspace-{name}-{}", std::process::id()));
+            drop(std::fs::remove_dir_all(&root));
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let file = root.join("orcargo.yaml");
+            std::fs::write(
+                &file,
+                "version: 1
+name: shop
+environments:
+  production:
+    compose_file: compose.yaml
+    env_file: .env
+    version_setting: SHOP_VERSION
+    update: {before_migrate: [pull], after_migrate: [start]}
+    server: {address: shop, folder: /srv/shop, tag_prefix: v}
+",
+            )
+            .unwrap();
+            let orders = Arc::new(Mutex::new(Vec::new()));
+            let taken = Arc::clone(&orders);
+            let launch: super::super::Launch = Box::new(move |_, _, order, _| {
+                taken.lock().unwrap().push(order.to_owned());
+                Ok(())
+            });
+            Self {
+                root,
+                panel: Panel::new(Vec::new(), launch).workspace(Some(file)),
+                orders,
+            }
+        }
+
+        fn ask(&self, caller: &Caller, path: &str, body: &Value) -> Result<Value, StatusCode> {
+            let body = body.to_string();
+            self.panel
+                .answer(Ask {
+                    caller,
+                    method: "POST",
+                    path,
+                    query: "",
+                    body: &body,
+                })
+                .map(|answer| serde_json::from_str(&answer).unwrap())
+                .map_err(|refusal| refusal.status)
+        }
+    }
+
+    fn start(review: &str) -> Value {
+        json!({"environment": "production", "version": "1.2.0", "first": false,
+               "address": "shop", "folder": "/srv/shop", "review": review})
+    }
+
+    #[test]
+    fn a_deployment_needs_a_review_and_the_target_that_was_shown() {
+        let world = World::new("start");
+        let owner = person(Role::Owner);
+        let mut without = start(ID);
+        without.as_object_mut().unwrap().remove("review");
+        for body in [without, start("yes"), start(&ID.replace('4', "x"))] {
+            let refused = world.ask(&owner, "workspace/deploy", &body);
+            assert_eq!(refused, Err(StatusCode::BAD_REQUEST));
+        }
+        for (field, value) in [("address", "other"), ("folder", "/srv/other")] {
+            let mut body = start(ID);
+            body[field] = json!(value);
+            let refused = world.ask(&owner, "workspace/deploy", &body);
+            assert_eq!(refused, Err(StatusCode::CONFLICT), "{field}");
+        }
+        assert!(world.orders.lock().unwrap().is_empty());
+        world.ask(&owner, "workspace/deploy", &start(ID)).unwrap();
+        let order: Value = serde_json::from_str(&world.orders.lock().unwrap()[0]).unwrap();
+        assert_eq!(order["review"], ID);
+    }
+
+    #[test]
+    fn a_review_is_for_an_owner_in_person() {
+        let world = World::new("who");
+        let body = json!({"environment": "production", "version": "1.2.0", "first": false});
+        let key = json!({"kind": "key", "id": 1, "name": "ci", "person_id": 1, "person": "ann"});
+        let key: Asker = serde_json::from_value(key).unwrap();
+        for caller in [
+            person(Role::Viewer),
+            person(Role::Operator),
+            person(Role::Admin),
+            Caller::new(key, Role::Owner),
+        ] {
+            let refused = world.ask(&caller, "workspace/review", &body);
+            assert_eq!(refused, Err(StatusCode::NOT_FOUND));
+        }
+        let first = json!({"environment": "production", "version": "1.2.0", "first": true});
+        let refused = world.ask(&person(Role::Owner), "workspace/review", &first);
+        assert_eq!(refused, Err(StatusCode::CONFLICT));
+    }
+
+    /// The panel starts the `ssh` of the machine, so this test runs again as a program of its own that
+    /// finds a pretend one first.
+    #[test]
+    fn a_review_that_shows_a_failure_cannot_be_deployed() {
+        const INNER: &str = "ORCARGO_TEST_REVIEW";
+        let world = World::new("review");
+        if std::env::var_os(INNER).is_none() {
+            let bin = world.root.join("bin");
+            std::fs::create_dir(&bin).unwrap();
+            // Whatever it is asked, the server says that a deployment runs there.
+            let answer = "#!/bin/sh\ncat >/dev/null\nprintf 'orcargo-part facts\\nform bare\\nactive 1.1.0\\nenv yes\\n\
+                          deploy runs\\n\\norcargo-part running\\norcargo-code 0\\n\\n'\n";
+            std::fs::write(bin.join("ssh"), answer).unwrap();
+            let rights = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(bin.join("ssh"), rights).unwrap();
+            let path = std::env::var("PATH").unwrap();
+            let done = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "panel::workspace::tests::a_review_that_shows_a_failure_cannot_be_deployed",
+                ])
+                .env(INNER, "1")
+                .env("PATH", format!("{}:{path}", bin.display()))
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&done.stdout);
+            assert!(done.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let owner = person(Role::Owner);
+        let body = json!({"environment": "production", "version": "1.2.0", "first": false});
+        let git = |line: &str| {
+            let mut sh = Command::new("sh");
+            let done = sh.args(["-c", line]).current_dir(&world.root).output();
+            assert!(done.unwrap().status.success(), "{line}");
+        };
+        git("git init -q && git add orcargo.yaml && git -c user.name=t -c user.email=t@example.com commit -qm t");
+        let refused = world.ask(&owner, "workspace/review", &body);
+        assert_eq!(refused, Err(StatusCode::CONFLICT), "there is no tag yet");
+        git("git tag v1.2.0");
+        let review = world.ask(&owner, "workspace/review", &body).unwrap();
+        assert_eq!(review["active"], "1.1.0");
+        assert_eq!(review["bound"], "not_bound");
+        let failed = review["findings"].as_array().unwrap().iter();
+        assert!(failed.clone().any(|finding| finding["outcome"] == "fail"));
+        let id = review["id"].as_str().unwrap();
+        let refused = world.ask(&owner, "workspace/deploy", &start(id));
+        assert_eq!(refused, Err(StatusCode::CONFLICT));
+        assert!(world.orders.lock().unwrap().is_empty());
+    }
 }

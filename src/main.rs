@@ -28,7 +28,7 @@ use orcargo::report::{Outcome, Report};
 use orcargo::serve;
 use orcargo::stacks;
 use orcargo::store::{self, AccessError, Store};
-use orcargo::update::{self, Database, Person, UpdateError};
+use orcargo::update::{self, Database, Expected, Person, UpdateError};
 use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
 use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status, trust};
@@ -101,6 +101,9 @@ enum Command {
     Update {
         /// The version, as in the tag of the image
         version: Version,
+        /// The digest a service must have, from the review of `deploy`: <service>=sha256:...
+        #[arg(long, hide = true)]
+        expect: Vec<Expected>,
         #[command(flatten)]
         options: Act,
     },
@@ -116,6 +119,9 @@ enum Command {
     Install {
         /// The version, as in the tag of the image
         version: Version,
+        /// The digest a service must have, from the review of `deploy`: <service>=sha256:...
+        #[arg(long, hide = true)]
+        expect: Vec<Expected>,
         #[command(flatten)]
         options: Act,
     },
@@ -137,6 +143,15 @@ enum Command {
         /// Send this orcargo too; it must be built for the server
         #[arg(long)]
         program: Option<PathBuf>,
+        /// Only show what this deployment would bring; nothing is sent
+        #[arg(long, conflicts_with_all = ["follow", "approve", "program", "yes"])]
+        review: bool,
+        /// The review as JSON
+        #[arg(long, requires = "review")]
+        json: bool,
+        /// Deploy only when the review still has this id
+        #[arg(long, value_name = "ID", conflicts_with = "follow")]
+        approve: Option<String>,
         /// Only show what the server is doing, or did last
         #[arg(long, conflicts_with_all = ["version", "first", "program"])]
         follow: bool,
@@ -259,6 +274,15 @@ enum DatabaseChoice {
     Restore,
 }
 
+impl From<DatabaseChoice> for Database {
+    fn from(choice: DatabaseChoice) -> Self {
+        match choice {
+            DatabaseChoice::Keep => Self::Keep,
+            DatabaseChoice::Restore => Self::Restore,
+        }
+    }
+}
+
 #[derive(Args)]
 struct Place {
     /// The environment in the settings file; needed when it has more than one
@@ -370,6 +394,38 @@ fn change(
     }
 }
 
+/// Shows what a deployment would bring. The code says whether something must be fixed first.
+fn review_release(
+    place: &Place,
+    address: Option<&str>,
+    version: &Version,
+    first: bool,
+    json: bool,
+) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(place)?;
+    let server = Server::new(&stack, &machine, address)?;
+    let review = server.review(version, first)?;
+    if json {
+        print(&(serde_json::to_string_pretty(&review)? + "\n"))?;
+    } else {
+        print(&format!(
+            "{}, {}: what version {version} would bring\n{}",
+            stack.name,
+            stack.environment,
+            review.text()
+        ))?;
+    }
+    if let Err(error) = server.keep(&review) {
+        eprintln!(
+            "orcargo: this review is not kept, so a later one cannot say what changed: {error}"
+        );
+    }
+    Ok(match review.failure() {
+        Some(_) => ExitCode::from(1),
+        None => ExitCode::SUCCESS,
+    })
+}
+
 fn deploy(
     options: &Act,
     address: Option<&str>,
@@ -385,7 +441,9 @@ fn deploy(
     };
     match result {
         Ok(()) => Ok(ExitCode::SUCCESS),
-        Err(error @ (DeployError::Failed(_) | DeployError::Lost)) => {
+        Err(
+            error @ (DeployError::Failed(_) | DeployError::Lost | DeployError::AfterSending { .. }),
+        ) => {
             eprintln!("\norcargo: {error}");
             Ok(ExitCode::from(1))
         }
@@ -1220,18 +1278,22 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::Backup(place) => backup_now(&place),
         Command::RestoreDrill(options) => options.run(),
-        Command::Update { version, options } => change(&options, |stack, machine, terminal| {
-            update::update(stack, machine, terminal, &version)
+        Command::Update {
+            version,
+            expect,
+            options,
+        } => change(&options, |stack, machine, terminal| {
+            update::update_to(stack, machine, terminal, &version, &expect)
         }),
         Command::Rollback { database, options } => change(&options, |stack, machine, terminal| {
-            let database = database.map(|choice| match choice {
-                DatabaseChoice::Keep => Database::Keep,
-                DatabaseChoice::Restore => Database::Restore,
-            });
-            update::rollback(stack, machine, terminal, database)
+            update::rollback(stack, machine, terminal, database.map(Into::into))
         }),
-        Command::Install { version, options } => change(&options, |stack, machine, terminal| {
-            update::install(stack, machine, terminal, &version)
+        Command::Install {
+            version,
+            expect,
+            options,
+        } => change(&options, |stack, machine, terminal| {
+            update::install_of(stack, machine, terminal, &version, &expect)
         }),
         Command::Tunnel(options) => options.run(),
         Command::TunnelEndpoint(options) => options.run(),
@@ -1240,13 +1302,21 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             server,
             first,
             program,
+            review,
+            json,
+            approve,
             follow,
             options,
         } => {
+            if let (true, Some(version)) = (review, &version) {
+                return review_release(&options.place, server.as_deref(), version, first, json);
+            }
             let plan = version.as_ref().map(|version| Plan {
                 version,
                 first,
                 program: program.as_deref(),
+                approved: approve.as_deref(),
+                unattended: options.yes,
             });
             deploy(&options, server.as_deref(), follow, plan.as_ref())
         }

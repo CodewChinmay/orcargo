@@ -48,4 +48,7 @@ pub struct ReleaseRef {
     pub address: String,
     /// The folder on the server.
     pub folder: String,
+    /// The name of this one attempt, 32 hexadecimal digits; empty when it was not written down.
+    #[serde(default)]
+    pub deployment: String,
 }
