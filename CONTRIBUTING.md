@@ -31,6 +31,9 @@ run `scripts/page.sh` after a change and commit both.
 `scripts/gate.sh` runs every check; GitHub runs the same on Linux and macOS. It also needs
 [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny): `cargo install --locked cargo-deny`.
 
+A pull request is merged when the checks passed on Linux at GitHub and on the Mac of a maintainer, who reads the change
+first and then runs `scripts/local-gate.sh` on the pushed commit. The macOS job at GitHub is for information.
+
 - **A fix starts with a test that fails without it.** Tests use a pretend machine (`tests/`), so they are fast and touch nothing.
 - **Never show the value of a setting,** also not in an error. Something that could not be checked is "unknown", never "ok".
 - **A change to updating or going back** is also tried on a real stack that may break. Say in the pull request what you tried.

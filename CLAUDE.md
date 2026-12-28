@@ -28,6 +28,8 @@ A command that checks, shows and updates Docker Compose stacks. Read `docs/desig
   `Order` in `src/job.rs`; it never takes a free command, and names only what belongs to the stack. See "The web page" in the design.
 - Text of another program in an answer of the API has the type `ProgramText` (`src/text.rs`), so a viewer does not get it.
 - Run `scripts/gate.sh` before merging (needs `cargo-deny`, Node and `pnpm`; `CARGO` may name a wrapper).
+- `main` needs two results: `gate (ubuntu-latest)` of GitHub, and `gate (macos, local)`, which `scripts/local-gate.sh` sends
+  for a pushed commit after every check passed on a Mac. Read a change of somebody else before running it there.
 - A release needs `rustup component add llvm-tools` on the computer that runs `scripts/release.sh`.
 - A release: raise the version in `Cargo.toml`, add its section to `CHANGELOG.md`, merge, and ask the owner. Then push the tag:
   GitHub builds a draft (`.github/workflows/release.yml`). The owner publishes it, and its `orcargo.rb` goes into the Homebrew tap.
