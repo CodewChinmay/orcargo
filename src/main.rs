@@ -46,8 +46,9 @@ mod workspace_command;
 
 /// Checks, shows and updates Docker Compose stacks.
 ///
-/// Exit code: 0 when all is well, 1 when something must be fixed or a change failed, 2 when it could
-/// not run or nothing was changed.
+/// Exit code: 0 when all is well; 1 when something must be fixed or a change failed, also when the
+/// check before a change found something and nothing was changed; 2 when it could not run, or did not
+/// begin a change for another reason.
 #[derive(Parser)]
 #[command(version)]
 #[command(
