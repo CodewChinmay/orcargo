@@ -39,6 +39,9 @@ break something, and says so here.
 - A panel that stops answering is noticed within seconds: the page says that it may be out of date, and its buttons go off.
 - Every time on the page is in the time of your computer, on 24 hours; point at it for UTC.
 - When Start and Restart are off after an unfinished update, the page says why.
+- The log of a service can be paused, shown with or without wrapped lines, copied as it is filtered, and read further back, 500 lines
+  at a time up to 2000. A line of another day shows its date.
+- After a reload of the form of a one-time link, the page says to open the link again instead of looking as if the link were gone.
 - On a tablet, at 200% zoom and on a phone on its side the menu is a bar at the foot, so the screen has the whole width.
 - A viewer sees how full the disk is and when the last backup was made. What is kept from a viewer reads "The details are for
   operators." instead of "an operator can read why", also in the answers of the API.
