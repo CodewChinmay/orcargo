@@ -3,6 +3,12 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
+## Unreleased
+
+**New:**
+
+- `orcargo init` names, in one line, the services whose Compose file has no `healthcheck`, and says why one helps.
+
 ## [0.10.0] - 2026-12-29
 
 Rules for what may reach an environment, and a way to hold releases.
@@ -48,7 +54,6 @@ The logs of all services in one place, here or on a server, and more care with s
   See [reading the logs](https://github.com/faridlab/orcargo/blob/v0.9.0/docs/guide/good-to-know.md#reading-the-logs).
 - The panel can show the lines around each match in a log.
 - The screen **Commands** now has every command with its options. It says where to run each one, and whether it can change anything.
-- `orcargo init` names, in one line, the services whose Compose file has no `healthcheck`, and says why one helps.
 
 **Fixed:**
 
