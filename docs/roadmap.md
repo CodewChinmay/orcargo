@@ -207,6 +207,7 @@ This release came before the builds that were planned as 0.8.0; the milestones a
   *A webhook exists since 0.7.0, for errors in logs only.*
 - [ ] **8.3** "Why?": exit code, out of memory, the last health check, the last lines, for a service that is not well. `core`
 - [ ] **8.4** Logs of a longer time and of all services together, and saving them. `server`
+  *`orcargo logs` shows all services together since 0.9.0. The logs of replaced containers are not kept yet.*
 - [ ] **8.5** Memory and processor limits for an app, and a page that shows what each app and the machine use now. `page`
 - [ ] **8.6** A restart from the page ends when the service is healthy, or says that it is not. `core`
 - [ ] **8.7** Protect an app with a password, or open it to some addresses only. `gateway`

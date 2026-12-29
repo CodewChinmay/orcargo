@@ -8,7 +8,7 @@ A command that checks, shows and updates Docker Compose stacks. Read `docs/desig
 - The workspace setup, stack list and panel commands use the store. Looking at and changing a stack work without it.
 - A program is started with `machine::program`, which keeps the passphrase from it.
 - Never print the value of a setting. A message of another program goes through `probe::message_of`.
-- `check`, `status`, `history`, `config` and `watch` change nothing in a stack. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. Only `src/update.rs` and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
+- `check`, `status`, `logs`, `history`, `config` and `watch` change nothing in a stack. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. Only `src/update.rs` and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
   the design first, and rehearse a change to it on a throwaway stack. `backup` runs the stack's
   backup command under the same lock and records it in the history. After a verified backup or a finished update of a
   catalogue app, `src/retention.rs` removes older archives of Orcargo's own script when an owner chose a number to keep:
@@ -59,6 +59,8 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/release.rs`, `src/release/`, `tests/reviewing.rs` | The review of a release before it is sent: `source.rs` reads its Compose file, `look.rs` holds the script that only reads on the server, and the id stands for everything seen |
 | `src/history.rs` | What was updated, as events in a file |
 | `src/timeline.rs`, `tests/timeline.rs` | `history --server`: the history of the server and the deployments from here as one, and the ways to recover |
+| `src/logs.rs`, `src/logs_command.rs`, `tests/logs.rs` | `logs`: reading, joining, searching and following what the services write; its command line |
+| `src/command_list.rs` | Makes `webapp/src/orcargo/panel/commands.json`, the list of the screen Commands, from the command line. After a change to a command: `ORCARGO_WRITE_COMMANDS=1 cargo test command_list`, then `scripts/page.sh` |
 | `src/backup.rs`, `src/retention.rs` | A backup on demand; how many archives a catalogue app keeps, and which older ones go |
 | `src/version.rs` | The version in the env file |
 | `src/watch.rs`, `src/telegram.rs` | `watch`: what is a problem, what was told; sending it |

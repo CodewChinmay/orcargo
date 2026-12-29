@@ -224,6 +224,21 @@ it("finds a terminal command and links to the matching panel screen", async () =
   expect(screen.getByText("orcargo deploy --follow -e production")).toBeTruthy();
 });
 
+it("says where a command is run, whether it changes anything, and its options", async () => {
+  await signedIn("owner", "#/commands");
+  await screen.findByRole("heading", { name: "Commands" });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Find a command" }), {
+    target: { value: "logs around" },
+  });
+  const logs = screen.getByText("Options of orcargo logs").closest("li") as HTMLElement;
+  expect(logs.textContent).toContain(
+    "Run it on the machine of the stack, or with --server on your computer. It changes nothing.",
+  );
+  expect(within(logs).getByText("--since <time>")).toBeTruthy();
+  expect(within(logs).getByText("update").tagName).toBe("CODE");
+  expect(screen.queryByText("Options of orcargo update")).toBeNull();
+});
+
 afterEach(() => {
   cleanup();
   forgetArrival();

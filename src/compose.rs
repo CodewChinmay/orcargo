@@ -707,14 +707,21 @@ pub fn usage(machine: &dyn Machine, containers: &[&str]) -> Result<Vec<Usage>, S
         .collect()
 }
 
-/// The last lines a container wrote, oldest first, each with its time in front. They can hold values
-/// of settings.
+/// The last lines a container wrote, oldest first, each with its time in front; none from before `since`,
+/// which Docker takes as seconds since 1970 or as a time of its own. They can hold values of settings.
 ///
 /// # Errors
 /// The message of Docker.
-pub fn logs(machine: &dyn Machine, container: &str, lines: u32) -> Result<Vec<String>, String> {
+pub fn logs(
+    machine: &dyn Machine,
+    container: &str,
+    lines: u32,
+    since: Option<&str>,
+) -> Result<Vec<String>, String> {
     let lines = lines.to_string();
-    let args = ["logs", "--timestamps", "--tail", &lines, container];
+    let mut args = vec!["logs", "--timestamps", "--tail", &lines];
+    args.extend(since.into_iter().flat_map(|since| ["--since", since]));
+    args.push(container);
     let output = docker(machine, &args, LIMIT)?;
     let mut all: Vec<String> = output
         .stdout

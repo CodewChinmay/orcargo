@@ -19,6 +19,23 @@
   Without one for the application, and without `health`, `orcargo deploy` [refuses the release](servers.md#proof-that-the-application-works).
 - **A machine cannot report its own death.** Keep a monitor somewhere else as well.
 
+## Reading the logs
+
+`orcargo logs` shows the last 200 lines of each service, in one order by time and with the values of the env file as `[hidden]`:
+
+```
+orcargo logs                               # all services
+orcargo logs web worker --since 15m        # two of them, the last 15 minutes
+orcargo logs --since update                # since the last update began
+orcargo logs --find timeout --around 5     # each match with five lines before and after it
+orcargo logs --follow                      # go on until Ctrl-C, also when an update replaces a container
+orcargo logs --server --env production     # from a laptop: the logs on the server
+```
+
+Lines around a match are of the same container, and `--` stands where something was left out. At most 10,000 lines of each container are
+read. Docker keeps the log of a container only as long as the container: what one wrote before an update replaced it is gone.
+`--server` needs this version of Orcargo on the server too. For a program, `--json` gives one object for each line.
+
 ## What uses the disk
 
 `orcargo status` says that 86% of the disk is used. `orcargo disk` says where to look:

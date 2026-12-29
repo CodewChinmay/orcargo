@@ -37,8 +37,11 @@ use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
 use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status, trust};
 
+#[cfg(test)]
+mod command_list;
 mod drill_command;
 mod gateway_command;
+mod logs_command;
 mod preview_command;
 mod service_command;
 mod tunnel_command;
@@ -91,6 +94,8 @@ enum Command {
         #[arg(long)]
         server: bool,
     },
+    /// What the services write, in one order and without values of settings. Changes nothing
+    Logs(logs_command::Options),
     /// What uses the disk of this machine: Docker's totals, and the images no container uses. Changes nothing
     Disk {
         /// The result as JSON
@@ -1455,6 +1460,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             options,
             server: false,
         } => show_history(&options),
+        Command::Logs(options) => options.run(),
         Command::Disk { json } => show_disk(json),
         Command::Export(place) => {
             let (stack, machine) = open(&place)?;

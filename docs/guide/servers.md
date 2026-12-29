@@ -129,4 +129,6 @@ loudly when what runs is not what was reviewed. It does not go back by itself th
 After a failure, `orcargo history --server` says whether the update had begun. If it had not, the files in `folder` are the ones from
 before. If the server lost power in between, the next change there first puts them back.
 
+`orcargo logs --server` reads [the logs](good-to-know.md#reading-the-logs) there. The values of the env file are hidden before they leave the server.
+
 To reach a database without publishing its Docker port, see [Private database access](tunnel.md).
