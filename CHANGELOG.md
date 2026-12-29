@@ -23,6 +23,19 @@ break something, and says so here.
 - A version that runs without such proof is now written down as "not verified" instead of as a success like any other, for `update`,
   `install` and `rollback` too, and for apps made in the panel. `health.required: true` refuses it everywhere.
 
+- Ctrl-C during `update`, `install` and `rollback` no longer ends Orcargo without a word. The step that runs is stopped, the end is written
+  into the history, and Orcargo says how things stand: before the database could change the old version starts again, after that you
+  get the same choices as after a failure. A third Ctrl-C ends it at once.
+
+**The panel**
+
+- A stack where everything runs and nothing is wrong reads "Running", with what has no check, and stands with the good ones without being called good. "Not checked"
+  is only for what could not be asked. `status --json` marks a finding that nothing is set for with `no_check`.
+- A panel that stops answering is noticed within seconds: the page says that it may be out of date, and its buttons go off.
+- Every time on the page is in the time of your computer, on 24 hours; point at it for UTC.
+- When Start and Restart are off after an unfinished update, the page says why.
+- The text of a stack in the list and of a service stays readable on a tablet and in a half-width window.
+
 **Deployments**
 
 - The files of a release change all at once or not at all. A connection that breaks, a check that finds a problem, settings that the
