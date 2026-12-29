@@ -21,7 +21,7 @@ import { ActWindow } from "./panel/ActWindow";
 import { AddressLink } from "./panel/AddressLinks";
 import { ago } from "./panel/environment/model";
 import type { Address } from "./panel/states";
-import { who } from "./panel/who";
+import { byWhom, who } from "./panel/who";
 import { Button, Detail, Flow, Mark, moment, Sentence, State, When, Window } from "./parts";
 import {
   hiddenOnce,
@@ -580,7 +580,7 @@ function BackupCard({
               Last backup made here: <When at={last.finished} />.
             </strong>{" "}
             <span className={s.quiet}>
-              {last.by ? `Asked for by ${who(last.by)}. ` : ""}
+              {last.by ? `Asked for by ${byWhom(last.by)}. ` : ""}
               It took{" "}
               {took < 1
                 ? "less than a second"
