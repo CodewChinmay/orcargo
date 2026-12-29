@@ -14,6 +14,7 @@ environments:
     backup:
       max_age: 26h
       last_backup_command: cat backups/last-backup 2>/dev/null || { echo 'no backup yet' >&2; exit 1; }
+      command: ./backup.sh             # `orcargo backup`, and before a restore
     install:
       - docker compose build app
       - docker compose up -d --wait db

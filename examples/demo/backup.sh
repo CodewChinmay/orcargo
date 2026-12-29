@@ -1,9 +1,13 @@
 #!/bin/sh
-# Writes the database to a file named after the update.
+# Writes the database to a file named after the update, or after the moment when no update asks for it.
 set -eu
 cd "$(dirname "$0")"
 
-dump=backups/update-${ORCARGO_UPDATE:?is set by orcargo}.sql
+if [ -n "${ORCARGO_UPDATE:-}" ]; then
+  dump=backups/update-$ORCARGO_UPDATE.sql
+else
+  dump=backups/manual-$(date +%s).sql
+fi
 # An update tried again after a failed migration keeps its first dump: the database may be
 # half changed by now.
 if [ -f "$dump" ]; then

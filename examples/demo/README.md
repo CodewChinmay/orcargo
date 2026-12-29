@@ -47,7 +47,7 @@ docker compose exec db psql -U demo -d demo -c "SELECT * FROM notes"   # the not
 Orcargo does not decide about your database. Choose:
 
 ```sh
-orcargo rollback --database restore    # asks first: what was written since the backup is lost
+orcargo rollback --database restore    # asks, keeps the database as it is now in backups/, then puts the old one back
 curl http://127.0.0.1:18737/           # version 1.1.0, buy milk is back
 orcargo history
 ```
