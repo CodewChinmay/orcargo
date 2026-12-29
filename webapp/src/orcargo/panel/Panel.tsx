@@ -5,7 +5,7 @@ import s from "../page.module.css";
 import { Button } from "../parts";
 import { useLook } from "../useLook";
 import { Authenticator } from "./Authenticator";
-import { arrived, forgetArrival } from "./arrival";
+import { arrived, dropUnsent, forgetArrival } from "./arrival";
 import { ConfirmWindow } from "./ConfirmWindow";
 import { Arrive, Door, NoAccountYet, SignIn } from "./Door";
 import { go } from "./route";
@@ -33,6 +33,10 @@ export function Panel({ setup }: { setup: boolean }) {
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, []);
+  // Who is signed in has no use for the words about a link that was left.
+  useEffect(() => {
+    if (token && !arrival) dropUnsent();
+  }, [token, arrival]);
   on.signedOut = () => {
     setEnded(true);
     setToken("");

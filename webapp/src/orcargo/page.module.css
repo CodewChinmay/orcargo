@@ -1207,6 +1207,7 @@ h1.brand {
 .keyForm > form,
 .keyForm > div:not(.actions),
 .keyForm > ol {
+  box-sizing: border-box;
   width: 100%;
 }
 .keyForm form > .button[data-tone="main"],

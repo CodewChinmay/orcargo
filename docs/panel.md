@@ -161,6 +161,8 @@ sending release files. SSH runs without prompts and requires a known host key.
 The first owner, an invitation (3 days) and a reset (30 minutes) are the same thing.
 
 - Only the SHA-256 is stored. The code travels in the body of a request, never in an address.
+- The page takes the code out of the address at once and keeps it in memory only. After a reload it says to open the link again,
+  when a form of a link was open in that tab and not sent. For that the tab keeps the kind of the link, never the code.
 - A new link for a person ends the older ones. One made on the page never ends or replaces one made in the terminal, or else who
   took over an account could cancel the way back; a second one of the terminal does, and so does removing the person. A change of
   the password ends no link, for the same reason.
