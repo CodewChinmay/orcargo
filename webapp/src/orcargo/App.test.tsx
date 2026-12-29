@@ -345,6 +345,33 @@ describe("after a failed migration", () => {
     click("Go back, keep the data");
     await waitFor(() => expect(posted[0]?.body).toEqual({ do: "rollback", database: "keep" }));
   });
+  it.each([
+    [true, "Back up, then go back", { do: "rollback", database: "restore" }],
+    [
+      false,
+      "Go back, lose what is newer",
+      { do: "rollback", database: "restore", without_backup: true },
+    ],
+  ])(
+    "puts a database back after a backup, or after the word that there is none (%s)",
+    async (can_backup, name, body) => {
+      server.stacks = [{ ...STACK, can_restore: true, can_backup }];
+      server["stacks/0/history"] = { attempts: [failed] };
+      server["stacks/0/act"] = { id: 1 };
+      render(<App />);
+      await screen.findByText("The update to 1.5.0 did not finish");
+      await waitFor(() => expect(button("Stop all").disabled).toBe(false));
+      click("Go back to 1.4.0…");
+      if (!can_backup) {
+        expect(button(name).disabled).toBe(true);
+        fireEvent.click(
+          screen.getByRole("checkbox", { name: "I know that no backup is made first." }),
+        );
+      }
+      click(name);
+      await waitFor(() => expect(posted[0]?.body).toEqual(body));
+    },
+  );
   it("the window of the failed change offers the same ways out, and keeps the full message one step away", async () => {
     const job = {
       ...IDLE,

@@ -93,7 +93,7 @@ export type Order =
   | { do: "start" | "stop" | "restart"; name: string }
   | { do: "start_all" | "stop_all" | "backup" }
   | { do: "update"; version: string }
-  | { do: "rollback"; database: "keep" | "restore" | null };
+  | { do: "rollback"; database: "keep" | "restore" | null; without_backup?: true };
 
 /** Orcargo answered, and said no. */
 export class Refused extends Error {

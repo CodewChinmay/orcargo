@@ -653,6 +653,7 @@ export function StackPage({
             setChanges((count) => count + 1);
           }}
           mayOperate={atLeast(me.role, "operator")}
+          mayRestore={atLeast(me.role, "owner")}
           diskAt="#/disk"
           afterBackup={
             stack.managed && stack.backup_stops_app ? (

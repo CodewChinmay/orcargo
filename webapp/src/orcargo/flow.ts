@@ -42,7 +42,7 @@ const RUNS = /^(\S+) runs\.$/;
 export function stagesOf(job: Followed, lines: string[], missing: number): Stage[] | null {
   if (job.title === "Back up") return backupStages(job, lines, missing);
   const update = job.title.startsWith("Update to ");
-  if (!update && job.title !== "Go back") return null;
+  if (!update && !job.title.startsWith("Go back")) return null;
   const names = [
     ...(update ? ["Check"] : []),
     "Steps",

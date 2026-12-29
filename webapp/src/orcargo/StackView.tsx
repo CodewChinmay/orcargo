@@ -46,6 +46,7 @@ export function StackView({
   addresses = [],
   onChange,
   mayOperate = true,
+  mayRestore = true,
   afterBackup,
   diskAt,
   change,
@@ -58,6 +59,8 @@ export function StackView({
   onChange: () => void;
   /** False for who may only look: nothing that changes the stack is offered, and no text of programs. */
   mayOperate?: boolean;
+  /** False for who may not put a database back, as that loses what was written since. */
+  mayRestore?: boolean;
   /** What the panel knows about the backups of this stack, shown beside the backup itself. */
   afterBackup?: ReactNode;
   /** Where the screen is that says what uses the disk; only the panel has one. */
@@ -487,6 +490,7 @@ export function StackView({
       ) : open?.what === "rollback" ? (
         <RollbackWindow
           stack={stack}
+          mayRestore={mayRestore}
           last={open.last}
           onClose={() => setOpen(null)}
           onOrder={begin}
@@ -986,18 +990,28 @@ function UpdateWindow({
 
 function RollbackWindow({
   stack,
+  mayRestore,
   last,
   onClose,
   onOrder,
 }: {
   stack: Stack;
+  mayRestore: boolean;
   last: Attempt;
   onClose: () => void;
   onOrder: (order: Order) => Promise<void>;
 }) {
   // An unfinished rollback goes on to where it was going.
   const to = last.kind === "rollback" ? last.to : last.from;
-  const go = (database: "keep" | "restore" | null) => void onOrder({ do: "rollback", database });
+  const [without, setWithout] = useState(false);
+  const go = (database: "keep" | null) => void onOrder({ do: "rollback", database });
+  const restore = () =>
+    void onOrder({
+      do: "rollback",
+      database: "restore",
+      ...(without ? { without_backup: true as const } : {}),
+    });
+  const offered = stack.can_restore && mayRestore;
   return (
     <Window title={`Go back to ${to}`} onClose={onClose}>
       {last.before === null ? (
@@ -1021,12 +1035,36 @@ function RollbackWindow({
           <div className={s.choice}>
             <strong>Put the database back to {moment(last.before)}</strong>
             <p>
-              {stack.can_restore
-                ? "Everything written since then is lost. Orcargo asks once more."
-                : "Not possible here: orcargo.yaml has no `rollback.restore_database` steps."}
+              {!stack.can_restore
+                ? "Not possible here: orcargo.yaml has no `rollback.restore_database` steps."
+                : !mayRestore
+                  ? "Only an owner can do this, because everything written since then is lost."
+                  : stack.can_backup
+                    ? "Orcargo makes a backup first, and changes nothing if that fails. Then everything written since then is lost. Orcargo asks once more."
+                    : "Orcargo cannot make a backup first, as no backup command is set. Everything written since then is lost for good. Orcargo asks once more."}
             </p>
-            <Button tone="danger" disabled={!stack.can_restore} onClick={() => go("restore")}>
-              Go back, lose what is newer
+            {offered ? (
+              <label className={s.check}>
+                <input
+                  type="checkbox"
+                  checked={without}
+                  onChange={(event) => setWithout(event.target.checked)}
+                />
+                <span>
+                  {stack.can_backup
+                    ? "Go without the backup, because it cannot be made."
+                    : "I know that no backup is made first."}
+                </span>
+              </label>
+            ) : null}
+            <Button
+              tone="danger"
+              disabled={!offered || !(stack.can_backup || without)}
+              onClick={restore}
+            >
+              {offered && stack.can_backup && !without
+                ? "Back up, then go back"
+                : "Go back, lose what is newer"}
             </Button>
           </div>
         </>
