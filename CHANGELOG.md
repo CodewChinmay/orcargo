@@ -25,6 +25,11 @@ Backups at fixed times, by themselves.
   See [backups on a schedule](https://github.com/faridlab/orcargo/blob/v0.12.0/docs/guide/alerts.md#backups-on-a-schedule).
 - In the panel, an owner sets such times for a catalogue app under **Scheduled backups**.
 
+**Fixed:**
+
+- Without a chat for the alerts, a message was written down as waiting for a moment. A crash in that moment could bring old news to a chat that
+  was set later.
+
 ## [0.11.0] - 2026-12-29
 
 An SSH key for a CI that can change the version, and nothing else.

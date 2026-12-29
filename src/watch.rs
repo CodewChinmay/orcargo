@@ -371,6 +371,7 @@ impl<'a> Watcher<'a> {
         looks.extend(look.map(|look| (schedule::LABEL.to_owned(), look)));
         self.compare(looks, complete);
         self.memory.looked = self.machine.now();
+        self.drop_untold(&mut log);
         // Written before sending: a crash in between sends a message twice, never not at all.
         self.save(&before, &mut log);
         let before = self.memory.clone();
@@ -635,18 +636,22 @@ impl<'a> Watcher<'a> {
         self.memory.waiting.drain(..extra);
     }
 
-    /// Sends what waits. What does not arrive waits for the next look.
-    fn send(&mut self, log: &mut Vec<String>) {
-        let Some(chat) = &self.chat else {
-            // Not kept for a chat that may be set much later: it would then get old news at once.
+    /// Without a chat nothing waits, not even until the end of this look: a chat that is set much later would get
+    /// old news at once.
+    fn drop_untold(&mut self, log: &mut Vec<String>) {
+        if self.chat.is_none() {
             log.extend(
                 self.memory
                     .waiting
                     .drain(..)
                     .map(|line| format!("nobody is told: {}", line.text)),
             );
-            return;
-        };
+        }
+    }
+
+    /// Sends what waits. What does not arrive waits for the next look.
+    fn send(&mut self, log: &mut Vec<String>) {
+        let Some(chat) = &self.chat else { return };
         while !self.memory.waiting.is_empty() {
             let now = self.machine.now();
             let mut text = self.title();
