@@ -50,7 +50,7 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
 - It is a change like a restart: follow it with `GET stacks/<n>/job?id=<id>`. Its `title` is `Back up`. It ends with
   `"problem": null` only when the command worked and `backup.last_backup_command` reported a backup made during it. What
   the command prints is never kept. It is in `GET activity` as a `job`, with who asked.
-- `GET stacks/<n>/history` has `last_backup`: the newest backup made by `orcargo backup`, the page or the removal of an app
+- `GET stacks/<n>/history` has `last_backup`: the newest backup made by `orcargo backup`, the page, a restore or the removal of an app
   that ended well, as `{"started": 1800000000, "finished": 1800000060, "succeeded": true, "by": <who, or null>}`. `null`
   means that no such backup is written down, **not** that there is no backup: one made by an update or by a timer of the
   system is not in it. The line `backup` of `GET stacks/<n>/status` asks the stack itself how old its newest backup is.

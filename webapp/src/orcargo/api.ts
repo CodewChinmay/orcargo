@@ -72,7 +72,7 @@ export interface History {
   last_backup?: Backup | null;
 }
 
-/** A backup made by `orcargo backup`, the page or the removal of an app. Times are seconds since 1970. */
+/** A backup made by `orcargo backup`, the page, a restore or the removal of an app. Times are seconds since 1970. */
 export interface Backup {
   started: number;
   finished: number;
