@@ -38,6 +38,8 @@ const EARLIER: &str = "an earlier deploy still runs there; look with: orcargo de
 /// The label of the finding whether the server can put a release into its place as a whole.
 const WHOLE_RELEASE: &str = "whole release";
 const TOO_OLD: &str = "the orcargo on the server is missing or too old to change all files at once; send a newer one with --program <file>";
+/// The server gets no way back into this computer, and no connection of another program is used.
+const CLOSED: &str = "-o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o ControlMaster=no -o ControlPath=none";
 const HELD: &str = "another change of this stack runs on the server now";
 
 /// Why a deploy stopped.
@@ -272,13 +274,15 @@ impl<'a> Server<'a> {
     fn anywhere(&self, script: &str) -> String {
         // Two shells read it: the login shell of the server, and the `sh` it starts.
         let command = format!("exec sh -c {}", quoted(script));
-        let panel = if self.panel {
-            " -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o ControlMaster=no -o ControlPath=none"
+        // Nobody can answer a question of `ssh` in the panel. In a terminal a person may type a password and
+        // compare the key of a new server; without a terminal such a server is refused there too.
+        let asks = if self.panel {
+            "-o BatchMode=yes -o StrictHostKeyChecking=yes"
         } else {
-            ""
+            "-o StrictHostKeyChecking=ask"
         };
         format!(
-            "ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4{panel} -- {} {}",
+            "ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 {asks} {CLOSED} -- {} {}",
             quoted(&self.address),
             quoted(&command)
         )
