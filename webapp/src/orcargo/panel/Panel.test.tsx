@@ -603,6 +603,11 @@ describe("the menu and the roles", () => {
   });
 
   it("keeps the menu open for who opens it as soon as the page is there", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
     const pressed = new Promise<void>((done) => {
       const watch = new MutationObserver(() => {
         const menu = document.querySelector<HTMLElement>('[aria-controls="menu"]');
