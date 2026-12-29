@@ -103,6 +103,9 @@ pub enum Event {
         /// Orcargo sent it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         deployment: Option<DeploymentId>,
+        /// Under which number the files of `from` are kept; absent when the change brought no files.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<DeploymentId>,
     },
     /// The next step can change the database.
     DatabaseTouched {
@@ -219,6 +222,9 @@ pub struct Attempt {
     /// Which deployment from another machine it is, when that was written down.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployment: Option<DeploymentId>,
+    /// Under which number the files of `from` are kept, when the change brought new ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<DeploymentId>,
 }
 
 impl Attempt {
@@ -306,6 +312,7 @@ impl History {
                     before,
                     by,
                     deployment,
+                    files,
                 } => {
                     history.attempts.push(Attempt {
                         kind,
@@ -319,6 +326,7 @@ impl History {
                         message: ProgramText::default(),
                         by,
                         deployment,
+                        files,
                     });
                 }
                 Event::DatabaseTouched { time } => {

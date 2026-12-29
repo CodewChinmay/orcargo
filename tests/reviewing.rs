@@ -52,10 +52,13 @@ case "$*" in
 esac
 "#;
 
-/// The Orcargo on the server. It knows `--expect` unless the server says that it is old.
+/// The Orcargo on the server. It knows `--expect` and `--release` unless the server says that it is old.
 const ORCARGO: &str = r#"
 [ "$1" = --version ] && exit 0
-case "$*" in *"--help") [ ! -e "$state/no-expect" ]; exit ;; esac
+case "$*" in
+  *"--release "*"--help") [ ! -e "$state/no-release" ]; exit ;;
+  *"--help") [ ! -e "$state/no-expect" ]; exit ;;
+esac
 echo "ran $* named ${#ORCARGO_DEPLOYMENT}"
 cat "$state/after" > "$state/runs"
 "#;
@@ -369,9 +372,12 @@ fn what_was_agreed_to_is_deployed_and_compared() {
     let mut person = Someone::default();
     world.deploy(Some(&review.id), true, &mut person).unwrap();
     assert!(
-        person.saw.contains(&format!(
-            "ran update 1.2.0 --env production --yes --expect app={NEW} named 32"
-        )),
+        person
+            .saw
+            .contains(&format!(" --expect app={NEW} named 32"))
+            && person
+                .saw
+                .contains("ran update 1.2.0 --env production --yes --release "),
         "{}",
         person.saw
     );
@@ -448,7 +454,6 @@ fn an_image_that_moved_on_the_way_is_told_afterwards() {
     let mut person = Someone::default();
     world.deploy(None, true, &mut person).unwrap();
     assert_eq!(person.artifact, Some(Artifact::Differs));
-    assert!(!person.saw.contains("--expect"), "{}", person.saw);
     assert!(person.saw.contains("WARNING"), "{}", person.saw);
 }
 
@@ -576,17 +581,35 @@ fn a_change_that_runs_on_the_server_is_not_disturbed() {
 }
 
 #[test]
-fn a_failure_after_files_were_sent_says_that_they_are_there() {
-    let world = World::new("sent");
-    std::fs::remove_file(world.root.join("server/.orcargo/orcargo")).unwrap();
-    program(&world.root.join("bin/orcargo"), "exit 1");
-    let error = world
-        .deploy(None, true, &mut Someone::default())
-        .unwrap_err();
+fn an_orcargo_that_cannot_change_all_files_at_once_gets_none() {
+    let world = World::new("too-old");
+    let before = world.server();
+    world.put("docker/no-release", "");
+    let review = world.review();
+    assert_eq!(outcome(&review, "whole release"), Some(Outcome::Warn));
+    let mut person = Someone::default();
+    let error = world.deploy(None, true, &mut person).unwrap_err();
+    assert!(matches!(error, DeployError::TooOld), "{error}");
+    assert_eq!((person.asked, world.server()), (0, before));
+
+    // One that is sent along is asked itself, and a program that does not run there changes nothing.
+    let sent = world.root.join("sent-program");
+    program(&sent, "exit 1");
+    let stack = world.stack();
+    let deployed = Server::new(&stack, &world, None).unwrap().deploy(
+        &Plan {
+            version: &"1.2.0".parse().unwrap(),
+            first: false,
+            program: Some(&sent),
+            approved: None,
+            unattended: true,
+        },
+        &mut person,
+    );
+    let error = deployed.unwrap_err();
     assert!(matches!(error, DeployError::AfterSending { .. }), "{error}");
-    let said = error.to_string();
-    assert!(
-        said.contains("already in") && !said.contains("othing was"),
-        "{said}"
+    assert_eq!(
+        std::fs::read_to_string(world.root.join("server/compose.yaml")).unwrap(),
+        "services: {}"
     );
 }

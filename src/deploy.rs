@@ -16,7 +16,7 @@ use crate::probe;
 use crate::progress::{Artifact, ReleaseRef, Stage};
 use crate::release::look::{input, is_name, script, Look, Question};
 use crate::release::source::Source;
-use crate::release::{Bound, Review, Steps, Target};
+use crate::release::{Review, Steps, Target};
 use crate::report::{Finding, Outcome};
 use crate::settings::Settings;
 use crate::update::Person;
@@ -32,7 +32,12 @@ const FOLLOW: &str = "orcargo-follow ";
 const GIT_LIMIT: Duration = Duration::from_secs(15);
 /// How long the look for a review may take: it asks registries about every image.
 const REVIEW_LIMIT: Duration = Duration::from_mins(3);
+/// Ends what is sent, so that a stream which broke off, or a program here that failed, is seen there.
+const WHOLE: &str = "orcargo-whole";
 const EARLIER: &str = "an earlier deploy still runs there; look with: orcargo deploy --follow";
+/// The label of the finding whether the server can put a release into its place as a whole.
+const WHOLE_RELEASE: &str = "whole release";
+const TOO_OLD: &str = "the orcargo on the server is missing or too old to change all files at once; send a newer one with --program <file>";
 const HELD: &str = "another change of this stack runs on the server now";
 
 /// Why a deploy stopped.
@@ -68,8 +73,8 @@ pub enum DeployError {
     /// Something works on the stack there.
     #[error("{0}. Nothing was sent")]
     Busy(&'static str),
-    /// It stopped after files were sent, so the server is not what it was.
-    #[error("{reason}. Files of the release are already in {folder} on the server")]
+    /// It stopped while the work was being started, so nobody here knows whether it began.
+    #[error("{reason}. Sending changed nothing that is used in {folder}. `orcargo deploy --follow` shows whether the work began there")]
     AfterSending {
         /// What went wrong.
         reason: Box<DeployError>,
@@ -102,8 +107,11 @@ pub enum DeployError {
     )]
     Lost,
     /// The server says it failed, and has shown why.
-    #[error("the server did not finish it; the reason is above. The files of the release are in {0} already, also when it says there that nothing was changed. Commands named there run on the server, in that folder")]
+    #[error("the server did not finish it; the reason is above. Commands named there run on the server, in {0}")]
     Failed(String),
+    /// The program there cannot put a release into its place as a whole.
+    #[error("{TOO_OLD}. Nothing was sent")]
+    TooOld,
 }
 
 enum Follow {
@@ -154,6 +162,16 @@ pub struct Server<'a> {
 pub(crate) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
+
+/// Shell that defines `alive <folder> <number>`: whether the work of a deployment still runs. The number of a
+/// process can belong to another program after a restart, so its command must name the deployment. Asking for
+/// that needs no right to send it a signal.
+pub(crate) const ALIVE: &str = r#"alive() {
+  pid=$(cat "$1/pid" 2>/dev/null) && [ -n "$pid" ] || return 1
+  if [ -r "/proc/$pid/cmdline" ]; then tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "$2"
+  else ps -ww -p "$pid" -o args= 2>/dev/null | grep -q "$2"; fi
+}
+"#;
 
 fn environment_of<'a>(config: &'a config::Config, name: &str) -> Option<&'a Environment> {
     config
@@ -248,10 +266,6 @@ impl<'a> Server<'a> {
         }
         let said = probe::message_of(&Settings::default(), &lines.join("\n"));
         Err(DeployError::Server(format!("{what} failed: {said}")))
-    }
-
-    fn state(&self) -> String {
-        quoted(&format!(".orcargo/{}", self.stack.environment))
     }
 
     /// What the Orcargo on the server answers as JSON to a command that only looks; nothing when no
@@ -450,6 +464,11 @@ impl<'a> Server<'a> {
         let findings = vec![
             finding,
             self.env_finding(settings, look.fact("env").is_some()),
+            // Not a failure: a program that is sent along can do it, and a review does not know of that.
+            match look.fact("whole") {
+                Some(_) => Finding::new(WHOLE_RELEASE, Outcome::Ok, "the files change all at once"),
+                None => Finding::new(WHOLE_RELEASE, Outcome::Warn, TOO_OLD),
+            },
             match (look.fact("deploy"), look.fact("lock")) {
                 (Some(_), _) => Finding::new("other changes", Outcome::Fail, EARLIER),
                 (None, Some("held")) => Finding::new("other changes", Outcome::Fail, HELD),
@@ -633,6 +652,11 @@ impl<'a> Server<'a> {
         ));
         person.show(review.text().trim_end());
         self.allowed(plan, &review)?;
+        let able =
+            |finding: &Finding| finding.label == WHOLE_RELEASE && finding.outcome == Outcome::Ok;
+        if plan.program.is_none() && !review.findings.iter().any(able) {
+            return Err(DeployError::TooOld);
+        }
         let mut deployment = [0; 16];
         getrandom::fill(&mut deployment).map_err(DeployError::Random)?;
         let deployment = HEXLOWER.encode(&deployment);
@@ -664,12 +688,21 @@ impl<'a> Server<'a> {
         }
 
         person.stage(Stage::Send);
-        self.send(plan, tag, revision, send_settings.as_deref(), person)?;
+        self.send(
+            plan,
+            &release,
+            &deployment,
+            send_settings.as_deref(),
+            person,
+        )?;
         person.stage(Stage::Start);
         self.start(action, &review, &deployment)
-            .map_err(|error| self.after_sending(error))?;
+            .map_err(|error| DeployError::AfterSending {
+                reason: Box::new(error),
+                folder: self.folder.to_owned(),
+            })?;
         person.stage(Stage::Server);
-        self.follow(person)?;
+        self.follow_one(Some(&deployment), person)?;
         person.stage(Stage::Verify);
         self.verify(&release, &review, person);
         Ok(())
@@ -756,89 +789,108 @@ impl<'a> Server<'a> {
         }
     }
 
+    /// Sends everything that this deployment needs into a folder of its own. Nothing that is used there
+    /// changes by it.
     fn send(
         &self,
         plan: &Plan<'_>,
-        tag: &str,
-        revision: &str,
+        release: &Tagged,
+        deployment: &str,
         env_file: Option<&str>,
         person: &mut dyn Person,
     ) -> Result<(), DeployError> {
-        // In a folder of a repository, `git archive` takes that folder only. Files that git does not
-        // know, such as the env file, are never in it.
-        person.show(&format!("\nSending the files of {tag}."));
-        let folder = quoted(self.folder);
-        // `flock` is not on every server; the review says so when it is missing.
-        let unpack = self.anywhere(&format!(
-            "state={folder}/.orcargo/{}\n\
-             [ ! -s \"$state/deploy.pid\" ] || ! kill -0 \"$(cat \"$state/deploy.pid\")\" 2>/dev/null \
-             || {{ echo {} >&2; exit 1; }}\n\
-             [ ! -f \"$state/lock\" ] || ! command -v flock >/dev/null || flock -n -s \"$state/lock\" true \
-             || {{ echo {} >&2; exit 1; }}\n\
-             mkdir -p {folder} && tar -x -C {folder} -f -",
-            quoted(&self.stack.environment),
-            quoted(EARLIER),
-            quoted(HELD),
-        ));
-        let archive = format!("git archive --format=tar {}", quoted(revision));
-        let (good, lines) = self.quiet(&format!("{archive} | {unpack}"))?;
-        if !good {
-            let said = lines.join("\n");
-            for busy in [EARLIER, HELD] {
-                if said.contains(busy) {
-                    return Err(DeployError::Busy(busy));
-                }
-            }
-            let said = probe::message_of(&Settings::default(), &said);
-            return Err(DeployError::Server(format!(
-                "sending the files failed: {said}. Some files of the release can be in {} already",
-                self.folder
-            )));
+        let sent = self.send_all(plan, release, deployment, env_file, person);
+        if sent.is_err() {
+            // Only tidying up, and the connection may be gone: the next deployment does it too.
+            drop(self.quiet(&self.remote(&format!("rm -rf {}", self.arrival(deployment)))));
         }
-        self.send_more(plan, env_file, person)
-            .map_err(|error| self.after_sending(error))
+        sent
     }
 
-    fn after_sending(&self, reason: DeployError) -> DeployError {
-        DeployError::AfterSending {
-            reason: Box::new(reason),
-            folder: self.folder.to_owned(),
-        }
-    }
-
-    /// Sends what is not in git.
-    fn send_more(
+    fn send_all(
         &self,
         plan: &Plan<'_>,
+        release: &Tagged,
+        deployment: &str,
         env_file: Option<&str>,
         person: &mut dyn Person,
     ) -> Result<(), DeployError> {
+        person.show(&format!("\nSending the files of {}.", release.tag));
+        // In a folder of a repository, `git archive` takes that folder only. Files that git does not
+        // know, such as the env file, are never in it.
+        self.put(
+            &format!("git archive --format=tar {}", quoted(&release.revision)),
+            deployment,
+            "release.tar",
+            // With the rights that the user there gives to new files.
+            "umask \"$usual\"; mkdir files && tar -x -C files -f release.tar && rm release.tar",
+            "the files",
+        )?;
+        let file = |path: &Path| format!("cat {}", quoted(&path.to_string_lossy()));
         if let Some(path) = env_file {
             person.show(&format!("Sending {path}."));
-            // `set -C`: a file that appeared in the meantime is not replaced.
-            let write = self.remote(&format!("umask 077; set -C; cat > {}", quoted(path)));
             let local = self.stack.path(Path::new(path));
-            let line = format!("{write} < {}", quoted(&local.to_string_lossy()));
-            self.must(&line, "sending the settings")?;
+            self.put(&file(&local), deployment, "env", "true", "the settings")?;
         }
         if let Some(program) = plan.program {
             person.show("Sending orcargo.");
-            let write = self.remote(
-                "mkdir -p .orcargo && cat > .orcargo/orcargo.new && chmod 755 .orcargo/orcargo.new \
-                 && mv .orcargo/orcargo.new .orcargo/orcargo",
-            );
             let program = std::path::absolute(program)
                 .map_err(|error| DeployError::Server(format!("cannot use the program: {error}")))?;
-            let line = format!("{write} < {}", quoted(&program.to_string_lossy()));
-            self.must(&line, "sending orcargo")?;
+            let finish = "chmod 755 program";
+            self.put(&file(&program), deployment, "program", finish, "orcargo")?;
         }
         Ok(())
     }
 
-    /// Starts the work on the server, apart from this connection. The Orcargo there compares the images with
-    /// the reviewed digests before the database can change; an older one does not know how.
+    /// Sends what a line here writes into a file of the deployment, and lets `finish` work on it there. A
+    /// stream that did not arrive as a whole is thrown away.
+    fn put(
+        &self,
+        source: &str,
+        deployment: &str,
+        name: &str,
+        finish: &str,
+        what: &str,
+    ) -> Result<(), DeployError> {
+        let folder = quoted(self.folder);
+        let arrival = self.arrival(deployment);
+        let length = WHOLE.len();
+        let receive = self.anywhere(&format!(
+            "mkdir -p {folder} && cd {folder} && mkdir -p {deploys} || exit 1\n\
+             usual=$(umask); umask 077\n\
+             mkdir -p {arrival} && cd {arrival} && cat > part || exit 1\n\
+             if [ \"$(tail -c {length} part)\" != {WHOLE} ]; then rm -f part; echo 'not everything arrived' >&2; exit 1; fi\n\
+             head -c $(($(wc -c < part) - {length})) part > {name} && rm part || exit 1\n\
+             {finish}",
+            deploys = self.deploys(),
+        ));
+        self.must(
+            &format!("{{ {source} && printf %s {WHOLE}; }} | {receive}"),
+            &format!("sending {what}"),
+        )
+        .map(drop)
+        .map_err(|error| match error {
+            DeployError::Server(said) => {
+                DeployError::Server(format!("{said}. Nothing that is used there was changed"))
+            }
+            error => error,
+        })
+    }
+
+    /// Where the deployments of this environment arrive, from the folder of the stack.
+    fn deploys(&self) -> String {
+        quoted(&format!(".orcargo/{}/deploy", self.stack.environment))
+    }
+
+    fn arrival(&self, deployment: &str) -> String {
+        format!("{}/{deployment}", self.deploys())
+    }
+
+    /// Starts the work on the server, apart from this connection. The Orcargo there takes the lock, puts the
+    /// files into their places, checks, and compares the images with the reviewed digests before the
+    /// database can change.
     fn start(&self, action: &str, review: &Review, deployment: &str) -> Result<(), DeployError> {
-        let state = self.state();
+        let arrival = self.arrival(deployment);
         let environment = quoted(&self.stack.environment);
         let version = &review.version;
         let expected: String = review
@@ -855,45 +907,55 @@ impl<'a> Server<'a> {
         let work = format!(
             "ORCARGO_DEPLOYMENT={deployment} ORCARGO_DETACHED=1 \"$0\" {action} {version} --env {environment} --yes \"$@\"; echo \"{END}$?\""
         );
-        // The review said that the digests are enforced, so a program that cannot do it must not go on.
-        let otherwise = if review.bound == Bound::Enforced {
-            "echo 'the orcargo on the server cannot compare the images with the review' >&2; exit 1"
-        } else {
-            "set --"
-        };
         let script = format!(
-            "program=./.orcargo/orcargo\n\
+            "program={arrival}/program\n\
+             [ -x \"$program\" ] || program=./.orcargo/orcargo\n\
              [ -x \"$program\" ] || program=$(command -v orcargo) \
              || {{ echo 'orcargo is not on the server; send it with --program <file>' >&2; exit 1; }}\n\
              \"$program\" --version >/dev/null || exit 1\n\
-             set --{expected}\n\
-             [ $# = 0 ] || \"$program\" {action} {version} \"$@\" --help >/dev/null 2>&1 || {{ {otherwise}; }}\n\
-             mkdir -p {state} && : > {state}/deploy.log && chmod 600 {state}/deploy.log || exit 1\n\
-             setsid sh -c {} \"$program\" \"$@\" > {state}/deploy.log 2>&1 < /dev/null &\n\
-             echo $! > {state}/deploy.pid",
-            quoted(&work)
+             set -- --release {deployment}{expected}\n\
+             \"$program\" {action} {version} \"$@\" --help >/dev/null 2>&1 || {{ echo {too_old} >&2; exit 1; }}\n\
+             (umask 077; : > {arrival}/log) || exit 1\n\
+             setsid sh -c {work} \"$program\" \"$@\" > {arrival}/log 2>&1 < /dev/null &\n\
+             echo $! > {arrival}/pid",
+            too_old = quoted(TOO_OLD),
+            work = quoted(&work),
         );
         self.must(&self.remote(&script), "starting on the server")
             .map(drop)
     }
 
-    /// Shows what the server writes until it has finished.
+    /// Shows what the server writes about its last deployment until it has finished.
     ///
     /// # Errors
     /// When the deployment has not started, the log cannot be followed, or the deployment failed.
     pub fn follow(&self, person: &mut dyn Person) -> Result<(), DeployError> {
-        let state = self.state();
+        self.follow_one(None, person)
+    }
+
+    fn follow_one(
+        &self,
+        deployment: Option<&str>,
+        person: &mut dyn Person,
+    ) -> Result<(), DeployError> {
         let folder = quoted(self.folder);
+        let deploys = self.deploys();
+        let number = deployment.map_or_else(
+            || format!("$(cat {deploys}/latest 2>/dev/null)"),
+            str::to_owned,
+        );
         let script = format!(
             "[ -d {folder} ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
              cd {folder} || exit 1\n\
-             [ -s {state}/deploy.pid ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
-             [ -r {state}/deploy.log ] || exit 1\n\
-             pid=$(cat {state}/deploy.pid) || exit 1\n\
+             number={number}; at={deploys}/$number\n\
+             [ -n \"$number\" ] && [ -s \"$at/pid\" ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
+             [ -r \"$at/log\" ] || exit 1\n\
+             {ALIVE}\
+             ended() {{ tail -n 1 \"$at/log\" | grep -q '^{END}'; }}\n\
              echo '{FOLLOW}ready'\n\
-             tail -n +1 -f {state}/deploy.log & tail=$!\n\
+             tail -n +1 -f \"$at/log\" & tail=$!\n\
              trap 'kill $tail 2>/dev/null' EXIT; trap 'exit 1' HUP TERM PIPE\n\
-             while kill -0 \"$pid\" 2>/dev/null && kill -0 $tail 2>/dev/null; do sleep 1; done\n\
+             while ! ended && alive \"$at\" \"$number\" && kill -0 $tail 2>/dev/null; do sleep 1; done\n\
              sleep 1"
         );
         let mut status = Follow::Connecting;

@@ -29,6 +29,18 @@ const SECRET: &str = "synthetic-secret-value";
 const NUMBER: &str = "0123456789abcdef0123456789abcdef";
 const REAL: &str = env!("CARGO_BIN_EXE_orcargo");
 
+/// What the Orcargo on the server does first: the files that arrived get their places.
+const PLACE: &str = r#"
+case "$*" in *--help) exit 0 ;; esac
+case "$*" in *"--release "*)
+  all=$*; number=${all#*--release }; number=${number%% *}; deploys=.orcargo/production/deploy
+  cp -R "$deploys/$number/files/." .
+  [ ! -e "$deploys/$number/env" ] || cp -p "$deploys/$number/env" .env
+  [ ! -e "$deploys/$number/program" ] || cp "$deploys/$number/program" .orcargo/orcargo
+  echo "$number" > "$deploys/latest" ;;
+esac
+"#;
+
 /// A laptop with a repository, and a server that is another folder.
 struct World(PathBuf);
 
@@ -117,7 +129,7 @@ exec sh -c \"$3\""
         program(
             &self.0.join("sent-program"),
             &format!(
-                "case \"$1\" in --version) exit 0;; history|status) exec '{REAL}' \"$@\";; esac
+                "{PLACE}case \"$1\" in --version) exit 0;; history|status) exec '{REAL}' \"$@\";; esac
 mkdir -p .orcargo/production; file=.orcargo/production/history.jsonl; now=$(date +%s)
 ending=succeeded; [ -e '{root}/broken' ] && ending=failed
 printf '{{\"event\":\"started\",\"time\":%s,\"kind\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"first\":%s,\"before\":null}}\\n' $now $1 $2 $2 $now >> $file

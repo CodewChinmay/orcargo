@@ -10,6 +10,7 @@ use rustix::fs::OFlags;
 use thiserror::Error;
 
 use crate::config::Stack;
+use crate::files::{self, FilesError, Recovered};
 use crate::history;
 
 /// Why the work cannot begin.
@@ -26,6 +27,13 @@ pub enum LockError {
         /// What went wrong. It is in the message, so it is not named as the source too.
         reason: std::io::Error,
     },
+    /// A deployment broke off before its change began, and its files are gone again. What was read before
+    /// this belongs to those files, so the work must begin anew.
+    #[error("a deployment broke off here, and its files were just taken back. Run this again")]
+    TakenBack,
+    /// The files of a deployment that broke off cannot be taken back.
+    #[error("a deployment broke off here, and its files cannot be taken back: {0}")]
+    Files(#[from] FilesError),
 }
 
 /// The file that is held while a stack is changed.
@@ -44,13 +52,18 @@ pub fn step_file(stack: &Stack) -> PathBuf {
 /// Holds the stack for a change, until the answer is dropped.
 ///
 /// # Errors
-/// When another program changes it now, or the file cannot be used.
+/// When another program changes it now, or the file cannot be used. `TakenBack` when files of a deployment
+/// that broke off had to go first.
 pub fn change(stack: &Stack) -> Result<File, LockError> {
-    hold(
+    let held = hold(
         stack,
         &change_file(stack),
         "another orcargo is changing this environment now",
-    )
+    )?;
+    match files::recover(stack)? {
+        Recovered::Undone => Err(LockError::TakenBack),
+        Recovered::Nothing | Recovered::Settled => Ok(held),
+    }
 }
 
 /// Makes the folder of the stack's own files, and keeps it out of its repository: they belong to one

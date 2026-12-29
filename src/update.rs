@@ -9,7 +9,8 @@ use thiserror::Error;
 
 use crate::asker::Asker;
 use crate::compose;
-use crate::config::{Stack, UpdateConfig};
+use crate::config::{self, Stack, UpdateConfig};
+use crate::files;
 use crate::gateway::way;
 use crate::history::{self, DeploymentId, Ending, Event, History, HistoryError, Kind};
 use crate::machine::{Held, Machine};
@@ -156,6 +157,17 @@ struct Change<'a> {
     before: Option<u64>,
     /// Whether the gateway was in a network of the stack at some point of this change.
     near: bool,
+    /// Under which number the files of the version to go back to are kept, when a deployment replaced them.
+    files: Option<DeploymentId>,
+}
+
+/// What a deployment from another machine asks of a change beyond the version.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Release<'a> {
+    /// These images and no others.
+    pub expected: &'a [Expected],
+    /// The number of the files that were just put in their places.
+    pub files: Option<&'a DeploymentId>,
 }
 
 impl<'a> Change<'a> {
@@ -183,7 +195,40 @@ impl<'a> Change<'a> {
             first: machine.now(),
             before: None,
             near: false,
+            files: None,
         })
+    }
+
+    /// The change is in the history, so the files of the release stay. What cannot be tidied up is told, and
+    /// stops nothing: the next change does it.
+    fn settle(&mut self) {
+        let Some(id) = &self.files else { return };
+        if let Err(error) = files::settle(self.stack, id) {
+            self.person
+                .show(&format!("Some files stay behind: {error}"));
+        }
+    }
+
+    /// Starts an earlier version with the files it had, when a deployment replaced them.
+    fn go_back(&mut self, version: &Version) -> Result<(), String> {
+        let Some(id) = &self.files else {
+            return self
+                .set_version(version)
+                .map_err(|error| error.to_string())
+                .and_then(|()| self.start(version));
+        };
+        files::put_back(self.stack, id).map_err(|error| error.to_string())?;
+        self.person
+            .show(&format!("The files of {version} are back."));
+        // From here on its own settings count: how it starts, and what is healthy.
+        let stack = config::load(&self.stack.file, Some(&self.stack.environment))
+            .map_err(|error| error.to_string())?;
+        let mut earlier = Change::new(&stack, self.machine, &mut *self.person)
+            .map_err(|error| error.to_string())?;
+        earlier.first = self.first;
+        earlier.before = self.before;
+        earlier.near = self.near;
+        earlier.go_back(version)
     }
 
     /// Has the gateway leave a network that Compose is about to make anew: with it there, `up`
@@ -423,11 +468,11 @@ pub fn update(
     person: &mut dyn Person,
     to: &Version,
 ) -> Result<(), UpdateError> {
-    update_to(stack, machine, person, to, &[])
+    update_to(stack, machine, person, to, Release::default())
 }
 
-/// Brings the stack to another version, with these images and no others: they are compared after the
-/// steps before the migration, while the old version can still start again by itself.
+/// Brings the stack to another version as a deployment asks. The images are compared after the steps before
+/// the migration, while the old version can still start again by itself.
 ///
 /// # Errors
 /// As [`update`].
@@ -436,7 +481,7 @@ pub fn update_to(
     machine: &dyn Machine,
     person: &mut dyn Person,
     to: &Version,
-    expected: &[Expected],
+    release: Release<'_>,
 ) -> Result<(), UpdateError> {
     let steps: &UpdateConfig = stack.settings.update.as_ref().ok_or(UpdateError::NotSet)?;
     let mut change = Change::new(stack, machine, person)?;
@@ -456,6 +501,7 @@ pub fn update_to(
     let from = match open {
         Some(last) => {
             change.before = last.before;
+            change.files.clone_from(&last.files);
             let good = match last.kind {
                 Kind::Update => &last.from,
                 Kind::Rollback | Kind::Install => &last.to,
@@ -464,6 +510,8 @@ pub fn update_to(
         }
         None => written,
     };
+    // New files kept those of an unfinished change as well, so they lead back to the same version.
+    change.files = release.files.cloned().or(change.files);
     if open.is_none() && from == *to {
         return Err(UpdateError::Same(from));
     }
@@ -507,14 +555,16 @@ pub fn update_to(
         before: change.before,
         by: change.person.asker(),
         deployment: DeploymentId::of(machine),
+        files: change.files.clone(),
     })?;
+    change.settle();
 
     let prepared = change
         .set_version(to)
         .map_err(|error| error.to_string())
         .and_then(|()| change.steps(&steps.before_migrate, to))
         .and_then(|()| change.fresh_backup())
-        .and_then(|()| change.expect(expected));
+        .and_then(|()| change.expect(release.expected));
     if let Err(reason) = prepared {
         if change.before.is_some() {
             return Err(stuck(&change, &from, &reason)?);
@@ -553,11 +603,11 @@ pub fn install(
     person: &mut dyn Person,
     version: &Version,
 ) -> Result<(), UpdateError> {
-    install_of(stack, machine, person, version, &[])
+    install_of(stack, machine, person, version, Release::default())
 }
 
-/// Starts a stack for the first time, with these images and no others: they are fetched and compared
-/// before the first step, as any of the steps can fill the database.
+/// Starts a stack for the first time as a deployment asks. The images are fetched and compared before the
+/// first step, as any of the steps can fill the database.
 ///
 /// # Errors
 /// As [`install`].
@@ -566,7 +616,7 @@ pub fn install_of(
     machine: &dyn Machine,
     person: &mut dyn Person,
     version: &Version,
-    expected: &[Expected],
+    release: Release<'_>,
 ) -> Result<(), UpdateError> {
     let steps = &stack.settings.install;
     if steps.is_empty() {
@@ -597,6 +647,7 @@ pub fn install_of(
         return Err(UpdateError::Refused);
     }
     let now = machine.now();
+    change.files = release.files.cloned();
     change.begin(&Event::Started {
         time: now,
         kind: Kind::Install,
@@ -606,11 +657,13 @@ pub fn install_of(
         before: None,
         by: change.person.asker(),
         deployment: DeploymentId::of(machine),
+        files: change.files.clone(),
     })?;
+    change.settle();
     let result = change
         .set_version(version)
         .map_err(|error| error.to_string())
-        .and_then(|()| change.expect(expected))
+        .and_then(|()| change.expect(release.expected))
         .and_then(|()| change.steps(steps, version))
         .and_then(|()| change.wait_until_healthy(version));
     if let Err(reason) = result {
@@ -651,11 +704,7 @@ fn restore(
     change.person.show(&format!(
         "\n{reason}\n\nThe database was not changed. Starting {from} again."
     ));
-    let started = change
-        .set_version(from)
-        .map_err(|error| error.to_string())
-        .and_then(|()| change.start(from));
-    match started {
+    match change.go_back(from) {
         Ok(()) => {
             change.finish(Ending::Restored, &reason)?;
             Ok(UpdateError::Restored {
@@ -717,6 +766,18 @@ fn choices(stack: &Stack, to: &Version, moment: &str) -> String {
     )
 }
 
+/// Going back needs the files that the version had, when a deployment replaced them.
+fn still_kept(change: &Change, to: &Version) -> Result<(), UpdateError> {
+    let Some(id) = &change.files else {
+        return Ok(());
+    };
+    files::check(change.stack, id).map_err(|error| {
+        UpdateError::Failed(format!(
+            "the files of {to} are not kept here any more: {error}. Nothing was changed. Deploy {to} again from the machine with its git tag"
+        ))
+    })
+}
+
 /// Brings the stack back to the version before the last update.
 ///
 /// # Errors
@@ -761,6 +822,8 @@ pub fn rollback(
     };
     change.first = last.first;
     change.before = last.before;
+    change.files.clone_from(&last.files);
+    still_kept(&change, &to)?;
     let moment = last.before.map(utc).unwrap_or_default();
 
     change.person.show(&format!(
@@ -804,6 +867,7 @@ pub fn rollback(
         before: change.before,
         by: change.person.asker(),
         deployment: None,
+        files: change.files.clone(),
     })?;
     let steps: &[String] = if database == Database::Restore {
         restore
@@ -813,8 +877,9 @@ pub fn rollback(
     let result = change
         .set_version(&to)
         .map_err(|error| error.to_string())
+        // The steps that made the backup know how to put it back, so the files change only after them.
         .and_then(|()| change.steps(steps, &to))
-        .and_then(|()| change.start(&to));
+        .and_then(|()| change.go_back(&to));
     if let Err(reason) = result {
         change.finish(Ending::Failed, &reason)?;
         return Err(UpdateError::Failed(format!(

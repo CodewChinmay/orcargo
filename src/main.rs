@@ -16,11 +16,13 @@ use orcargo::asker::Asker;
 use orcargo::backup::{self, BackupError};
 use orcargo::config::{ConfigError, Stack};
 use orcargo::deploy::{DeployError, Plan, Server};
+use orcargo::files::{self, Incoming, Recovered};
 use orcargo::gateway::{self, Projects};
-use orcargo::history::History;
+use orcargo::history::{DeploymentId, History};
 use orcargo::http;
 use orcargo::inherited;
 use orcargo::init;
+use orcargo::lock::LockError;
 use orcargo::machine::{self, Local, Machine as _};
 use orcargo::panel::{Launch, Panel};
 use orcargo::people::{Moment, Name};
@@ -29,7 +31,7 @@ use orcargo::serve;
 use orcargo::stacks;
 use orcargo::store::{self, AccessError, Store};
 use orcargo::timeline::Timeline;
-use orcargo::update::{self, Database, Expected, Person, UpdateError};
+use orcargo::update::{self, Database, Expected, Person, Release, UpdateError};
 use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
 use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status, trust};
@@ -110,9 +112,8 @@ enum Command {
     Update {
         /// The version, as in the tag of the image
         version: Version,
-        /// The digest a service must have, from the review of `deploy`: <service>=sha256:...
-        #[arg(long, hide = true)]
-        expect: Vec<Expected>,
+        #[command(flatten)]
+        sent: Sent,
         #[command(flatten)]
         options: Act,
     },
@@ -128,9 +129,8 @@ enum Command {
     Install {
         /// The version, as in the tag of the image
         version: Version,
-        /// The digest a service must have, from the review of `deploy`: <service>=sha256:...
-        #[arg(long, hide = true)]
-        expect: Vec<Expected>,
+        #[command(flatten)]
+        sent: Sent,
         #[command(flatten)]
         options: Act,
     },
@@ -311,6 +311,17 @@ struct Look {
     json: bool,
 }
 
+/// What `deploy` tells the server about the release that it sent.
+#[derive(Args)]
+struct Sent {
+    /// The digest a service must have, from the review: <service>=sha256:...
+    #[arg(long, hide = true)]
+    expect: Vec<Expected>,
+    /// The number of the files that wait there
+    #[arg(long, hide = true, value_parser = deployment_id)]
+    release: Option<DeploymentId>,
+}
+
 #[derive(Args)]
 struct Act {
     #[command(flatten)]
@@ -391,6 +402,10 @@ fn change(
     }
     let result = act(&stack, &machine, &mut terminal);
     drop(lock);
+    changed(result)
+}
+
+fn changed(result: Result<(), UpdateError>) -> anyhow::Result<ExitCode> {
     match result {
         Ok(()) => Ok(ExitCode::SUCCESS),
         Err(
@@ -401,6 +416,67 @@ fn change(
         }
         Err(error) => Err(error.into()),
     }
+}
+
+fn deployment_id(text: &str) -> Result<DeploymentId, &'static str> {
+    text.to_owned().try_into()
+}
+
+/// Goes to a version, with the files that a deployment sent when it names them.
+fn change_to(
+    options: &Act,
+    sent: Sent,
+    act: impl Fn(&Stack, &Local, &mut Terminal, Release<'_>) -> Result<(), UpdateError>,
+) -> anyhow::Result<ExitCode> {
+    let expected = &sent.expect;
+    let Some(id) = sent.release else {
+        let files = None;
+        return change(options, |stack, machine, terminal| {
+            act(stack, machine, terminal, Release { expected, files })
+        });
+    };
+    let folder = std::env::current_dir().context("cannot read the current folder")?;
+    let environment = options.place.env.as_deref();
+    let environment = environment.context("name the environment of the release with --env")?;
+    let incoming = Incoming::new(&folder, environment, id);
+    let result = change_files(&incoming, options.yes, |stack, machine, terminal| {
+        let files = Some(incoming.id());
+        act(stack, machine, terminal, Release { expected, files })
+    });
+    if let Err(error) = incoming.discard() {
+        eprintln!("orcargo: some files that were sent stay behind: {error}");
+    }
+    result
+}
+
+/// Puts the files of a release into their places and changes the stack. When the change does not even
+/// begin, the files from before are back at the end.
+fn change_files(
+    incoming: &Incoming,
+    yes: bool,
+    act: impl FnOnce(&Stack, &Local, &mut Terminal) -> Result<(), UpdateError>,
+) -> anyhow::Result<ExitCode> {
+    let stack = incoming.stack()?;
+    let machine = Local::new(stack.folder.clone());
+    let lock = match lock::change(&stack) {
+        // Nothing of this release depends on the files that were just taken back.
+        Err(LockError::TakenBack) => lock::change(&stack)?,
+        result => result?,
+    };
+    incoming.announce()?;
+    let history = History::read(&stack, &machine)?;
+    let unfinished = history.attempts.last().filter(|last| !last.settled());
+    let unfinished = unfinished.and_then(|last| last.files.as_ref());
+    let mut terminal = Terminal::new(yes, &machine);
+    let result = incoming
+        .place(&stack, unfinished)
+        .map(|()| act(&stack, &machine, &mut terminal));
+    let recovered = files::recover(&stack).context("the files from before are not all back")?;
+    if recovered == Recovered::Undone {
+        eprintln!("\nThe files from before are in their places again.");
+    }
+    drop(lock);
+    changed(result?)
 }
 
 /// Shows what a deployment would bring. The code says whether something must be fixed first.
@@ -1330,20 +1406,20 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::RestoreDrill(options) => options.run(),
         Command::Update {
             version,
-            expect,
+            sent,
             options,
-        } => change(&options, |stack, machine, terminal| {
-            update::update_to(stack, machine, terminal, &version, &expect)
+        } => change_to(&options, sent, |stack, machine, terminal, release| {
+            update::update_to(stack, machine, terminal, &version, release)
         }),
         Command::Rollback { database, options } => change(&options, |stack, machine, terminal| {
             update::rollback(stack, machine, terminal, database.map(Into::into))
         }),
         Command::Install {
             version,
-            expect,
+            sent,
             options,
-        } => change(&options, |stack, machine, terminal| {
-            update::install_of(stack, machine, terminal, &version, &expect)
+        } => change_to(&options, sent, |stack, machine, terminal, release| {
+            update::install_of(stack, machine, terminal, &version, release)
         }),
         Command::Tunnel(options) => options.run(),
         Command::TunnelEndpoint(options) => options.run(),
