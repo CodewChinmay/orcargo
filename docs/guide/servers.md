@@ -84,7 +84,7 @@ ssh -i ci deploy@shop.example.com update 1.5.0                              # or
 - **A thief can still start a version that your registry has,** also an old one with a known hole, and can read the output of a deployment. Set
   `release.versions`, and remove the line from `authorized_keys` when the key is lost.
 - **The limit is in that one line.** The same key a second time without it opens a shell, and so does another key of that user.
-- **The server needs an Orcargo that knows this,** newer than 0.10.0, at the path that the line names.
+- **The server needs Orcargo 0.11.0 or newer,** at the path that the line names.
 - **To look at a release before it goes out,** use `--review` with your own key; a bound key cannot.
 
 ## Proof that the application works

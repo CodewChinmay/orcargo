@@ -3,14 +3,24 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
-## Unreleased
+## [0.11.0] - 2026-12-29
+
+An SSH key for a CI that can change the version, and nothing else.
+
+**Before you upgrade:**
+
+- Nothing breaks, and no setting changed.
+- `orcargo deploy-key` and `deploy --version-only` need this version on the server too. `deploy` brings it along with `--program <file>`.
+- `history --json` and `history --server --json` name the key of a deployment in `by`; no field went away.
+- The database of the data folder did not change, so 0.10.0 can still open it.
 
 **New:**
 
 - `orcargo deploy-key <name> <file.pub>` prints the line that binds an SSH key to one environment of a server: it can look, and change the version, but opens
-  no shell and sends no file. `orcargo deploy <version> --version-only` uses it, and so does `ssh <server> update <version>`. Both the server and the
-  computer that deploys need this version.
-- `orcargo init` names, in one line, the services whose Compose file has no `healthcheck`, and says why one helps.
+  no shell and sends no file. `orcargo deploy <version> --version-only` uses it, and so does `ssh <server> update <version>`.
+  See [a key that may only change the version](https://github.com/faridlab/orcargo/blob/v0.11.0/docs/guide/servers.md#a-key-that-may-only-change-the-version).
+- `orcargo init` names, in one line, the services whose Compose file has no `healthcheck`, by environment when there is more than one, and says
+  why one helps.
 
 ## [0.10.0] - 2026-12-29
 
