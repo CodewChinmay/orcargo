@@ -88,6 +88,8 @@ the app for recovery.
 
 ## Backups at fixed times
 
+![The window for scheduled backups: every day at two times, and what happens then](images/backups.png)
+
 An owner can let the panel back up a catalogue app by itself: on the page of the app, under **Scheduled backups**, or with
 `POST stacks/<id>/backup-times` ([the API](api.md#post-stacksidbackup-times)). The times are in UTC, up to 24 a day; the page shows
 them in your own time as well. The password is asked again, and the choice is written into the activity.

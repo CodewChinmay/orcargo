@@ -34,12 +34,29 @@ Sign in with your name and password, and the code of your authenticator app when
 | Disk | [What uses the disk](good-to-know.md#what-uses-the-disk) of the machine, as Docker said at the last look: how full it is, what images, containers, volumes and the build cache hold, and which unused image a stack still needs. Everybody reads the last look; operators and above start a new one. Nothing there removes anything. A disk line of a stack and a disk problem link to it |
 | Activity | What was done on the stacks and to the panel, newest first: who, what, when, and how it ended |
 | Problems | What the alerts see now, since when, how many messages wait, whether a stack is watched at all, and whether somebody is told. The menu has a mark when there are some |
+| Commands | Every command of Orcargo with examples for the environment you choose, ready to copy into a terminal. The page runs none of them |
 | People | Invite, change a role, reset, block, remove. For admins and owners |
 | Settings | Whether an authenticator app is required of everybody, and the [chat that is told](alerts.md#apps-made-in-the-panel) of problems in apps made in the panel, with the steps to make a bot. For admins to read, for owners to change |
 | My account | Your password, authenticator app, the places where you are signed in, and your keys for programs |
 
 The menu starts with the daily work, Stacks, Problems and Activity, and says under each how it stands now: how many stacks
 there are and whether one cannot be used, how many problems the alerts see, and whether a change runs.
+
+The activity of a machine:
+
+![The activity: scheduled backups, updates by a person and by a deploy key, and one update that was taken back](../images/activity.png)
+
+The commands:
+
+![The list of commands, filled in for one environment and ready to copy](../images/commands.png)
+
+### On a phone
+
+The menu is at the foot, and every screen fits:
+
+<img src="../images/phone.png" alt="The list of stacks on a phone, with the menu at the foot" width="300">
+
+### Remove a stack from the list
 
 Removing a stack from the list is at the bottom of its page, under "Remove from this list", for admins and owners. Nothing of the stack is touched. Adding one is
 done in a terminal only.

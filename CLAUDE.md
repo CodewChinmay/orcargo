@@ -63,6 +63,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/timeline.rs`, `tests/timeline.rs` | `history --server`: the history of the server and the deployments from here as one, and the ways to recover |
 | `src/logs.rs`, `src/logs_command.rs`, `tests/logs.rs` | `logs`: reading, joining, searching and following what the services write; its command line |
 | `src/command_list.rs` | Makes `webapp/src/orcargo/panel/commands.json`, the list of the screen Commands, from the command line. After a change to a command: `ORCARGO_WRITE_COMMANDS=1 cargo test command_list`, then `scripts/page.sh` |
+| `scripts/pictures.mjs` | Makes `docs/images/` from the built page and invented data. Run it after a change of a screen that is in a picture, and before a release |
 | `src/schedule.rs` | When a backup is due, made, failed or missed. It decides; `src/watch.rs` follows it and `job::scheduled_backup` starts one |
 | `src/backup.rs`, `src/retention.rs` | A backup on demand; how many archives a catalogue app keeps, and which older ones go |
 | `src/version.rs` | The version in the env file |

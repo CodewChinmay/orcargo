@@ -110,6 +110,8 @@ healthy, the history says "verified" all the same.
 
 ## What a review tells
 
+![The review of a release: the server, the version, each image with its digest, and what changes in the declarations](../images/release.png)
+
 ```sh
 orcargo deploy 1.5.0 --review --env production              # look only; add --json for a program
 orcargo deploy 1.5.0 --approve <id> --env production        # deploy only what that review showed
