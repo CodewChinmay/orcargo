@@ -19,14 +19,26 @@ import { LogWindow } from "./LogWindow";
 import s from "./page.module.css";
 import { ActWindow } from "./panel/ActWindow";
 import { AddressLink } from "./panel/AddressLinks";
+import { ago } from "./panel/environment/model";
 import type { Address } from "./panel/states";
 import { who } from "./panel/who";
-import { Button, Flow, Mark, moment, State, Window } from "./parts";
-import { hiddenOnce, type Report, running as runningOf, type Service, summary } from "./report";
+import { Button, Flow, Mark, moment, Sentence, State, When, Window } from "./parts";
+import {
+  hiddenOnce,
+  type Report,
+  running as runningOf,
+  type Service,
+  standing,
+  standingOf,
+  summary,
+} from "./report";
 import { useLook } from "./useLook";
 
 /** How long the page waits before it looks again. */
 export const EVERY = 30_000;
+
+/** The sentence that says why buttons are off. */
+const WHY = "why-off";
 
 const clock = (at: Date) => at.toLocaleTimeString([], { hour12: false });
 
@@ -38,6 +50,22 @@ type Open =
   | { what: "backup" }
   | { what: "rollback"; last: Attempt }
   | { what: "sure"; order: Order; title: string; text: string; yes: string };
+
+/** When it was looked at, and how long ago once that is longer than two looks. */
+function LastChecked({ at }: { at: Date }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, []);
+  const age = Math.max(now, at.getTime()) - at.getTime();
+  return (
+    <span>
+      Last checked at {clock(at)}
+      {age > 2 * EVERY ? `, ${ago(at.getTime() / 1000, now / 1000)}` : ""}
+    </span>
+  );
+}
 
 /** One stack: how it is, and everything that can be done with it. */
 export function StackView({
@@ -111,7 +139,9 @@ export function StackView({
   const running = Boolean(
     job.seen?.value.running || activity.seen?.value.some((one) => one.running),
   );
-  const old = status.problem !== null;
+  // The short question every five seconds is the first to notice that nobody answers any more.
+  const silent = job.problem !== null && job.status === null;
+  const old = status.problem !== null || silent;
   const historyUnavailable =
     !history.seen || !!history.problem || !activity.seen || !!activity.problem;
   // What was seen before a change ended says nothing about now.
@@ -131,7 +161,11 @@ export function StackView({
           ? "Checking the stack before anything can be started."
           : historyUnavailable
             ? "Waiting for recent changes and deployment history. Refresh if this persists."
-            : null;
+            : unfinished
+              ? `The last ${last?.kind === "install" ? "first start" : last?.kind} did not finish. ${
+                  last?.kind === "install" ? "Finish it first" : "Update again or go back first"
+                }: starting or restarting a service now could start the wrong version.`
+              : null;
 
   useEffect(() => {
     document.title = `${old ? "(?) " : report?.outcome === "fail" ? "(!) " : ""}${stack.name} ${stack.environment}`;
@@ -199,7 +233,9 @@ export function StackView({
             The {last.kind === "install" ? "first start" : last.kind} to {last.to} did not finish
           </h2>
           <Flow label="How far it came" stages={attemptStages(last)} />
-          <p className={s.why}>{last.message || "It was interrupted."}</p>
+          <p className={s.why}>
+            <Sentence>{last.message || "It was interrupted."}</Sentence>
+          </p>
           <p>
             {last.kind === "install"
               ? "Fix the reported cause, then retry the first deployment from the workspace or run install again on the stack host."
@@ -216,7 +252,7 @@ export function StackView({
             {old || waiting ? (
               <State>Out of date</State>
             ) : report ? (
-              <Mark outcome={report.outcome} />
+              <Mark outcome={standing(report)} />
             ) : null}
             <strong>{report && !waiting ? summary(report) : "Checking the stack…"}</strong>
           </p>
@@ -226,10 +262,10 @@ export function StackView({
                 Version <strong>{stack.version}</strong>
               </span>
             ) : null}
-            {report && !old && !waiting && runningOf(report) ? (
+            {report && !old && !waiting && standing(report) !== "runs" && runningOf(report) ? (
               <span>{runningOf(report)}</span>
             ) : null}
-            {status.seen ? <span>Last checked at {clock(status.seen.at)}</span> : null}
+            {status.seen ? <LastChecked at={status.seen.at} /> : null}
           </p>
           {addresses.length > 0 ? (
             <ul className={s.addresses} aria-label="Addresses">
@@ -252,7 +288,11 @@ export function StackView({
             {mayOperate ? (
               <>
                 <Button onClick={() => setOpen({ what: "check" })}>Check</Button>
-                <Button onClick={() => void begin({ do: "start_all" })} disabled={!mayStart}>
+                <Button
+                  onClick={() => void begin({ do: "start_all" })}
+                  disabled={!mayStart}
+                  aria-describedby={WHY}
+                >
                   Start all
                 </Button>
               </>
@@ -285,7 +325,7 @@ export function StackView({
               </span>
             ) : null}
           </div>
-          <p className={s.hint}>
+          <p id={WHY} className={s.hint}>
             {why ??
               "Check tests the machine and the application and shows a report. Refresh reads this page again."}
           </p>
@@ -310,7 +350,7 @@ export function StackView({
       ) : null}
       {old ? (
         <Callout tone="bad" title="This may be out of date" role="alert">
-          {status.problem}
+          {status.problem ?? job.problem}
         </Callout>
       ) : null}
       {problem ? (
@@ -536,7 +576,9 @@ function BackupCard({
       <div className={s.form}>
         {last ? (
           <p>
-            <strong>Last backup made here: {moment(last.finished)}.</strong>{" "}
+            <strong>
+              Last backup made here: <When at={last.finished} />.
+            </strong>{" "}
             <span className={s.quiet}>
               {last.by ? `Asked for by ${who(last.by)}. ` : ""}
               It took {took < 90 ? `${took} s` : `${Math.round(took / 60)} min`}.
@@ -616,7 +658,7 @@ function ServiceRow({
   return (
     <li className={s.row}>
       <span className={s.mark}>
-        <Mark outcome={one.outcome} />
+        <Mark outcome={standingOf(one)} />
       </span>
       <span className={s.what}>
         <span className={s.name}>
@@ -624,7 +666,12 @@ function ServiceRow({
           {one.container ? <span className={s.container}> {one.container}</span> : null}
         </span>
         <span className={s.quiet}>
-          {[one.version, one.state, one.health, one.since]
+          {[
+            one.version,
+            one.state,
+            one.health === "no check" ? "no health check" : one.health,
+            one.since,
+          ]
             .filter((w) => w && w !== "-")
             .join(" · ")}
         </span>
@@ -659,6 +706,7 @@ function ServiceRow({
             <Button
               aria-label={`Restart ${name}`}
               disabled={!mayStart}
+              aria-describedby={mayStart ? undefined : WHY}
               onClick={() => onAct("restart")}
             >
               Restart
@@ -673,7 +721,12 @@ function ServiceRow({
             </Button>
           </>
         ) : (
-          <Button aria-label={`Start ${name}`} disabled={!mayStart} onClick={() => onAct("start")}>
+          <Button
+            aria-label={`Start ${name}`}
+            disabled={!mayStart}
+            aria-describedby={mayStart ? undefined : WHY}
+            onClick={() => onAct("start")}
+          >
             Start
           </Button>
         )}
@@ -689,12 +742,16 @@ function Findings({ report, told, diskAt }: { report: Report; told?: string; dis
       {report.findings.map((one) => (
         <li key={`${one.label}/${one.detail}`} className={s.row}>
           <span className={s.mark}>
-            <Mark outcome={one.outcome} />
+            <Mark outcome={standingOf(one)} />
           </span>
           <span className={s.what}>
             <span className={s.name}>{one.label}</span>
             <span className={s.quiet}>
-              {one.label === told ? "See the notice above." : say(one.detail, one.outcome !== "ok")}
+              {one.label === told ? (
+                "See the notice above."
+              ) : (
+                <Sentence>{say(one.detail, one.outcome !== "ok") ?? ""}</Sentence>
+              )}
             </span>
             {one.label === "disk" && diskAt ? (
               <a className={s.alertLink} href={diskAt}>
@@ -836,9 +893,13 @@ function ChangeList({
               <span className={s.name}>{title}</span>
               <span className={s.quiet}>
                 {by ? `${who(by)} · ` : ""}
-                {moment(change.at)}
+                <When at={change.at} />
               </span>
-              {why ? <span className={s.quiet}>{why}</span> : null}
+              {why ? (
+                <span className={s.quiet}>
+                  <Sentence>{why}</Sentence>
+                </span>
+              ) : null}
             </span>
             {onOutput && job !== undefined ? (
               <span className={s.actions}>
@@ -1028,7 +1089,9 @@ function RollbackWindow({
             <Button onClick={() => go("keep")}>Go back, keep the data</Button>
           </div>
           <div className={s.choice}>
-            <strong>Put the database back to {moment(last.before)}</strong>
+            <strong>
+              Put the database back to <When at={last.before} />
+            </strong>
             <p>
               {!stack.can_restore
                 ? "Not possible here: orcargo.yaml has no `rollback.restore_database` steps."

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Callout } from "@/components/page/Callout";
 import { stagesOf } from "./flow";
 import s from "./page.module.css";
-import { Button, Flow, Lines, Window } from "./parts";
+import { Button, Flow, Lines, Sentence, Window } from "./parts";
 import { JOB_EVERY, type JobOf, useJob } from "./useJob";
 
 export { JOB_EVERY };
@@ -51,7 +51,9 @@ export function JobWindow({
       footer={
         question ? (
           <>
-            <p className={s.question}>{question.text}</p>
+            <p className={s.question}>
+              <Sentence>{question.text}</Sentence>
+            </p>
             <Button onClick={() => void reply(false)}>No</Button>
             <Button tone="danger" onClick={() => void reply(true)}>
               {remote ? `Deploy to ${remote}` : "Yes, go on"}
@@ -86,7 +88,9 @@ export function JobWindow({
         job.problem ? (
           <Callout tone="bad" title="It did not work" role="alert">
             <div className={s.said}>
-              <p className={s.why}>{job.problem.split("\n\n")[0]}</p>
+              <p className={s.why}>
+                <Sentence>{job.problem.split("\n\n")[0] ?? ""}</Sentence>
+              </p>
               {next}
               {next || job.problem.includes("\n\n") ? (
                 <details className={s.more}>

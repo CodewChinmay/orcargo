@@ -1,4 +1,4 @@
-import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
+import { IconChevronLeft, IconChevronRight, IconPointFilled } from "@tabler/icons-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
@@ -6,7 +6,7 @@ import { api, type Stack, send } from "../api";
 import { JobWindow } from "../JobWindow";
 import s from "../page.module.css";
 import { Button, Mark, PageHead, State } from "../parts";
-import { type Outcome, running, wrong } from "../report";
+import { running, type Standing, standing, wrong } from "../report";
 import { EVERY, StackView } from "../StackView";
 import { type Look, useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
@@ -54,16 +54,18 @@ export function Stacks({
     setRanks((was) => (was[number] === rank ? was : { ...was, [number]: rank }));
   }, []);
   const onStatus = useCallback(
-    (number: number, outcome: Outcome) => onRank(number, RANK[outcome]),
+    (number: number, outcome: Standing) => onRank(number, RANK[outcome]),
     [onRank],
   );
   const rankOf = (one: Stack) => ranks[one.number] ?? UNKNOWN;
   const parts = all && all.length > 0 ? tallyOf(all.map(rankOf)) : null;
   const said = parts
     ? parts
-        .filter(([, tone]) => tone !== "good")
+        .filter(([, , words]) => words !== "good" && words !== "running")
         .map(([number, , words]) => `${number} ${words}`)
-        .join(", ") || "all good"
+        .join(", ") ||
+      // Good is only said when every stack has shown it.
+      (parts.some(([, , words]) => words === "running") ? "all running" : "all good")
     : null;
   const toFix = parts?.some(([, tone]) => tone === "crit") ?? false;
   useEffect(() => {
@@ -329,6 +331,7 @@ function tallyOf(all: number[]) {
       [of(BROKEN), "crit", "to fix"],
       [of(DOUBTFUL), "warn", "to look at"],
       [of(UNKNOWN), "neutral", "not checked"],
+      [of(RUNS), "neutral", "running"],
       [of(WELL), "good", "good"],
     ] as const
   ).filter(([number]) => number > 0);
@@ -341,7 +344,7 @@ function Tally({ count, parts }: { count: number; parts: ReturnType<typeof tally
         {count} {count === 1 ? "stack" : "stacks"}:
       </span>
       {parts.map(([number, tone, words]) => (
-        <State key={words} tone={tone}>
+        <State key={words} tone={tone} shape={words === "running" ? IconPointFilled : undefined}>
           {number} {words}
         </State>
       ))}
@@ -352,8 +355,17 @@ function Tally({ count, parts }: { count: number; parts: ReturnType<typeof tally
 const BROKEN = 0;
 const DOUBTFUL = 1;
 const UNKNOWN = 2;
-const WELL = 3;
-const RANK = { fail: BROKEN, warn: DOUBTFUL, unknown: UNKNOWN, ok: WELL };
+/** Nothing is wrong, and not everything has a check: beside the good ones, and not called good. */
+const RUNS = 3;
+const WELL = 4;
+const RANK = {
+  fail: BROKEN,
+  warn: DOUBTFUL,
+  unknown: UNKNOWN,
+  runs: RUNS,
+  no_check: RUNS,
+  ok: WELL,
+};
 
 function StackRow({
   stack,
@@ -381,7 +393,7 @@ function StackRow({
   useEffect(() => {
     if (status.status === 404) gone.current();
   }, [status.status]);
-  const rank = unusable || alerts ? BROKEN : report && !old ? RANK[report.outcome] : UNKNOWN;
+  const rank = unusable || alerts ? BROKEN : report && !old ? RANK[standing(report)] : UNKNOWN;
   useEffect(() => onRank(stack.number, rank), [onRank, stack.number, rank]);
   return (
     <li className={`${s.row} ${s.opens}`} aria-label={`${stack.name} ${stack.environment}`}>
@@ -391,7 +403,7 @@ function StackRow({
         ) : old ? (
           <State>{report ? "Out of date" : "Not checked"}</State>
         ) : report ? (
-          <Mark outcome={report.outcome} />
+          <Mark outcome={standing(report)} />
         ) : (
           <State>Checking…</State>
         )}

@@ -4,7 +4,7 @@ import { Card } from "@/components/page/Card";
 import { api } from "../api";
 import s from "../page.module.css";
 import { Mark, State } from "../parts";
-import { OUTCOMES, type Outcome, running } from "../report";
+import { running, type Standing, standing } from "../report";
 import { EVERY } from "../StackView";
 import { useLook } from "../useLook";
 import type { Environment, Workspace } from "./environment/contract";
@@ -24,7 +24,7 @@ export function WorkspaceEnvironments({
   owner: boolean;
   /** What was seen on the servers while the panel is open. */
   observations: Observations;
-  onStatus: (number: number, outcome: Outcome) => void;
+  onStatus: (number: number, outcome: Standing) => void;
 }) {
   return (
     <section className={s.environments} aria-label="Workspace environments">
@@ -67,11 +67,11 @@ function LocalEnvironment({
 }: {
   name: string;
   stack: number;
-  onStatus: (number: number, outcome: Outcome) => void;
+  onStatus: (number: number, outcome: Standing) => void;
 }) {
   const look = useLook(() => api.status(stack), EVERY);
   const report = look.seen?.value;
-  const outcome = look.problem ? "unknown" : (report?.outcome ?? "unknown");
+  const outcome = look.problem ? "unknown" : report ? standing(report) : "unknown";
   useEffect(() => onStatus(stack, outcome), [onStatus, outcome, stack]);
   return (
     <Card title={name}>
@@ -79,7 +79,7 @@ function LocalEnvironment({
         <IconDeviceLaptop size={16} aria-hidden /> Local
       </p>
       <p className={s.environmentStatus}>
-        <State tone={OUTCOMES[outcome].tone}>{OUTCOMES[outcome].word}</State>
+        <Mark outcome={outcome} />
         {report && !look.problem ? running(report) : null}
       </p>
       {look.problem ? <p className={s.quiet}>Local status could not be read.</p> : null}
@@ -139,7 +139,7 @@ function RemoteEnvironment({
       {owner ? (
         <>
           <p className={s.environmentStatus}>
-            {report && fresh.state !== "unreachable" ? <Mark outcome={report.outcome} /> : null}
+            {report && fresh.state !== "unreachable" ? <Mark outcome={standing(report)} /> : null}
             {report && fresh.state === "fresh" ? null : <State tone={fresh.tone}>{said}</State>}
             <span className={s.quiet}>
               {report ? `${running(report) ?? "No service runs"}, ` : ""}

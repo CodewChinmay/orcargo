@@ -4,8 +4,8 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { api, send } from "../../api";
 import s from "../../page.module.css";
-import { Button, Mark, moment, PageHead, State } from "../../parts";
-import { OUTCOMES, type Report, running, summary } from "../../report";
+import { Button, Mark, moment, PageHead, Sentence, State } from "../../parts";
+import { OUTCOMES, type Report, running, standing, summary } from "../../report";
 import { EVERY } from "../../StackView";
 import { type Look, useLook } from "../../useLook";
 import { CopyCommand, shellArgument } from "../Commands";
@@ -406,12 +406,6 @@ function Target({ server }: { server: Remote["server"] }) {
   );
 }
 
-/** The time of day, or the day too once it is not today. */
-const clock = (at: number) =>
-  Date.now() / 1000 - at < 43_200
-    ? new Date(at * 1000).toLocaleTimeString([], { timeStyle: "short" })
-    : moment(at);
-
 const FRESH: Record<Freshness, string> = {
   none: "Not checked",
   looking: "Looking now",
@@ -470,7 +464,7 @@ function HeadFacts({ environment, observation, now, fresh, last }: Facts) {
           <dd>
             {report ? (
               <>
-                <Mark outcome={report.outcome} />
+                <Mark outcome={standing(report)} />
                 <span className={e.sub}>
                   {running(report) ?? summary(report)}
                   {old && seenAt ? `, as seen ${ago(seenAt, now)}` : ""}
@@ -498,7 +492,7 @@ function HeadFacts({ environment, observation, now, fresh, last }: Facts) {
             <State tone={fresh.tone}>{FRESH[fresh.state]}</State>
             <span className={e.sub}>
               {seenAt && fresh.state !== "looking" && fresh.state !== "unreachable"
-                ? `${ago(seenAt, now)}, at ${clock(seenAt)}`
+                ? `${ago(seenAt, now)}, at ${moment(seenAt)}`
                 : fresh.why}
             </span>
           </dd>
@@ -667,7 +661,7 @@ function Overview(facts: Facts) {
                 </a>
               }
             >
-              {last.message ?? "No message was recorded."}
+              <Sentence>{last.message ?? "No message was recorded."}</Sentence>
               {healthy}
             </Callout>
           ) : null}
@@ -677,7 +671,7 @@ function Overview(facts: Facts) {
               tone={one.outcome === "fail" ? "bad" : "warn"}
               title={`${one.label}: ${OUTCOMES[one.outcome].word.toLowerCase()}`}
             >
-              {one.detail}
+              <Sentence>{one.detail}</Sentence>
             </Callout>
           ))}
         </section>

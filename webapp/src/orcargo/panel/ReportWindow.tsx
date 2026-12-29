@@ -1,7 +1,7 @@
 import { Callout } from "@/components/page/Callout";
 import s from "../page.module.css";
-import { Button, Mark, Window } from "../parts";
-import type { Report } from "../report";
+import { Button, Mark, Sentence, When, Window } from "../parts";
+import { type Report, standing, standingOf } from "../report";
 import { type Look, useLook } from "../useLook";
 import { CopyCommand, shellArgument } from "./Commands";
 
@@ -61,7 +61,9 @@ export function ReportWindow({
         <strong>{environment}</strong>
         <code>{address}</code>
         {seen && !problem ? (
-          <time dateTime={seen.at.toISOString()}>Checked at {seen.at.toLocaleTimeString()}</time>
+          <span>
+            Checked at <When at={seen.at.getTime() / 1000} />
+          </span>
         ) : null}
       </div>
       <CopyCommand command={`orcargo ${kind} -e ${shellArgument(environment)}`} />
@@ -91,7 +93,7 @@ export function ReportWindow({
           <div className={s.reportContext}>
             <Mark
               outcome={
-                report.findings.length || report.services?.length ? report.outcome : "unknown"
+                report.findings.length || report.services?.length ? standing(report) : "unknown"
               }
             />
             {again ? <Button onClick={again}>Refresh</Button> : null}
@@ -103,7 +105,7 @@ export function ReportWindow({
                 {report.services.map((service) => (
                   <li key={service.container || service.service}>
                     <strong>{service.service}</strong>
-                    <Mark outcome={service.outcome} />
+                    <Mark outcome={standingOf(service)} />
                     <span>
                       {[
                         service.container,
@@ -130,8 +132,10 @@ export function ReportWindow({
                 {report.findings.map((finding) => (
                   <li key={`${finding.label}-${finding.detail}`}>
                     <strong>{finding.label}</strong>
-                    <Mark outcome={finding.outcome} />
-                    <span>{finding.detail}</span>
+                    <Mark outcome={standingOf(finding)} />
+                    <span>
+                      <Sentence>{finding.detail}</Sentence>
+                    </span>
                   </li>
                 ))}
               </ul>

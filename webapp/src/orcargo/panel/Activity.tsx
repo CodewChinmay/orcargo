@@ -4,7 +4,7 @@ import { Card } from "@/components/page/Card";
 import { problemOf, send } from "../api";
 import { attemptEnding, NOT_VERIFIED } from "../flow";
 import s from "../page.module.css";
-import { Button, moment, PageHead, State } from "../parts";
+import { Button, moment, PageHead, Sentence, State } from "../parts";
 import { hiddenOnce } from "../report";
 import type { Look } from "../useLook";
 import { atLeast } from "./session";
@@ -303,7 +303,11 @@ function Row({
             {entry.name} {entry.environment}
           </a>
         </span>
-        {why && tone !== "good" ? <span className={s.quiet}>{why}</span> : null}
+        {why && tone !== "good" ? (
+          <span className={s.quiet}>
+            <Sentence>{why}</Sentence>
+          </span>
+        ) : null}
       </span>
       {mayRead && job !== null ? (
         <span className={s.actions}>

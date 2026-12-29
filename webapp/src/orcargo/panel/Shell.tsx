@@ -214,8 +214,8 @@ export function Shell({
       : // How they stand is known only while their list is open and asks each one; then the same words are here.
         !tally
         ? count(all.length, "stack", "stacks")
-        : tally.said === "all good"
-          ? `${count(all.length, "stack", "stacks")}, all good`
+        : tally.said.startsWith("all ")
+          ? `${count(all.length, "stack", "stacks")}, ${tally.said}`
           : tally.said,
     problems: !watches
       ? unknown(watched)

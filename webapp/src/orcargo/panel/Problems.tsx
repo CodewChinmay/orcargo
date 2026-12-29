@@ -1,7 +1,7 @@
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import s from "../page.module.css";
-import { Button, moment, PageHead, State } from "../parts";
+import { Button, moment, PageHead, Sentence, State, When } from "../parts";
 import { hiddenOnce } from "../report";
 import type { Look } from "../useLook";
 import type { Me, Watch } from "./types";
@@ -124,8 +124,12 @@ export function Problems({ me, look }: { me: Me; look: Look<Watch[]> }) {
                     <li key={problem.label} className={s.row}>
                       <span className={s.what}>
                         <span className={s.name}>{problem.label}</span>
-                        <span className={s.quiet}>{say(problem.detail, true)}</span>
-                        <span className={s.quiet}>Since {moment(problem.since)}</span>
+                        <span className={s.quiet}>
+                          <Sentence>{say(problem.detail, true) ?? ""}</Sentence>
+                        </span>
+                        <span className={s.quiet}>
+                          Since <When at={problem.since} />
+                        </span>
                         {problem.label === "disk" ? (
                           <a className={s.alertLink} href="#/disk">
                             What uses the disk

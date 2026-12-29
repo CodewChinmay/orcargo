@@ -3,8 +3,8 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { send } from "../../api";
 import s from "../../page.module.css";
-import { Button, Mark, moment, State } from "../../parts";
-import { OUTCOMES } from "../../report";
+import { Button, Mark, moment, Sentence, State, When } from "../../parts";
+import {} from "../../report";
 import { useLook } from "../../useLook";
 import { Problem, useSending } from "../fields";
 import { environmentPath, go } from "../route";
@@ -86,7 +86,7 @@ export function AttemptList({
                 <State tone={ending.tone}>{ending.word}</State>
               </span>
               <span className={s.quiet}>
-                {moment(one.started)} ({ago(one.started, now)}) ·{" "}
+                <When at={one.started} /> ({ago(one.started, now)}) ·{" "}
                 {one.by ? who(one.by) : "nobody recorded"} · {ORIGINS[one.origin]}
                 {one.finished !== null ? ` · took ${span(one.finished - one.started)}` : ""}
               </span>
@@ -95,7 +95,11 @@ export function AttemptList({
                   <State tone={database.tone}>{database.word}</State>
                 </span>
               ) : null}
-              {one.message ? <span className={e.message}>{one.message}</span> : null}
+              {one.message ? (
+                <span className={e.message}>
+                  <Sentence>{one.message}</Sentence>
+                </span>
+              ) : null}
             </div>
             {one.job !== null ? (
               <div className={s.actions}>

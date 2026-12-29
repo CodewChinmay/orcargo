@@ -3,7 +3,7 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { send } from "../api";
 import s from "../page.module.css";
-import { Button, Copy, moment, PageHead, toScreen, Window } from "../parts";
+import { Button, Copy, moment, PageHead, toScreen, When, Window } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { Authenticator } from "./Authenticator";
@@ -26,8 +26,8 @@ export function Account({ me, meChanged }: { me: Me; meChanged: () => void }) {
       />
       {me.terminal_link_until !== null ? (
         <Callout tone="warn" title="A link made in a terminal for you still works" role="status">
-          Until {moment(me.terminal_link_until)} somebody who has it can choose a new password for
-          your account. Using it yourself ends it.
+          Until <When at={me.terminal_link_until} /> somebody who has it can choose a new password
+          for your account. Using it yourself ends it.
         </Callout>
       ) : null}
       <Card title="Password">
@@ -134,7 +134,7 @@ function Sessions({ me, onChanged }: { me: Me; onChanged: () => void }) {
             <span className={s.what}>
               <span className={s.name}>{one.current ? "This browser" : "Another sign-in"}</span>
               <span className={s.quiet}>
-                Since {moment(one.made)} · last used {moment(one.seen)}
+                Since <When at={one.made} /> · last used <When at={one.seen} />
               </span>
             </span>
           </li>
@@ -210,7 +210,7 @@ function Keys({
                   {key.person === me.id ? "" : ` · of ${key.person_name}`}
                 </span>
                 <span className={s.quiet}>
-                  {key.role} · ends {moment(key.ends)} ·{" "}
+                  {key.role} · ends <When at={key.ends} /> ·{" "}
                   {key.used === null ? "never used" : `last used ${moment(key.used)}`}
                 </span>
               </span>
@@ -239,7 +239,9 @@ function Keys({
       ) : null}
       {made ? (
         <Window title="Your new key" onClose={() => setMade(null)}>
-          <p>Keep it now: it is shown only once. It works until {moment(made.ends)}.</p>
+          <p>
+            Keep it now: it is shown only once. It works until <When at={made.ends} />.
+          </p>
           <Copy label="Key" value={made.key} />
         </Window>
       ) : null}

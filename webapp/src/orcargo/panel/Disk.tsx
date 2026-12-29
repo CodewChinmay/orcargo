@@ -4,7 +4,7 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { problemOf, Refused, send } from "../api";
 import s from "../page.module.css";
-import { Button, moment, PageHead, State } from "../parts";
+import { Button, moment, PageHead, State, When } from "../parts";
 import { HIDDEN } from "../report";
 import { useLook } from "../useLook";
 import { atLeast } from "./session";
@@ -241,8 +241,8 @@ export function Disk({ me }: { me: Me }) {
             </>
           ) : answer ? (
             <p className={s.quiet} id="look-says">
-              <strong>Looked {ago(seen.age ?? 0)}</strong>, {moment(answer.looked)}. Measuring took{" "}
-              {answer.took < 90 ? `${answer.took} s` : `${Math.round(answer.took / 60)} min`}.{" "}
+              <strong>Looked {ago(seen.age ?? 0)}</strong>, <When at={answer.looked} />. Measuring
+              took {answer.took < 90 ? `${answer.took} s` : `${Math.round(answer.took / 60)} min`}.{" "}
               {mayLook
                 ? rest > 0
                   ? `A new look can start in ${rest} s: Docker is asked once a minute at most.`

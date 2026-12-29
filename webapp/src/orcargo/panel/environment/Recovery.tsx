@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { DeskTone } from "@/components/desk/ToneChip";
 import { Callout } from "@/components/page/Callout";
 import s from "../../page.module.css";
-import { moment, State } from "../../parts";
+import { moment, State, When } from "../../parts";
 import { CopyCommand } from "../Commands";
 import type { Recovery as RecoveryFacts, Timeline } from "./contract";
 import e from "./environment.module.css";
@@ -183,7 +183,7 @@ export function Recovery({
                   <IconAlertTriangle size={16} stroke={1.8} aria-hidden />
                   <span>
                     <strong>Data is lost:</strong> everything written since{" "}
-                    {moment(one.loses_since)} ({ago(one.loses_since, now)}).
+                    <When at={one.loses_since} /> ({ago(one.loses_since, now)}).
                   </span>
                 </p>
               ) : null}

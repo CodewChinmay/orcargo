@@ -13,7 +13,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { type DeskTone, ToneChip } from "@/components/desk/ToneChip";
 import type { Stage, StageState } from "./flow";
 import s from "./page.module.css";
-import { OUTCOMES, type Outcome } from "./report";
+import { OUTCOMES, type Standing } from "./report";
 
 const SHAPES = {
   good: IconCheck,
@@ -26,8 +26,17 @@ const SHAPES = {
 /**
  * A state as a chip: a word, with a shape for its tone, so that it is told apart without its colour too.
  */
-export function State({ tone = "neutral", children }: { tone?: DeskTone; children: ReactNode }) {
-  const Shape = SHAPES[tone];
+export function State({
+  tone = "neutral",
+  shape,
+  children,
+}: {
+  tone?: DeskTone;
+  /** For a state that must not look like another one of its tone. */
+  shape?: typeof IconCheck;
+  children: ReactNode;
+}) {
+  const Shape = shape ?? SHAPES[tone];
   return (
     <span className={s.state} data-tone={tone}>
       <ToneChip tone={tone}>
@@ -38,7 +47,10 @@ export function State({ tone = "neutral", children }: { tone?: DeskTone; childre
   );
 }
 
-export function Mark({ outcome }: { outcome: Outcome }) {
+/** `no_check` is for what nothing is set for: it never looks good, and not like a question without an answer. */
+export function Mark({ outcome }: { outcome: Standing }) {
+  if (outcome === "no_check") return <State shape={IconMinus}>No check</State>;
+  if (outcome === "runs") return <State shape={IconPointFilled}>Running</State>;
   const { word, tone } = OUTCOMES[outcome];
   return <State tone={tone}>{word}</State>;
 }
@@ -244,9 +256,59 @@ export function Lines({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-/** A moment that the API gives in seconds since 1970. */
-export const moment = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+/**
+ * A moment that the API gives in seconds since 1970, in the time of this computer and on 24 hours: with the day
+ * when it is not today, and the year when it is not this one.
+ */
+export function moment(seconds: number): string {
+  const at = new Date(seconds * 1000);
+  const now = new Date();
+  const year = at.getFullYear() !== now.getFullYear();
+  const day = year || at.getMonth() !== now.getMonth() || at.getDate() !== now.getDate();
+  return at.toLocaleString([], {
+    ...(day ? { month: "short", day: "numeric" } : {}),
+    ...(year ? { year: "numeric" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
+
+/** The same with the exact moment in UTC, as the terminal and the files write it, when it is pointed at. */
+export function When({ at }: { at: number }) {
+  const exact = new Date(at * 1000).toISOString();
+  return (
+    <time dateTime={exact} title={`${exact.slice(0, 19).replace("T", " ")} UTC`}>
+      {moment(at)}
+    </time>
+  );
+}
+
+/** How Orcargo writes a moment in its sentences. */
+const WRITTEN = /(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\+00)(?!\d)/;
+const secondsOf = (written: string) =>
+  Date.parse(written.replace(" ", "T").replace("+00", "Z")) / 1000;
+
+/** A sentence of Orcargo with its moments in the time of this computer, as everything else on the page. */
+export const local = (text: string) =>
+  text
+    .split(WRITTEN)
+    .map((part, place) =>
+      place % 2 === 1 && !Number.isNaN(secondsOf(part)) ? moment(secondsOf(part)) : part,
+    )
+    .join("");
+
+/** The same as something to show, where the exact moment can be seen. */
+export function Sentence({ children }: { children: string }) {
+  return children.split(WRITTEN).map((part, place) =>
+    place % 2 === 1 && !Number.isNaN(secondsOf(part)) ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one sentence keep their places
+      <When key={place} at={secondsOf(part)} />
+    ) : (
+      part
+    ),
+  );
+}
 
 /** Something to take away from the page, with a button that copies it. */
 export function Copy({ label, value, long }: { label: string; value: string; long?: boolean }) {
