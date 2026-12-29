@@ -19,7 +19,8 @@ An SSH key for a CI that can change the version, and nothing else.
 - `orcargo deploy-key <name> <file.pub>` prints the line that binds an SSH key to one environment of a server: it can look, and change the version, but opens
   no shell and sends no file. `orcargo deploy <version> --version-only` uses it, and so does `ssh <server> update <version>`.
   See [a key that may only change the version](https://github.com/faridlab/orcargo/blob/v0.11.0/docs/guide/servers.md#a-key-that-may-only-change-the-version).
-- `orcargo init` names, in one line, the services whose Compose file has no `healthcheck`, and says why one helps.
+- `orcargo init` names, in one line, the services whose Compose file has no `healthcheck`, by environment when there is more than one, and says
+  why one helps.
 
 ## [0.10.0] - 2026-12-29
 
