@@ -11,6 +11,7 @@ use crate::check;
 use crate::config::{self, Environment, Stack};
 use crate::history;
 use crate::lock;
+use crate::logs::{self, Wanted};
 use crate::machine::{Machine, Output, RunError};
 use crate::probe;
 use crate::progress::{Artifact, ReleaseRef, Stage};
@@ -307,17 +308,11 @@ impl<'a> Server<'a> {
         Err(DeployError::Server(format!("{what} failed: {said}")))
     }
 
-    /// What the Orcargo on the server answers as JSON to a command that only looks; nothing when no
-    /// settings file is there yet. The shell lines `before` and `after` run around it.
-    pub(crate) fn ask(
-        &self,
-        before: &str,
-        command: &str,
-        after: &str,
-    ) -> Result<Option<Output>, DeployError> {
+    /// The script that has the Orcargo on the server look, and write JSON.
+    fn looking(&self, before: &str, command: &str, after: &str) -> String {
         let folder = quoted(self.folder);
         let environment = quoted(&self.stack.environment);
-        let script = format!(
+        format!(
             "[ -d {folder} ] || {{ echo '{SEEN}nothing'; exit 0; }}\n\
              cd {folder} || exit 1\n\
              [ -f orcargo.yaml ] || {{ echo '{SEEN}nothing'; exit 0; }}\n\
@@ -326,7 +321,75 @@ impl<'a> Server<'a> {
              {before}\n\
              \"$program\" {command} --env {environment} --json\n\
              {after}"
-        );
+        )
+    }
+
+    /// Shows the logs of the stack on the server, line by line. The Orcargo there reads them, as only it can
+    /// hide the settings of the server.
+    ///
+    /// # Errors
+    /// When the server cannot be reached, or has no log to show.
+    pub fn logs(
+        &self,
+        wanted: &Wanted,
+        follow: bool,
+        tell: &mut dyn FnMut(logs::Event),
+    ) -> Result<(), DeployError> {
+        let mut words = vec!["logs".to_owned()];
+        words.extend(follow.then(|| "--follow".to_owned()));
+        words.extend(wanted.arguments().iter().map(|word| quoted(word)));
+        let script = self.looking("", &words.join(" "), "");
+        let mut said = Vec::new();
+        let good = self
+            .machine
+            .step(&self.anywhere(&script), &[], &mut |text| {
+                if let Ok(mut line) = serde_json::from_str::<logs::Line>(text) {
+                    line.text = probe::clean(&Settings::default(), &line.text);
+                    tell(logs::Event::Line(line));
+                } else if !text.trim().is_empty() {
+                    let text = probe::clean(&Settings::default(), text);
+                    if follow && !text.starts_with(SEEN) {
+                        tell(logs::Event::Trouble(text.clone()));
+                    }
+                    said.push(text);
+                }
+            })?;
+        let nothing = format!("{SEEN}nothing");
+        if said.iter().any(|line| line.trim() == nothing) {
+            return Err(DeployError::Server(format!(
+                "nothing is deployed in {} yet",
+                self.folder
+            )));
+        }
+        if good {
+            // What was left out is told by the Orcargo there.
+            if !follow {
+                for line in said {
+                    tell(logs::Event::Trouble(line));
+                }
+            }
+            return Ok(());
+        }
+        if said
+            .iter()
+            .any(|line| line.contains("unrecognized subcommand"))
+        {
+            return Err(DeployError::Server(
+                "the Orcargo on the server is older and cannot show logs; deploy once with --program <file> to bring a newer one".to_owned(),
+            ));
+        }
+        Err(DeployError::Server(message_of_server(&said.join("\n"))))
+    }
+
+    /// What the Orcargo on the server answers as JSON to a command that only looks; nothing when no
+    /// settings file is there yet. The shell lines `before` and `after` run around it.
+    pub(crate) fn ask(
+        &self,
+        before: &str,
+        command: &str,
+        after: &str,
+    ) -> Result<Option<Output>, DeployError> {
+        let script = self.looking(before, command, after);
         let answer = self.machine.run(
             "sh",
             &["-c", &self.anywhere(&script)],

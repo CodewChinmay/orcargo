@@ -901,7 +901,7 @@ impl<M: Machine + Sync> Ready<M> {
         }
         // Without the env file there is nothing to compare with, so nothing could be hidden.
         let settings = probe::settings(&self.stack, &self.machine).map_err(failed)?;
-        let lines = compose::logs(&self.machine, name, wanted.get())
+        let lines = compose::logs(&self.machine, name, wanted.get(), None)
             .map_err(|error| failed(message_of(&settings, &error)))?;
         let lines: Vec<_> = lines
             .iter()

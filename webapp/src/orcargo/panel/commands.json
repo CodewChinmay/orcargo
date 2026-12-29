@@ -1,0 +1,1064 @@
+[
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Open the panel of this project, and set it up the first time",
+        "run": ""
+      }
+    ],
+    "group": "manage",
+    "name": "",
+    "options": [],
+    "place": "project"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "How is the stack now?",
+        "run": "status -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "status",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Is this machine ready for the stack?",
+        "run": "check -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "check",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "What the services write, in one order and without values of settings",
+        "run": "logs -e <environment>"
+      },
+      {
+        "about": "What the services wrote since the last update began",
+        "run": "logs --since update -e <environment>"
+      },
+      {
+        "about": "Lines with these words, and five lines before and after each",
+        "run": "logs --find <words> --around 5 -e <environment>"
+      },
+      {
+        "about": "From your computer: follow the logs on the server",
+        "run": "logs --server --follow -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "logs",
+    "options": [
+      {
+        "about": "Only these services of the Compose file; all of them when left out",
+        "name": "<services>"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "The last lines of each service: 200, or all since the time of --since. With --find, the last matches",
+        "name": "--lines <number>"
+      },
+      {
+        "about": "Only lines from this long ago on, such as 90s, 15m or 2h; `update` is when the last update began",
+        "name": "--since <time>"
+      },
+      {
+        "about": "Only lines with these words, in capitals or not",
+        "name": "--find <words>"
+      },
+      {
+        "about": "Also show this many lines before and after each match",
+        "name": "--around <number>"
+      },
+      {
+        "about": "Go on with new lines until Ctrl-C, also when an update replaces a container",
+        "name": "--follow"
+      },
+      {
+        "about": "From a laptop: the logs on the server of this environment",
+        "name": "--server"
+      },
+      {
+        "about": "One JSON object for each line",
+        "name": "--json"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Which version ran when, and how each change or backup ended",
+        "run": "history -e <environment>"
+      },
+      {
+        "about": "From your computer: the history of the server with the deployments from here, and the ways to recover",
+        "run": "history --server -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "history",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      },
+      {
+        "about": "From a laptop: the history on the server together with the deployments from here, and the ways to recover. Exit code 1 when a person must decide, 2 when the server's history could not be read",
+        "name": "--server"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "What uses the disk of this machine: Docker's totals, and the images no container uses",
+        "run": "disk"
+      }
+    ],
+    "group": "inspect",
+    "name": "disk",
+    "options": [
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Is the settings file itself right? Needs no Docker and no env file",
+        "run": "config -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "config",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      },
+      {
+        "about": "Show the JSON schema of the settings file, for editors",
+        "name": "--schema"
+      }
+    ],
+    "place": "project"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Print a JSON inventory of this stack's image, port, mount and variable declarations",
+        "run": "export -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "export",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Compare this stack's declarations against an exported manifest",
+        "run": "plan <baseline> -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "plan",
+    "options": [
+      {
+        "about": "A file written by `orcargo export`",
+        "name": "<baseline>"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Look again and again, and tell a chat when a problem starts and when it is over",
+        "run": "watch -e <environment>"
+      },
+      {
+        "about": "Look one time and tell the chat what changed",
+        "run": "watch --once -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "watch",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "Look one time and stop, for a scheduler that starts it again",
+        "name": "--once"
+      },
+      {
+        "about": "Send a test message and stop",
+        "name": "--test"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "From a laptop: send the files of a version to the server, and update or install there",
+        "run": "deploy <version> -e <environment>"
+      },
+      {
+        "about": "Only show what this deployment would bring; nothing is sent",
+        "run": "deploy <version> --review -e <environment>"
+      },
+      {
+        "about": "Read the output of the last deployment on the server",
+        "run": "deploy --follow -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "deploy",
+    "options": [
+      {
+        "about": "The version; its git tag must exist here",
+        "name": "<version>"
+      },
+      {
+        "about": "The server, as `ssh` takes it; wins over the settings file",
+        "name": "--server <server>"
+      },
+      {
+        "about": "This is a new server: the first start",
+        "name": "--first"
+      },
+      {
+        "about": "Send this orcargo too; it must be built for the server",
+        "name": "--program <program>"
+      },
+      {
+        "about": "Only show what this deployment would bring; nothing is sent",
+        "name": "--review"
+      },
+      {
+        "about": "The review as JSON",
+        "name": "--json"
+      },
+      {
+        "about": "Deploy only when the review still has this id",
+        "name": "--approve <id>"
+      },
+      {
+        "about": "Only show what the server is doing, or did last",
+        "name": "--follow"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      }
+    ],
+    "place": "project"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "The first start on a new server: check, run the first steps, wait until healthy",
+        "run": "install <version> -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "install",
+    "options": [
+      {
+        "about": "The version, as in the tag of the image",
+        "name": "<version>"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Go to another version: check, back up, migrate, start, wait until healthy",
+        "run": "update <version> -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "update",
+    "options": [
+      {
+        "about": "The version, as in the tag of the image",
+        "name": "<version>"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Go back to the version before the last update",
+        "run": "rollback -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "rollback",
+    "options": [
+      {
+        "about": "What to do with a database the update may have changed",
+        "name": "--database <database>"
+      },
+      {
+        "about": "Restore also when no backup can be made first; everything newer is lost for good",
+        "name": "--without-backup"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Make a backup now and verify that a new backup was reported",
+        "run": "backup -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "backup",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Restore and verify the latest catalogue backup in an isolated Docker project",
+        "run": "restore-drill -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "restore-drill",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "Repeat the drill at this interval (for example, 7d)",
+        "name": "--every <every>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Verify an open same-repository GitHub pull request and print its current head",
+        "run": "preview verify <repository> <number>"
+      }
+    ],
+    "group": "release",
+    "name": "preview verify",
+    "options": [
+      {
+        "about": "GitHub repository as owner/name",
+        "name": "<repository>"
+      },
+      {
+        "about": "Pull request number",
+        "name": "<number>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Start or update a loopback preview of this pull request's attested image",
+        "run": "preview start <repository> <number> --directory <directory> --image <image> --port <port>"
+      }
+    ],
+    "group": "release",
+    "name": "preview start",
+    "options": [
+      {
+        "about": "GitHub repository as owner/name",
+        "name": "<repository>"
+      },
+      {
+        "about": "Pull request number",
+        "name": "<number>"
+      },
+      {
+        "about": "Private directory reserved for previews of this repository",
+        "name": "--directory <directory>"
+      },
+      {
+        "about": "Image with a sha256 digest and GitHub build provenance for the open PR's head",
+        "name": "--image <image>"
+      },
+      {
+        "about": "TCP port inside the image",
+        "name": "--port <port>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Remove the preview once GitHub reports the pull request is closed",
+        "run": "preview close <repository> <number> --directory <directory>"
+      }
+    ],
+    "group": "release",
+    "name": "preview close",
+    "options": [
+      {
+        "about": "GitHub repository as owner/name",
+        "name": "<repository>"
+      },
+      {
+        "about": "Pull request number",
+        "name": "<number>"
+      },
+      {
+        "about": "Private directory reserved for previews of this repository",
+        "name": "--directory <directory>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Set up this workspace or add another environment to its panel",
+        "run": "setup"
+      }
+    ],
+    "group": "manage",
+    "name": "setup",
+    "options": [],
+    "place": "project"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Write a first settings file from the Compose files of a folder",
+        "run": "init"
+      }
+    ],
+    "group": "manage",
+    "name": "init",
+    "options": [
+      {
+        "about": "The folder with the Compose files",
+        "name": "<folder>"
+      }
+    ],
+    "place": "project"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "A page in a browser on this machine: see, start, stop, update and read the logs of stacks",
+        "run": "web -e <environment>"
+      }
+    ],
+    "group": "manage",
+    "name": "web",
+    "options": [
+      {
+        "about": "The folders with an `orcargo.yaml`, one for each stack, such as `shop` or `shop:production`; when left out, the one found from here, else those of `orcargo stacks`",
+        "name": "<stacks>"
+      },
+      {
+        "about": "The environment for the stacks that name none; needed when a settings file has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "Open the page in the browser now",
+        "name": "--open"
+      },
+      {
+        "about": "The port on 127.0.0.1",
+        "name": "--port <port>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Forward a private database TCP port from the stack's Linux host",
+        "run": "tunnel <service> --port <port> --local-port <local-port> -e <environment>"
+      }
+    ],
+    "group": "manage",
+    "name": "tunnel",
+    "options": [
+      {
+        "about": "Compose service",
+        "name": "<service>"
+      },
+      {
+        "about": "TCP port inside the service",
+        "name": "--port <port>"
+      },
+      {
+        "about": "Local TCP port on 127.0.0.1",
+        "name": "--local-port <local-port>"
+      },
+      {
+        "about": "SSH address or SSH host alias, overriding the settings file",
+        "name": "--server <server>"
+      },
+      {
+        "about": "Docker bridge network when the service uses several",
+        "name": "--network <network>"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "project"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "The stacks of this machine: list them, add one, remove one",
+        "run": "stacks"
+      }
+    ],
+    "group": "manage",
+    "name": "stacks",
+    "options": [
+      {
+        "about": "The list as JSON",
+        "name": "--json"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Add a stack to the list; nothing of the stack is changed",
+        "run": "stacks add <stack>"
+      }
+    ],
+    "group": "manage",
+    "name": "stacks add",
+    "options": [
+      {
+        "about": "The folder with its `orcargo.yaml`, such as `shop` or `shop:production`",
+        "name": "<stack>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Make an app from a self-contained Compose document",
+        "run": "stacks compose <name> <file>"
+      }
+    ],
+    "group": "manage",
+    "name": "stacks compose",
+    "options": [
+      {
+        "about": "The app's name in the list",
+        "name": "<name>"
+      },
+      {
+        "about": "A Compose file, or - to read standard input",
+        "name": "<file>"
+      },
+      {
+        "about": "Approve the host access shown in the preview",
+        "name": "--yes"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Remove a stack from the list; nothing of the stack is touched",
+        "run": "stacks remove <stack>"
+      }
+    ],
+    "group": "manage",
+    "name": "stacks remove",
+    "options": [
+      {
+        "about": "Its name, or its number in the list",
+        "name": "<stack>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "The page and the alerts for every stack of `orcargo stacks`, in one program that keeps running",
+        "run": "serve"
+      }
+    ],
+    "group": "manage",
+    "name": "serve",
+    "options": [
+      {
+        "about": "The port on 127.0.0.1",
+        "name": "--port <port>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Write the files of systemd or launchd and start the panel. Asks first",
+        "run": "service install"
+      }
+    ],
+    "group": "manage",
+    "name": "service install",
+    "options": [
+      {
+        "about": "The port on 127.0.0.1",
+        "name": "--port <port>"
+      },
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      },
+      {
+        "about": "Only show the files; changes nothing",
+        "name": "--print"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Is it installed, and does it run?",
+        "run": "service status"
+      }
+    ],
+    "group": "manage",
+    "name": "service status",
+    "options": [
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Stop it and remove the files that `install` made. The data folder stays. Asks first",
+        "run": "service remove"
+      }
+    ],
+    "group": "manage",
+    "name": "service remove",
+    "options": [
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Show the link that makes the first account of `serve`",
+        "run": "setup-link"
+      }
+    ],
+    "group": "manage",
+    "name": "setup-link",
+    "options": [],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Show a password reset link for the workspace panel or the shared panel",
+        "run": "reset-password <name>"
+      }
+    ],
+    "group": "manage",
+    "name": "reset-password",
+    "options": [
+      {
+        "about": "The name they sign in with",
+        "name": "<name>"
+      },
+      {
+        "about": "Make this name the only one who gets in: everybody is shut out and needs a new link",
+        "name": "--shut-out-others"
+      },
+      {
+        "about": "Do not ask before shutting everybody out",
+        "name": "--yes"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Make the gateway and start it: names such as `shop.localhost` for your stacks. Asks first",
+        "run": "gateway install"
+      }
+    ],
+    "group": "names",
+    "name": "gateway install",
+    "options": [
+      {
+        "about": "Open to everybody, on every address of this machine, with certificates. Without it the gateway is for this machine only, also when it was public before",
+        "name": "--public"
+      },
+      {
+        "about": "The port on this machine; the addresses have it when it is not 80",
+        "name": "--http-port <http-port>"
+      },
+      {
+        "about": "The port for https of a public gateway, 443 unless said",
+        "name": "--https-port <https-port>"
+      },
+      {
+        "about": "Where the certificate authority may write to",
+        "name": "--email <email>"
+      },
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "The gateway and each address",
+        "run": "gateway status"
+      }
+    ],
+    "group": "names",
+    "name": "gateway status",
+    "options": [
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "An address that is not in the settings file",
+        "run": "gateway add <stack> <name> --service <service> --port <port>"
+      }
+    ],
+    "group": "names",
+    "name": "gateway add",
+    "options": [
+      {
+        "about": "The stack: its name or number in `orcargo stacks`",
+        "name": "<stack>"
+      },
+      {
+        "about": "The name, such as `shop.localhost`",
+        "name": "<name>"
+      },
+      {
+        "about": "The service of its Compose file",
+        "name": "--service <service>"
+      },
+      {
+        "about": "The port inside its containers",
+        "name": "--port <port>"
+      },
+      {
+        "about": "The public name leads here, though that cannot be told from this machine. Wrong, it costs tries at the certificate authority",
+        "name": "--leads-here"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Take an added address away",
+        "run": "gateway remove-address <name>"
+      }
+    ],
+    "group": "names",
+    "name": "gateway remove-address",
+    "options": [
+      {
+        "about": "The name",
+        "name": "<name>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Give a name that became free to a stack that asks for it",
+        "run": "gateway give <name> <stack>"
+      }
+    ],
+    "group": "names",
+    "name": "gateway give",
+    "options": [
+      {
+        "about": "The name",
+        "name": "<name>"
+      },
+      {
+        "about": "The stack: its name or number in `orcargo stacks`",
+        "name": "<stack>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Leave the networks of a stack, so that `docker compose` can change them",
+        "run": "gateway leave <stack>"
+      }
+    ],
+    "group": "names",
+    "name": "gateway leave",
+    "options": [
+      {
+        "about": "Its name or number in `orcargo stacks`",
+        "name": "<stack>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Apply what changed now; `serve` does this by itself",
+        "run": "gateway apply"
+      }
+    ],
+    "group": "names",
+    "name": "gateway apply",
+    "options": [],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Stop the gateway and leave all networks. Its volume stays. Asks first",
+        "run": "gateway remove"
+      }
+    ],
+    "group": "names",
+    "name": "gateway remove",
+    "options": [
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      }
+    ],
+    "place": "panel"
+  }
+]

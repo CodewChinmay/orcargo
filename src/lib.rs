@@ -28,6 +28,7 @@ pub mod interrupt;
 pub mod job;
 pub mod lock;
 mod log_watch;
+pub mod logs;
 pub mod machine;
 pub mod manifest;
 pub mod panel;
