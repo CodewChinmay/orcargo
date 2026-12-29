@@ -14,6 +14,9 @@ use orcargo::history::{DeploymentId, Ending, History};
 use orcargo::machine::{Held, Machine, Output, RunError};
 use orcargo::update::{self, Database, Person, UpdateError};
 
+const RESTORE: Database = Database::Restore {
+    without_backup: false,
+};
 const START: u64 = 1_800_000_000;
 
 struct Server {
@@ -290,7 +293,7 @@ impl Machine for Server {
         }
         match line {
             "stop" => self.running.borrow_mut().clear(),
-            "backup" => self.backup.set(self.clock.get()),
+            "backup" | "safety" => self.backup.set(self.clock.get()),
             "start" => {
                 self.done.borrow_mut().pop();
                 self.up();
@@ -392,7 +395,7 @@ environments:
     compose_file: compose.yaml
     env_file: .env
     version_setting: IMAGE
-    backup: {max_age: 26h, last_backup_command: ./last-backup.sh}
+    backup: {max_age: 26h, last_backup_command: ./last-backup.sh, command: safety}
     update:
       before_migrate: [pull, stop, backup]
       migrate: [migrate]
@@ -609,12 +612,12 @@ fn going_back_after_a_migration_needs_a_choice_about_the_database() {
     );
     assert_eq!(*server.running.borrow(), "1.1");
 
-    go_back(&server, Some(Database::Restore)).unwrap();
+    go_back(&server, Some(RESTORE)).unwrap();
     // Three steps of a minute came first: what was written while they ran is not lost.
     assert!(
         server
             .did()
-            .ends_with("stop, restore, to 2027-01-15 08:03:00+00, up"),
+            .ends_with("safety, stop, restore, to 2027-01-15 08:03:00+00, up"),
         "{}",
         server.did()
     );
@@ -687,10 +690,49 @@ fn a_rollback_that_failed_can_go_on() {
     let server = Server::new();
     update_to(&server, "1.1").unwrap();
     *server.breaks.borrow_mut() = "restore";
-    go_back(&server, Some(Database::Restore)).unwrap_err();
+    go_back(&server, Some(RESTORE)).unwrap_err();
     assert_eq!(last_ending(&server), Some(Ending::Failed));
     *server.breaks.borrow_mut() = "nothing";
-    go_back(&server, Some(Database::Restore)).unwrap();
+    go_back(&server, Some(RESTORE)).unwrap();
+    assert_eq!(*server.running.borrow(), "1.0");
+}
+
+#[test]
+fn a_restore_keeps_first_what_it_is_about_to_lose() {
+    let server = Server::new();
+    update_to(&server, "1.1").unwrap();
+    let before = server.did();
+    let same = |server: &Server, error: &UpdateError, why: &str| {
+        assert!(matches!(error, UpdateError::NoBackup(_)), "{error}");
+        assert!(error.to_string().contains(why), "{error}");
+        assert_eq!(*server.running.borrow(), "1.1");
+        assert_eq!(server.written_version(), "1.1");
+        // No change began, so the update counts as good as before.
+        assert_eq!(server.history().attempts.len(), 1);
+    };
+    // The backup fails, or says that it worked and made none.
+    *server.breaks.borrow_mut() = "safety";
+    let error = go_back(&server, Some(RESTORE)).unwrap_err();
+    same(&server, &error, "the backup command failed");
+    *server.breaks.borrow_mut() = "nothing";
+    let mut stack = stack();
+    stack.settings.backup.as_mut().unwrap().command = Some("pretends".to_owned());
+    let error = update::rollback(&stack, &server, &mut yes(), Some(RESTORE)).unwrap_err();
+    same(&server, &error, "could not be verified");
+    // There is no command: nothing is run and nobody is asked.
+    stack.settings.backup.as_mut().unwrap().command = None;
+    let mut someone = yes();
+    let error = update::rollback(&stack, &server, &mut someone, Some(RESTORE)).unwrap_err();
+    same(&server, &error, "backup.command");
+    assert!(!someone.saw.contains("Go on?"), "{}", someone.saw);
+    assert_eq!(server.did(), format!("{before}, safety, pretends"));
+
+    // Only the person can accept that nothing is kept, and the question says so.
+    let without = Database::Restore {
+        without_backup: true,
+    };
+    update::rollback(&stack, &server, &mut someone, Some(without)).unwrap();
+    assert!(someone.saw.contains("NO backup"), "{}", someone.saw);
     assert_eq!(*server.running.borrow(), "1.0");
 }
 
@@ -721,8 +763,7 @@ fn losing_data_is_asked_even_where_other_changes_are_not() {
         saw: String::new(),
     };
     update::update(&stack, &server, &mut someone, &"1.1".parse().unwrap()).unwrap();
-    let error =
-        update::rollback(&stack, &server, &mut someone, Some(Database::Restore)).unwrap_err();
+    let error = update::rollback(&stack, &server, &mut someone, Some(RESTORE)).unwrap_err();
     assert!(matches!(error, UpdateError::Refused), "{error}");
     assert_eq!(*server.running.borrow(), "1.1");
 }
@@ -961,7 +1002,7 @@ fn a_stack_without_restore_steps_is_never_offered_a_restore() {
     let error = error.to_string();
     assert!(error.contains("--database keep"), "{error}");
     assert!(!error.contains("--database restore"), "{error}");
-    let error = update::rollback(&stack, &server, &mut yes(), Some(Database::Restore)).unwrap_err();
+    let error = update::rollback(&stack, &server, &mut yes(), Some(RESTORE)).unwrap_err();
     assert!(matches!(error, UpdateError::NothingBefore(_)), "{error}");
     assert_eq!(*server.running.borrow(), "1.1");
 

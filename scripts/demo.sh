@@ -179,7 +179,17 @@ orcargo 1 update 1.1.1 --yes
 expect "the migration ran" 1 "$(columns words)"
 expect "no health" 503 "$(curl --silent --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" || true)"
 orcargo 1 status
+
+say "a restore without a backup of what it loses"
+sql "INSERT INTO notes (words) VALUES ('fourth')"
+mv backup.sh backup.sh.kept
+orcargo 2 rollback --database restore --yes
+said "The database was not put back"
+expect "nothing changed" 1 "$(columns words)"
+expect "the version stays" 1.1.1 "$(version_setting)"
+mv backup.sh.kept backup.sh
 orcargo 0 rollback --database restore --yes
+expect "the newer note is in the backup" 1 "$(cat backups/manual-*.sql | grep -c fourth)"
 expect "version served" 1.1.0 "$(page /version)"
 expect "health" ok "$(page /health)"
 expect "the column is back" 1 "$(columns body)"

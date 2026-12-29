@@ -931,6 +931,45 @@ fn only_an_owner_who_gave_the_password_again_may_ask_for_a_removal_without_a_bac
 }
 
 #[test]
+fn only_an_owner_who_gave_the_password_again_may_put_a_database_back() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let restore =
+        json!({ "do": "rollback", "database": "restore", "without_backup": true }).to_string();
+    let order = |bearer: &str, body: &str| world.send("POST", "stacks/0/act", Some(bearer), body);
+    let otto = world.add(&ann, "otto", Operator);
+    let adam = world.add(&ann, "adam", Admin);
+    let (key, _) = world.key(&ann, Operator);
+    for who in [&otto.token, &adam.token, &key] {
+        // Written in another way it is the same order.
+        for body in [&restore, &restore.replace("restore", "r\\u0065store")] {
+            let reply = order(who, body);
+            assert_eq!(reply.status, 403, "{}", reply.body);
+        }
+    }
+    world.clock.fetch_add(3600, Ordering::SeqCst);
+    let reply = order(&ann.token, &restore);
+    assert_eq!(reply.json(), json!({ "needs": "confirm" }));
+    assert_eq!(Jobs::of(&world.folder.stack()).last().unwrap(), 0);
+
+    world.ok("POST", "me/confirm", &ann, &json!({ "password": PASSWORD }));
+    let reply = order(&ann.token, &restore);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let begun = Jobs::of(&world.folder.stack()).read(1).unwrap();
+    assert_eq!(begun.title, "Go back without a backup");
+}
+
+#[test]
+fn an_operator_still_goes_back_with_the_database_as_it_is() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let otto = world.add(&ann, "otto", Operator);
+    let keep = json!({ "do": "rollback", "database": "keep" }).to_string();
+    let reply = world.send("POST", "stacks/0/act", Some(&otto.token), &keep);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
+#[test]
 fn an_owner_who_gave_the_password_again_chooses_how_many_backups_stay() {
     let world = World::empty();
     let ann = world.owner("ann");

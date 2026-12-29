@@ -368,6 +368,7 @@ fn what_is_not_an_order_is_refused() {
             r#"{"do":"delete","name":"shop-app-1"}"#,
             r#"{"do":"update","version":"1.0; rm -rf /"}"#,
             r#"{"do":"rollback","database":"drop"}"#,
+            r#"{"do":"rollback","database":"keep","without_backup":true}"#,
             r#"{"do":"restart"}"#,
         ] {
             let refused = page("stacks/0/act", Some(order)).unwrap_err();
@@ -762,6 +763,10 @@ fn a_stack_without_a_backup_command_refuses_before_anything_begins() {
         let refused = page("stacks/0/act", Some(r#"{"do":"backup"}"#)).unwrap_err();
         assert_eq!(refused.status, StatusCode::CONFLICT);
         assert!(refused.message.contains("backup.command"));
+        let restore = r#"{"do":"rollback","database":"restore"}"#;
+        let refused = page("stacks/0/act", Some(restore)).unwrap_err();
+        assert_eq!(refused.status, StatusCode::CONFLICT);
+        assert!(refused.message.contains("without_backup"));
         assert_eq!(page("stacks/0/jobs", None).unwrap(), serde_json::json!([]));
         // An order names nothing of its own: no command, and no other field.
         for order in [

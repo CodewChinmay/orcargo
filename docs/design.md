@@ -113,6 +113,11 @@ What happens on a failure depends on **where** it fails:
 the database back as well loses every order placed since the backup. So Orcargo explains this and asks; it never decides
 it alone.
 
+**A restore first makes a backup of what it is about to lose,** with `backup.command`, after the question and before anything is written
+in the history as a change. Without a verified backup nothing changes, and the person must say `--without-backup` to go on. It is made again when
+an earlier try did not finish, because people may have used the stack since. What is written between that backup and the first restore step
+is in neither; where that matters, the backup command stops the application.
+
 This does not remove the downtime. Where old and new code must not use the same database at once, the application still
 stops during an update. What improves is that no step is forgotten and a failure has a clear next step.
 

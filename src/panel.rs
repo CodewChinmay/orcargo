@@ -955,6 +955,22 @@ impl<M: Machine + Sync> Ready<M> {
                 backup::BackupError::NoCommand.to_string(),
             ));
         }
+        if order.goes_without_backup() && !order.is_restore() {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "`without_backup` goes only with a restore",
+            ));
+        }
+        if order.is_restore()
+            && !order.goes_without_backup()
+            && backup::command(&self.stack).is_none()
+        {
+            return Err(refuse(
+                StatusCode::CONFLICT,
+                "no `backup.command` is set, so no backup can be made before the database is put back. \
+                 To restore all the same, confirm that there is none (`without_backup`)",
+            ));
+        }
         self.begin_order(launch, asker, &order)
     }
 
@@ -1062,6 +1078,11 @@ fn newest(lines: &[ProgramText]) -> (usize, Vec<Cow<'_, ProgramText>>) {
 }
 
 /// An order from its text. Only an object is one: a list would be read field by field.
+/// Whether a request to `act` asks to put a database back. What cannot be read is refused by `act` itself.
+pub(crate) fn asks_for_restore(body: &str) -> bool {
+    object::<Order>(body).is_some_and(|order| order.is_restore())
+}
+
 pub(crate) fn object<T: DeserializeOwned>(body: &str) -> Option<T> {
     let body = body.trim_start();
     body.starts_with('{')

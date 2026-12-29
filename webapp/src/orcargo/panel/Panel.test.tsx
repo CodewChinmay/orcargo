@@ -2089,6 +2089,30 @@ describe("the list and the page of a stack", () => {
     expect(button("Go back to 1.0…")).toBeTruthy();
     expect(button(/^Output of Update from 1.0 to 1.1/)).toBeTruthy();
   });
+
+  it("offers to put a database back to an owner only", async () => {
+    server["GET stacks"] = [{ ...STACK, can_restore: true, can_backup: true }];
+    server["GET stacks/3/history"] = {
+      attempts: [
+        {
+          kind: "update",
+          from: "1.0",
+          to: "1.1",
+          started: 100,
+          before: 105,
+          finished: 110,
+          ending: "failed",
+          message: "",
+        },
+      ],
+    };
+    await signedIn("operator", "#/stacks/3");
+    await waitFor(() => expect(button("Go back to 1.0…").disabled).toBe(false));
+    click("Go back to 1.0…");
+    expect(dialog().getByText(/Only an owner can do this/)).toBeTruthy();
+    expect(button("Go back, lose what is newer").disabled).toBe(true);
+    expect(button("Go back, keep the data").disabled).toBe(false);
+  });
 });
 
 describe("a panel under load", () => {

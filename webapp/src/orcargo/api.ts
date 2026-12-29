@@ -72,7 +72,7 @@ export interface History {
   last_backup?: Backup | null;
 }
 
-/** A backup made by `orcargo backup`, the page or the removal of an app. Times are seconds since 1970. */
+/** A backup made by `orcargo backup`, the page, a restore or the removal of an app. Times are seconds since 1970. */
 export interface Backup {
   started: number;
   finished: number;
@@ -93,7 +93,7 @@ export type Order =
   | { do: "start" | "stop" | "restart"; name: string }
   | { do: "start_all" | "stop_all" | "backup" }
   | { do: "update"; version: string }
-  | { do: "rollback"; database: "keep" | "restore" | null };
+  | { do: "rollback"; database: "keep" | "restore" | null; without_backup?: true };
 
 /** Orcargo answered, and said no. */
 export class Refused extends Error {

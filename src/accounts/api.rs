@@ -18,7 +18,7 @@ use crate::catalogue;
 use crate::http::{Endpoint, ForNobody, Vouched};
 use crate::image_app;
 use crate::machine::{Local, Machine};
-use crate::panel::{refuse, shown_to, unknown, Panel, Refusal};
+use crate::panel::{asks_for_restore, refuse, shown_to, unknown, Panel, Refusal};
 use crate::people::{
     AppCode, DeviceToken, KeyId, KeyName, LinkCode, Moment, Name, NewPassword, Password, PersonId,
     SessionId,
@@ -534,6 +534,25 @@ fn variable_refusal(error: variables::Error) -> Refusal {
         }
         _ => refuse(StatusCode::SERVICE_UNAVAILABLE, error.to_string()),
     }
+}
+
+/// Whether who asks may order this of a stack, beyond what the table of addresses says. Putting a database back
+/// loses what was written since, so it takes an owner who gave the password just now, and never a key. The page
+/// of `orcargo web` has no accounts: who holds its key can do the same in a terminal.
+pub(crate) fn may_order(
+    accounts: Option<&Arc<Accounts>>,
+    caller: &Caller,
+    path: &str,
+    body: &str,
+) -> Result<(), Refusal> {
+    let Some(accounts) = accounts else {
+        return Ok(());
+    };
+    if path.ends_with("/act") && asks_for_restore(body) {
+        let by = session(Some(caller))?;
+        accounts.change(|change, now| change.may_restore(by, now))?;
+    }
+    Ok(())
 }
 
 pub(super) fn session(caller: Option<&Caller>) -> Result<SessionId, Refusal> {

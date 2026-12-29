@@ -257,7 +257,7 @@ the list of stacks; a page of folders has no addresses.
 | `GET stacks/<id>/services` | admin | no | The services of the Compose file and their ports, to add an address |
 | `GET stacks`, `stacks/<id>/status`, `history`, `jobs`, `usage` | viewer | yes | As today, without text of programs for a viewer |
 | `GET stacks/<id>/check`, `logs`, `job` | operator | yes | As today |
-| `POST stacks/<id>/act`, `reply` | operator | yes | As today. `act` also takes `{"do": "backup"}`: see [the API](api.md#a-backup-from-the-page) |
+| `POST stacks/<id>/act`, `reply` | operator | yes | As today. Putting a database back (`rollback` with `restore`) takes an owner, no key, and a fresh confirmation. `act` also takes `{"do": "backup"}`: see [the API](api.md#a-backup-from-the-page) |
 
 **The number of a stack is given once and never used again.** It is not its place in the list, so a page that is behind cannot act on
 another stack.
