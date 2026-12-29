@@ -3,7 +3,9 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
-## Unreleased
+## [0.9.0] - 2026-12-29
+
+The logs of all services in one place, here or on a server, and more care with secrets and with servers that SSH does not know.
 
 **Before you upgrade:**
 
@@ -11,11 +13,14 @@ break something, and says so here.
   terminal, also when the SSH settings say `StrictHostKeyChecking no` or `accept-new`. A script needs the key in `known_hosts` first.
 - In a terminal too, `deploy` forwards no agent, display or port, and shares no connection that is open already. Where a server asks for a
   password or a code each time, it asks more often; a key in an SSH agent avoids that.
+- `orcargo logs --server` needs this version on the server too. `deploy` brings it along with `--program <file>`.
+- The database of the data folder did not change, so 0.8.0 can still open it.
 
 **New:**
 
 - `orcargo logs` shows what all services write, in one order and with the values of the env file hidden. It searches (`--find`, `--around`), starts
   at a time or at the last update (`--since`), follows through an update (`--follow`), and reads on the server from a laptop (`--server`).
+  See [reading the logs](https://github.com/faridlab/orcargo/blob/v0.9.0/docs/guide/good-to-know.md#reading-the-logs).
 - The panel can show the lines around each match in a log.
 - The screen **Commands** now has every command with its options. It says where to run each one, and whether it can change anything.
 
@@ -24,6 +29,7 @@ break something, and says so here.
 - An update to `1.1` was taken as running while the stack still ran `11.1`, or another version that contains the new number.
 - A secret of the env file is hidden also in base64, as in the header of a request, as part of an address, and inside JSON.
 - A login or a token inside `health.url` is no longer shown in reports, `--json`, the panel and alerts.
+- On a phone or tablet, the menu closed again when it was opened at the moment the page appeared.
 
 ## [0.8.0] - 2026-12-29
 

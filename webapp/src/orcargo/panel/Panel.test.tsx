@@ -602,6 +602,29 @@ describe("the menu and the roles", () => {
     expect(main.hasAttribute("inert")).toBe(false);
   });
 
+  it("keeps the menu open for who opens it as soon as the page is there", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const pressed = new Promise<void>((done) => {
+      const watch = new MutationObserver(() => {
+        const menu = document.querySelector<HTMLElement>('[aria-controls="menu"]');
+        if (!menu) return;
+        watch.disconnect();
+        // Without waiting for what React still does after the first drawing.
+        menu.click();
+        done();
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+    });
+    await signedIn("viewer", "#/stacks");
+    await pressed;
+    await act(async () => {});
+    expect(button("Menu").getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("starts with a way past the menu", async () => {
     await signedIn("viewer", "#/stacks");
     expect(document.querySelector("button, a")?.textContent).toBe("Skip to content");
