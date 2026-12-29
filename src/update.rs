@@ -27,6 +27,9 @@ use crate::{check, status};
 /// A new version must stay good this long, so one that starts and then crashes does not pass.
 const STEADY: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_secs(2);
+/// How often, and how far apart, a failed step has this program ask again whether Ctrl-C ended it: one second together.
+const LATE_ASKS: u32 = 20;
+const LATE_PAUSE: Duration = Duration::from_millis(50);
 
 /// Why a change did not start, or how it failed.
 #[derive(Debug, Error)]
@@ -389,6 +392,22 @@ impl<'a> Change<'a> {
         Ok(())
     }
 
+    /// Whether the person asked to stop during a step. A step that failed may have ended by the same signal
+    /// before this program took it down, so the word of it gets a moment to arrive.
+    fn was_stopped(&mut self, worked: bool) -> bool {
+        let mut left = if worked { 0 } else { LATE_ASKS };
+        loop {
+            if self.person.stopped() {
+                return true;
+            }
+            if left == 0 {
+                return false;
+            }
+            left -= 1;
+            self.machine.wait(LATE_PAUSE);
+        }
+    }
+
     /// Runs the steps and stops at the first failure.
     fn steps(&mut self, lines: &[String], version: &Version) -> Result<(), String> {
         let version = version.to_string();
@@ -422,7 +441,7 @@ impl<'a> Change<'a> {
                 },
             );
             // The step got the signal too, and may call that a success or a failure of its own.
-            if self.person.stopped() {
+            if self.was_stopped(matches!(result, Ok(true))) {
                 let reason = format!("`{shown}` was stopped with Ctrl-C");
                 return Err(self.with_repair(reason));
             }

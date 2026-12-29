@@ -559,6 +559,44 @@ fn every_failure_before_the_migration_starts_the_old_version_again() {
     }
 }
 
+/// Presses Ctrl-C during a step, of which the word arrives only after the step has ended.
+struct Hasty {
+    step_failed: bool,
+    asked: u32,
+}
+
+impl Person for Hasty {
+    fn show(&mut self, line: &str) {
+        self.step_failed |= line.contains("it broke");
+    }
+    fn agrees(&mut self, _: &str) -> bool {
+        true
+    }
+    fn stopped(&mut self) -> bool {
+        self.asked += u32::from(self.step_failed);
+        self.asked == 3
+    }
+}
+
+#[test]
+fn a_step_that_ends_before_the_word_of_ctrl_c_was_still_stopped_by_it() {
+    for (step, ending) in [("backup", Ending::Restored), ("migrate", Ending::Failed)] {
+        let server = Server::new();
+        *server.breaks.borrow_mut() = step;
+        let mut person = Hasty {
+            step_failed: false,
+            asked: 0,
+        };
+        let error =
+            update::update(&stack(), &server, &mut person, &"1.1".parse().unwrap()).unwrap_err();
+        assert!(
+            error.to_string().contains("was stopped with Ctrl-C"),
+            "{step}: {error}"
+        );
+        assert_eq!(last_ending(&server), Some(ending), "{step}");
+    }
+}
+
 const REVIEWED: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
 const OTHER: &str = "sha256:3333333333333333333333333333333333333333333333333333333333333333";
 
