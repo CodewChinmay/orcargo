@@ -24,12 +24,17 @@ case "$*" in
   "ps "*|"inspect "*) exit 1 ;;
   compose*" ps "*json*)
     runs=$(cat "$state/runs" 2>/dev/null)
-    [ -z "$runs" ] || printf '{"Name":"shop-app-1","Service":"app","Image":"shop:%s","State":"running"}\n' "$runs" ;;
+    [ -z "$runs" ] || printf '{"Name":"shop-app-1","Service":"app","Image":"shop:%s","State":"running"}\n' "$runs"
+    [ ! -e "$state/worker" ] || echo '{"Name":"shop-worker-1","Service":"worker","Image":"worker","State":"running"}' ;;
+  "stop shop-worker-1") ;;
+  "rm shop-worker-1") rm "$state/worker" ;;
   compose*"config --format json")
     if grep -q broken "$file"; then echo 'the Compose file is broken' >&2; exit 1; fi
-    printf '{"name":"shop","services":{"app":{"image":"shop:%s"}}}\n' "$version" ;;
+    worker=; if grep -q three "$file"; then worker=',"worker":{"image":"worker"}'; fi
+    printf '{"name":"shop","services":{"app":{"image":"shop:%s"}%s}}\n' "$version" "$worker" ;;
   compose*" up"*)
     printf '%s' "$version" > "$state/runs"
+    if grep -q three "$file"; then : > "$state/worker"; fi
     printf 'up %s with %s\n' "$version" "$(cat "$file")" >> "$state/done" ;;
 esac
 "#;
@@ -253,7 +258,8 @@ fn a_rollback_uses_the_files_of_the_version_it_goes_to() {
     assert!(!stale.exists());
 
     std::fs::remove_file(world.0.join("repo/compose.override.yaml")).unwrap();
-    world.write_release("true", "false", "three");
+    let up = "docker compose -f compose.yaml --env-file .env up";
+    world.write_release(up, "false", "three");
     world.put("repo/added", "new");
     world.tag("1.2.0");
     let output = world.deploy("1.2.0");
@@ -263,10 +269,13 @@ fn a_rollback_uses_the_files_of_the_version_it_goes_to() {
     // A file that the release no longer has is gone, and what nobody sent stays.
     assert!(!world.0.join("server/compose.override.yaml").exists());
     assert_eq!(world.read("server/data"), "of the app");
+    assert!(world.0.join("docker/worker").exists());
 
     let output = world.run("server", &["rollback", "--database", "keep"]);
     assert!(output.status.success(), "{}", said(&output));
     assert_eq!(world.live(), first);
+    // A service that only the newer version has does not go on beside the older one.
+    assert!(!world.0.join("docker/worker").exists());
     let done = world.read("docker/done");
     assert!(done.ends_with("up 1.1.0 with two\n"), "{done}");
 }

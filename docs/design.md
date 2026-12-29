@@ -148,7 +148,8 @@ stops during an update. What improves is that no step is forgotten and a failure
      after a crash the next change does so before anything else.
 - **Going back uses the files of the version it goes to.** The start in the history names the folder with the kept files
   (`.orcargo/<environment>/kept/<id>/`). Restoring the database runs with the newer files, which made the backup; then the files change
-  back, their settings are read, and the old version starts. After several tries that did not finish, the kept files are from before
+  back, their settings are read, containers of services that only the newer files have are removed (never volumes), and the old
+  version starts. After several tries that did not finish, the kept files are from before
   the first. An update that was not sent by `deploy` has no files to go back to, as before.
 - **The env file is never replaced, kept or removed** by a release, and a release may not bring files in `.orcargo/`.
 - **The new files are in their places while the check runs,** because the paths in a Compose file count from its folder. The lock is

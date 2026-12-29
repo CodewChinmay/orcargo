@@ -8,7 +8,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use crate::asker::Asker;
-use crate::compose;
+use crate::compose::{self, Container, Project};
 use crate::config::{self, Stack, UpdateConfig};
 use crate::files;
 use crate::gateway::way;
@@ -217,6 +217,9 @@ impl<'a> Change<'a> {
                 .map_err(|error| error.to_string())
                 .and_then(|()| self.start(version));
         };
+        // The earlier files do not know what only the newer ones have, so it is listed before.
+        let newer = compose::project(self.stack, self.machine)
+            .and_then(|now| Ok((now, compose::containers(self.stack, self.machine)?)));
         files::put_back(self.stack, id).map_err(|error| error.to_string())?;
         self.person
             .show(&format!("The files of {version} are back."));
@@ -228,7 +231,30 @@ impl<'a> Change<'a> {
         earlier.first = self.first;
         earlier.before = self.before;
         earlier.near = self.near;
+        let removed = newer.and_then(|(now, containers)| earlier.leave_out(&now, &containers));
+        if let Err(message) = removed {
+            let message = message_of(&earlier.settings, &message);
+            earlier.person.show(&format!(
+                "Services that only the newer version has may still run; look with `docker compose ps -a`: {message}"
+            ));
+        }
         earlier.go_back(version)
+    }
+
+    /// Removes the containers of services that the newer files had and these do not: they would go on with the
+    /// newer version on the same data, or hold a port that this one needs.
+    fn leave_out(&mut self, newer: &Project, containers: &[Container]) -> Result<(), String> {
+        let own = compose::project(self.stack, self.machine)?;
+        for container in containers {
+            let service = &container.service;
+            if newer.services.contains_key(service) && !own.services.contains_key(service) {
+                self.person.show(&format!(
+                    "Removing {service}, which this version does not have."
+                ));
+                compose::remove_container(self.machine, &container.name)?;
+            }
+        }
+        Ok(())
     }
 
     /// Has the gateway leave a network that Compose is about to make anew: with it there, `up`

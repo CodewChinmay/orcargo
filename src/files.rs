@@ -74,6 +74,8 @@ struct Switch {
     undo: String,
     /// The env file came along, as the server had none.
     env_file: Option<PathBuf>,
+    /// How many changes the history knew. With more of them, something else began in between.
+    changes: usize,
 }
 
 /// What [`recover`] found.
@@ -81,7 +83,7 @@ struct Switch {
 pub enum Recovered {
     /// No switch was open.
     Nothing,
-    /// The change had begun, so the new files stay.
+    /// This change or a later one had begun, so the files stay as they are.
     Settled,
     /// No change had begun, so the files from before are back.
     Undone,
@@ -113,6 +115,15 @@ impl Place {
 
     fn kept(&self, id: &DeploymentId) -> PathBuf {
         self.state.join("kept").join(id.as_str())
+    }
+
+    fn history(&self) -> Result<History, FilesError> {
+        let path = self.state.join("history.jsonl");
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(History::parse(&text)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(History::default()),
+            Err(error) => Err(at(&path)(error)),
+        }
     }
 
     fn deploys(&self) -> PathBuf {
@@ -180,6 +191,17 @@ fn is_there(path: &Path) -> Result<bool, FilesError> {
         }
         Err(error) => Err(at(path)(error)),
     }
+}
+
+/// Whether one of the folders on the way to a path is, for now, a file or a link that is listed too. What the
+/// path leads to then belongs to somebody else: it is neither read nor removed through that link.
+fn hidden(top: &Path, path: &str, listed: impl Fn(&str) -> bool) -> Result<bool, FilesError> {
+    for above in Path::new(path).ancestors().skip(1) {
+        if above.to_str().is_some_and(&listed) && is_there(&top.join(above))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether two files are the same, so that one which a container uses is not replaced for nothing.
@@ -336,7 +358,8 @@ impl Kept {
                 continue;
             }
             let live = place.folder.join(path);
-            let before = if is_there(&live)? {
+            let hidden = hidden(&place.folder, path, |above| paths.contains(above))?;
+            let before = if !hidden && is_there(&live)? {
                 copy(&live, &copies.join(path)).map_err(at(&live))?;
                 Before::File
             } else {
@@ -409,7 +432,8 @@ impl Incoming {
             }
             let changed = fs::metadata(&folder).and_then(|found| found.modified());
             let age = SystemTime::now().duration_since(changed.map_err(at(&folder))?);
-            if folder.ends_with(earlier.trim()) || age.is_ok_and(|age| age > FORGOTTEN) {
+            let name = folder.file_name().and_then(|name| name.to_str());
+            if name == Some(earlier.trim()) || age.is_ok_and(|age| age > FORGOTTEN) {
                 remove_folder(&folder)?;
             }
         }
@@ -449,10 +473,7 @@ impl Incoming {
         let mut coming = Vec::new();
         for path in &new {
             let live = place.folder.join(path);
-            if same(&arrived.join(path), &live).map_err(at(&live))? {
-                continue;
-            }
-            // A file can stand where the release has a folder.
+            // A file can stand where the release has a folder, and so can a link that an earlier one brought.
             for above in Path::new(path).ancestors().skip(1) {
                 let there = place.folder.join(above);
                 if let (false, true, Some(name)) =
@@ -461,7 +482,11 @@ impl Incoming {
                     gone.insert(name.to_owned());
                 }
             }
-            coming.push(path);
+            if hidden(&place.folder, path, |above| gone.contains(above))?
+                || !same(&arrived.join(path), &live).map_err(at(&live))?
+            {
+                coming.push(path);
+            }
         }
         let touched = gone.iter().chain(coming.iter().copied());
         let touched: BTreeSet<&str> = touched.map(String::as_str).collect();
@@ -479,20 +504,25 @@ impl Incoming {
         let settings = env_file
             .filter(|_| settings.exists())
             .map(|path| (settings, stack.path(path)))
-            .filter(|(_, live)| !live.exists());
+            // Also a link that leads nowhere is the choice of the server.
+            .filter(|(_, live)| fs::symlink_metadata(live).is_err());
         save(
             &place.marker(),
             &Switch {
                 files: self.id.clone(),
                 undo,
                 env_file: settings.as_ref().map(|(_, live)| live.clone()),
+                changes: place.history()?.attempts.len(),
             },
         )?;
         // Broken off from here on, both the old and the new files count as sent.
         save(&place.sent(), &sent.union(&new).collect::<BTreeSet<_>>())?;
         for path in &gone {
             let live = place.folder.join(path);
-            remove(&live).map_err(at(&live))?;
+            // Docker makes a folder where a file that it should mount is missing; that one stays.
+            if is_there(&live)? {
+                remove(&live).map_err(at(&live))?;
+            }
         }
         for path in coming {
             let live = place.folder.join(path);
@@ -564,7 +594,9 @@ fn put_back_from(place: &Place, folder: &Path) -> Result<(), FilesError> {
     // First what goes away: a folder can be in the place of a file.
     for (path, _) in nothing {
         let live = place.folder.join(path);
-        if is_there(&live)? {
+        // A link that is back already must not lead to a file of somebody else.
+        let back = |above: &str| kept.paths.get(above) == Some(&Before::File);
+        if !hidden(&place.folder, path, back)? && is_there(&live)? {
             remove(&live).map_err(at(&live))?;
         }
     }
@@ -588,15 +620,19 @@ pub fn recover(stack: &Stack) -> Result<Recovered, FilesError> {
     let Some(switch) = read::<Switch>(&place.marker())? else {
         return Ok(Recovered::Nothing);
     };
-    let path = place.state.join("history.jsonl");
-    let history = match fs::read_to_string(&path) {
-        Ok(text) => History::parse(&text),
-        Err(error) if error.kind() == ErrorKind::NotFound => History::default(),
-        Err(error) => return Err(at(&path)(error)),
-    };
-    let last = history.attempts.last().and_then(|last| last.files.as_ref());
-    if last == Some(&switch.files) {
+    let attempts = place.history()?.attempts;
+    if attempts
+        .iter()
+        .any(|attempt| attempt.files.as_ref() == Some(&switch.files))
+    {
         settle_at(&place, &switch.files)?;
+        return Ok(Recovered::Settled);
+    }
+    if attempts.len() > switch.changes {
+        // An older Orcargo does not know of the switch and changed the stack with the files as they were.
+        // Taking files back now would pull them from under the version that runs.
+        let marker = place.marker();
+        remove(&marker).map_err(at(&marker))?;
         return Ok(Recovered::Settled);
     }
     let kept = place.kept(&switch.files);

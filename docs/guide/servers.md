@@ -33,6 +33,7 @@ It looks at the server, says what it will do, and asks. Then:
 `--follow` reads the deployment log for the selected environment. If the first deployment has not started yet, run
 `orcargo deploy <version> --first` for that environment.
 
+- **Give every environment its own `folder`.** Two in one folder would replace each other's files.
 - **Prepare the server first:** Docker, SSH with a key, the firewall, DNS, and `docker login` for a private registry. The user needs
   to write in `folder` and to use Docker. Images come from your registry; Orcargo does not build or send them.
 - **`--program` sends Orcargo itself,** to `.orcargo/` on the server. It must be built for the server; without it, the server needs
@@ -43,7 +44,8 @@ It looks at the server, says what it will do, and asks. Then:
   failed can be tried again.
 - **All files change at once, or none.** When something is missing, the check finds a problem, or another change runs, the server
   keeps the files it has. When the update fails before the migration, the old version starts again with its own files.
-- **`orcargo rollback` brings the files back too,** so the old version starts with its own Compose file and steps. A file you edited on
+- **`orcargo rollback` brings the files back too,** so the old version starts with its own Compose file and steps. Containers of
+  services that only the newer version has are removed; volumes stay. A file you edited on
   the server is replaced by a release, and comes back in the same way. This holds for versions that `deploy` sent.
 - **A failed update shows its choices.** Run those commands on the server, in `folder`; an Orcargo that came with `--program` is
   `./.orcargo/orcargo` there.

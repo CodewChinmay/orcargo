@@ -74,10 +74,12 @@ pub enum DeployError {
     #[error("{0}. Nothing was sent")]
     Busy(&'static str),
     /// It stopped while the work was being started, so nobody here knows whether it began.
-    #[error("{reason}. Sending changed nothing that is used in {folder}. `orcargo deploy --follow` shows whether the work began there")]
+    #[error("{reason}. Sending changed nothing that is used in {folder}. The server calls this deployment {deployment}; when `orcargo deploy --follow` names it, the work was started there")]
     AfterSending {
         /// What went wrong.
         reason: Box<DeployError>,
+        /// Its number there.
+        deployment: String,
         /// The folder on the server.
         folder: String,
     },
@@ -698,6 +700,7 @@ impl<'a> Server<'a> {
         person.stage(Stage::Start);
         self.start(action, &review, &deployment)
             .map_err(|error| DeployError::AfterSending {
+                deployment: deployment.clone(),
                 reason: Box::new(error),
                 folder: self.folder.to_owned(),
             })?;
@@ -915,10 +918,11 @@ impl<'a> Server<'a> {
              \"$program\" --version >/dev/null || exit 1\n\
              set -- --release {deployment}{expected}\n\
              \"$program\" {action} {version} \"$@\" --help >/dev/null 2>&1 || {{ echo {too_old} >&2; exit 1; }}\n\
-             (umask 077; : > {arrival}/log) || exit 1\n\
+             (umask 077; : > {arrival}/log && echo {deployment} > {deploys}/started) || exit 1\n\
              setsid sh -c {work} \"$program\" \"$@\" > {arrival}/log 2>&1 < /dev/null &\n\
              echo $! > {arrival}/pid",
             too_old = quoted(TOO_OLD),
+            deploys = self.deploys(),
             work = quoted(&work),
         );
         self.must(&self.remote(&script), "starting on the server")
@@ -941,9 +945,15 @@ impl<'a> Server<'a> {
         let folder = quoted(self.folder);
         let deploys = self.deploys();
         let number = deployment.map_or_else(
-            || format!("$(cat {deploys}/latest 2>/dev/null)"),
+            || format!("$(cat {deploys}/started 2>/dev/null)"),
             str::to_owned,
         );
+        // Somebody who only looks must see which deployment it is: it can be an earlier one.
+        let name = if deployment.is_none() {
+            "echo \"The last deployment started there is $number.\"\n"
+        } else {
+            ""
+        };
         let script = format!(
             "[ -d {folder} ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
              cd {folder} || exit 1\n\
@@ -953,6 +963,7 @@ impl<'a> Server<'a> {
              {ALIVE}\
              ended() {{ tail -n 1 \"$at/log\" | grep -q '^{END}'; }}\n\
              echo '{FOLLOW}ready'\n\
+             {name}\
              tail -n +1 -f \"$at/log\" & tail=$!\n\
              trap 'kill $tail 2>/dev/null' EXIT; trap 'exit 1' HUP TERM PIPE\n\
              while ! ended && alive \"$at\" \"$number\" && kill -0 $tail 2>/dev/null; do sleep 1; done\n\

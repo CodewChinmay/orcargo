@@ -17,6 +17,8 @@ break something, and says so here.
 - The files of a release change all at once or not at all. A connection that breaks, a check that finds a problem, settings that the
   server cannot read, and another change that runs each leave the server with the files it had.
 - `orcargo rollback`, and going back by itself after an early failure, bring back the files of the old version, not only its number.
+  Containers of services that only the newer version has are removed; volumes stay.
+- `orcargo deploy --follow` names the deployment that it shows.
 - A deployment is no longer refused because another program has the process number of an earlier one, and no longer begins beside
   one that another user of the server started.
 

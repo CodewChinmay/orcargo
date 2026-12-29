@@ -199,3 +199,71 @@ fn a_release_brings_no_files_of_orcargo_itself() {
     assert!(matches!(error, Err(FilesError::Release(_))));
     assert_eq!(server.live(), "");
 }
+
+#[test]
+fn what_a_link_leads_to_is_neither_read_nor_changed() {
+    for text in ["same", "other"] {
+        let server = Server::new(&format!("link-{text}"));
+        let outside = Server::new(&format!("outside-{text}"));
+        outside.put("a", "same");
+        let incoming = server.sent(ONE, &[]);
+        symlink(&outside.0, incoming.arrived().join("files/conf")).unwrap();
+        let stack = incoming.stack().unwrap();
+        incoming.place(&stack, None).unwrap();
+        server.began(ONE);
+        recover(&stack).unwrap();
+        assert!(server.0.join("conf").is_symlink());
+
+        for _ in 0..2 {
+            server.place(TWO, &[("conf/a", text)], None);
+            assert_eq!(server.live(), format!("conf/a={text} "));
+            assert_eq!(recover(&stack).unwrap(), Recovered::Undone);
+            assert!(server.0.join("conf").is_symlink());
+        }
+        server.place(TWO, &[("conf/a", text)], None);
+        server.began(TWO);
+        recover(&stack).unwrap();
+        for _ in 0..2 {
+            put_back(&stack, &id(TWO)).unwrap();
+            assert!(server.0.join("conf").is_symlink());
+            assert_eq!(fs::read_to_string(outside.0.join("a")).unwrap(), "same");
+        }
+    }
+}
+
+#[test]
+fn files_are_not_taken_from_under_a_change_that_came_later() {
+    let server = Server::new("later");
+    server.put("compose.yaml", "old");
+    let stack = server.place(ONE, &[("compose.yaml", "one")], None);
+    // An Orcargo that knows nothing of the open switch.
+    server.put(
+        ".orcargo/production/history.jsonl",
+        r#"{"event":"started","time":1,"kind":"update","from":"1.0","to":"1.1","first":1,"before":null}"#,
+    );
+    assert_eq!(recover(&stack).unwrap(), Recovered::Settled);
+    assert_eq!(server.live(), "compose.yaml=one ");
+    assert_eq!(recover(&stack).unwrap(), Recovered::Nothing);
+}
+
+#[test]
+fn what_the_server_made_itself_stops_no_release() {
+    let server = Server::new("own-things");
+    server.place(ONE, &[("mounted", "one")], None);
+    server.began(ONE);
+    fs::remove_file(server.0.join("mounted")).unwrap();
+    server.put("mounted/inside", "of docker");
+    symlink("/nowhere/env", server.0.join(".env")).unwrap();
+    server.put(&format!(".orcargo/production/deploy/{TWO}/env"), "KEY=x");
+    // Another release is still arriving, and none was the latest yet.
+    server.sent(THREE, &[]);
+    let incoming = server.sent(TWO, &[("new", "two")]);
+    incoming.announce().unwrap();
+    assert!(server.sent(THREE, &[]).arrived().exists());
+    let stack = incoming.stack().unwrap();
+    recover(&stack).unwrap();
+    incoming.place(&stack, None).unwrap();
+    assert!(server.0.join("mounted/inside").exists());
+    recover(&stack).unwrap();
+    assert!(server.0.join(".env").is_symlink());
+}
