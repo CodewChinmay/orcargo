@@ -19,6 +19,7 @@ use crate::config::Stack;
 use crate::history::History;
 use crate::machine::Machine;
 use crate::probe::{self, message_of};
+use crate::report::fit;
 use crate::settings::Settings;
 use crate::store::Number;
 use crate::text::ProgramText;
@@ -621,9 +622,24 @@ impl Image {
 }
 
 impl Usage {
-    /// The look as text for a terminal.
+    /// The look as text for a terminal of `width` columns: long names lose their middle, and no
+    /// line is longer than that.
+    #[must_use]
+    pub fn terminal_text(&self, width: Option<usize>) -> String {
+        let text = self.written(width);
+        match width {
+            Some(width) => fit::hang(&text, width),
+            None => text,
+        }
+    }
+
+    /// The look as text for a pipe or a file.
     #[must_use]
     pub fn text(&self) -> String {
+        self.written(None)
+    }
+
+    fn written(&self, width: Option<usize>) -> String {
         let mut text = String::new();
         // Writing to a string cannot fail.
         let _ = match (&self.disk, &self.disk_problem) {
@@ -641,11 +657,15 @@ impl Usage {
                 why.as_deref().unwrap_or_default()
             ),
         };
+        let took = match self.took {
+            0 => "less than a second".to_owned(),
+            1 => "1 second".to_owned(),
+            seconds => format!("{seconds} seconds"),
+        };
         let _ = writeln!(
             text,
-            "\nDocker, as it was at {} (measured in {} seconds)",
-            utc(self.looked),
-            self.took
+            "\nDocker, as it was at {} (measured in {took})",
+            utc(self.looked)
         );
         match (&self.docker, &self.docker_problem) {
             (Some(docker), _) => {
@@ -677,7 +697,7 @@ impl Usage {
                 let _ = writeln!(text, "  unknown. {}", why.as_deref().unwrap_or_default());
             }
         }
-        self.images_text(&mut text);
+        self.images_text(&mut text, width);
         for stack in &self.stacks_not_read {
             let _ = writeln!(
                 text,
@@ -689,7 +709,7 @@ impl Usage {
     }
 
     /// The part about the images that no container uses.
-    fn images_text(&self, text: &mut String) {
+    fn images_text(&self, text: &mut String, width: Option<usize>) {
         match (&self.unused_images, &self.images_problem) {
             (Some(images), _) if images.is_empty() => {
                 text.push_str("\nEvery image is used by a container.\n");
@@ -697,7 +717,7 @@ impl Usage {
             (Some(images), _) => {
                 let _ = writeln!(
                     text,
-                    "\nImages that no container uses, the largest first ({}):\n  {:>12}{:>12}  image",
+                    "\nImages that no container uses, the largest first ({}):\n  {:>12}{:>14}  image",
                     images.len(),
                     "size",
                     "only its own"
@@ -709,9 +729,14 @@ impl Usage {
                     } else {
                         names.join(", ")
                     };
+                    // The name starts in column 30, after the sizes.
+                    let name = match width {
+                        Some(width) => fit::shorten(&name, width.saturating_sub(30).max(30)),
+                        None => name,
+                    };
                     let _ = writeln!(
                         text,
-                        "  {:>12}{:>12}  {name}\n  {:24}  {}",
+                        "  {:>12}{:>14}  {name}\n  {:26}  {}",
                         human(image.size),
                         human(image.unique),
                         "",
@@ -1141,5 +1166,31 @@ not json
         assert!(text.contains("without a name, 0123456789ab"), "{text}");
         assert!(text.contains("not of a stack in the list"), "{text}");
         assert!(!text.to_lowercase().contains("safe"), "{text}");
+        assert!(
+            text.contains("        size  only its own  image\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_look_that_took_no_time_or_one_second_is_said_in_words() {
+        let said = |took| {
+            Usage {
+                took,
+                ..usage(1_800_000_000)
+            }
+            .text()
+        };
+        assert!(
+            said(0).contains("(measured in less than a second)"),
+            "{}",
+            said(0)
+        );
+        assert!(said(1).contains("(measured in 1 second)"), "{}", said(1));
+        assert!(
+            said(17).contains("(measured in 17 seconds)"),
+            "{}",
+            said(17)
+        );
     }
 }

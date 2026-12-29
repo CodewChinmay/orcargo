@@ -4,6 +4,8 @@
 - **Exit codes:** 0 when all is well, 1 when something must be fixed or a change failed, 2 when Orcargo could not
   run or did not begin a change. When the check before `update` or `install` finds something to fix, nothing is
   changed and the code is 1.
+- **Reports fit the terminal.** Long names are shortened in the middle there. To read or keep the whole of them, send
+  the report to a file or a pipe, or use `--json`.
 - **Your settings stay private.** Orcargo shows the names of settings, not their values, except the version. In messages
   of other programs it replaces the values of the env file by `[hidden]`. Not replaced: values shorter than four
   characters, and plain lowercase words such as `redis`, unless the name of the setting sounds secret (`KEY`, `PASSWORD`,
