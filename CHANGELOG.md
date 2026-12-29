@@ -3,6 +3,23 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
+## Unreleased
+
+**Before you upgrade:**
+
+- **Breaking:** `orcargo deploy` needs this version on the server too. With an older one there it stops before it sends anything; add
+  `--program <file>` once to bring the newer one along.
+- **Breaking:** a file that `deploy` sent earlier and that is no longer in git is now removed on the server. One that `deploy` never
+  sent stays, and so does the env file.
+
+**Deployments**
+
+- The files of a release change all at once or not at all. A connection that breaks, a check that finds a problem, settings that the
+  server cannot read, and another change that runs each leave the server with the files it had.
+- `orcargo rollback`, and going back by itself after an early failure, bring back the files of the old version, not only its number.
+- A deployment is no longer refused because another program has the process number of an earlier one, and no longer begins beside
+  one that another user of the server started.
+
 ## [0.7.0] - 2026-12-27
 
 Apps from the panel, backups you can order and test, and a panel that is easier to read.

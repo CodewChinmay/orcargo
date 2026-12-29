@@ -138,7 +138,25 @@ stops during an update. What improves is that no step is forgotten and a failure
   `before_migrate` and before `migrate`: a difference is then a failure before the database could change. The remaining gap: a later step
   that fetches by name can bring another image, and an older Orcargo does not compare. Both are found after the deployment, not prevented.
 - **The steps, the backup and the services come from the git tag,** not from the working copy.
-- **After files were sent, no message says that nothing was changed.** The files of the release stay in the folder.
+- **A release changes the server as a whole or not at all** (`src/files.rs`). It arrives in a folder of its own,
+  `.orcargo/<environment>/deploy/<id>/`, and each part ends with a mark, so a cut connection or a `git archive` that failed
+  halfway is noticed. The program of the server then does the rest, with the hidden `--release <id>`:
+  1. It reads the settings of the release where they arrived. What it cannot read never gets into its place.
+  2. It takes the lock of a change, keeps every file it will touch, and writes down that a switch is open (`switch.json`).
+  3. It puts the files into their places, and removes those that only the release before was sent with (`sent.json`).
+  4. It checks and begins. Only the start in the history makes the switch count: until then a failure puts the old files back, and
+     after a crash the next change does so before anything else.
+- **Going back uses the files of the version it goes to.** The start in the history names the folder with the kept files
+  (`.orcargo/<environment>/kept/<id>/`). Restoring the database runs with the newer files, which made the backup; then the files change
+  back, their settings are read, and the old version starts. After several tries that did not finish, the kept files are from before
+  the first. An update that was not sent by `deploy` has no files to go back to, as before.
+- **The env file is never replaced, kept or removed** by a release, and a release may not bring files in `.orcargo/`.
+- **The new files are in their places while the check runs,** because the paths in a Compose file count from its folder. The lock is
+  held meanwhile; only a command that someone starts by hand at that moment would see them.
+- **An Orcargo that cannot do this gets no files.** The review says so, and `--program` sends one that can. It gets its place only when
+  its first change began.
+- **Whether a deployment still runs is asked by its number,** which is in the command of its process. The number of a process
+  alone can belong to another program after a restart.
 - **One stack, one server.** Several servers, building images, DNS and firewalls stay out.
 
 ## Watching production
