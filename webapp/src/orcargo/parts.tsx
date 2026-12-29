@@ -275,9 +275,9 @@ export function Lines({ label, children }: { label: string; children: ReactNode 
 
 /**
  * A moment that the API gives in seconds since 1970, in the time of this computer and on 24 hours: with the day
- * when it is not today, and the year when it is not this one.
+ * when it is not today, and the year when it is not this one; `exact` also gives the seconds.
  */
-export function moment(seconds: number): string {
+export function moment(seconds: number, exact = false): string {
   const at = new Date(seconds * 1000);
   const now = new Date();
   const year = at.getFullYear() !== now.getFullYear();
@@ -287,16 +287,17 @@ export function moment(seconds: number): string {
     ...(year ? { year: "numeric" } : {}),
     hour: "2-digit",
     minute: "2-digit",
+    ...(exact ? { second: "2-digit" } : {}),
     hourCycle: "h23",
   });
 }
 
 /** The same with the exact moment in UTC, as the terminal and the files write it, when it is pointed at. */
-export function When({ at }: { at: number }) {
+export function When({ at, seconds }: { at: number; seconds?: boolean }) {
   const exact = new Date(at * 1000).toISOString();
   return (
     <time dateTime={exact} title={`${exact.slice(0, 19).replace("T", " ")} UTC`}>
-      {moment(at)}
+      {moment(at, seconds)}
     </time>
   );
 }

@@ -1159,11 +1159,24 @@ h1.brand {
 .line time {
   flex: none;
   color: var(--bb-text);
+  white-space: nowrap;
 }
 .line span {
   min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* Where a date leaves the words too little room, they go under it. */
+.line:not([data-long]) {
+  flex-wrap: wrap;
+}
+.line:not([data-long]) span {
+  flex: 1 1 12rem;
+}
+/* A line that is not to be wrapped: the box scrolls sideways. */
+.line[data-long] span {
+  flex: none;
+  white-space: pre;
 }
 .output {
   margin: 0;
@@ -1210,6 +1223,7 @@ h1.brand {
 .keyForm > form,
 .keyForm > div:not(.actions),
 .keyForm > ol {
+  box-sizing: border-box;
   width: 100%;
 }
 .keyForm form > .button[data-tone="main"],

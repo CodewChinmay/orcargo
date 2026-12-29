@@ -33,6 +33,9 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
 
 ## Answers that come in parts
 
+- `GET stacks/<n>/logs?name=<container>` gives the last 500 lines of that container, oldest first:
+  `[{"time": "<as Docker writes it, in UTC>", "text": "..."}]`. `&lines=<number>` asks for another number, from 1 to 2000; anything
+  else is refused with `400`. Fewer lines than asked means that there are no more.
 - `GET stacks/<n>/history` gives `{"attempts": [...], "next": <number or null>}`: the newest 50 changes, oldest first. When
   `next` is a number, `?before=<next>` gives the 50 before them.
 - `GET stacks/<n>/job` gives the newest lines that fit in 256 KiB, from the number asked for with `after=` on. `left_out` says

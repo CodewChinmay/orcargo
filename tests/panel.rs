@@ -31,6 +31,8 @@ struct Docker {
     panics: AtomicBool,
     /// The steps of the settings file work.
     steps_work: AtomicBool,
+    /// Every time a log was asked for.
+    read_logs: Mutex<Vec<String>>,
 }
 
 impl Docker {
@@ -84,6 +86,7 @@ impl Machine for Shared {
             ));
         }
         if line.starts_with("docker logs") {
+            self.0.read_logs.lock().unwrap().push(line);
             return Ok(Output {
                 success: true,
                 stdout: "2026-12-25T10:00:01.000000000Z first\n2026-12-25T10:00:03.000000000Z key is topsecret1\n".to_owned(),
@@ -309,6 +312,26 @@ fn a_log_is_in_order_and_without_secrets() {
             let refused = page(&format!("stacks/0/logs?name={other}"), None).unwrap_err();
             assert_eq!(refused.status, StatusCode::NOT_FOUND, "{other}");
         }
+    });
+}
+
+#[test]
+fn a_log_gives_as_many_lines_as_asked_within_a_bound() {
+    let docker = Arc::<Docker>::default();
+    with_page("log-lines", &docker, |page| {
+        for more in ["", "&lines=1000", "&lines=2000"] {
+            page(&format!("stacks/0/logs?name=shop-app-1{more}"), None).unwrap();
+        }
+        for wrong in ["0", "2001", "-1", "+500", "all", "", "99999999999999999999"] {
+            let path = format!("stacks/0/logs?name=shop-app-1&lines={wrong}");
+            let refused = page(&path, None).unwrap_err();
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{wrong}");
+            assert_eq!(refused.message, "lines is a number from 1 to 2000");
+        }
+        let asked: Vec<String> = ["500", "1000", "2000"]
+            .map(|lines| format!("docker logs --timestamps --tail {lines} shop-app-1"))
+            .into();
+        assert_eq!(*docker.read_logs.lock().unwrap(), asked);
     });
 }
 

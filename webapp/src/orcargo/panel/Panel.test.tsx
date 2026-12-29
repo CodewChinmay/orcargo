@@ -440,6 +440,101 @@ describe("a link", () => {
   });
 });
 
+describe("a form of a link that was left before it was sent", () => {
+  const AGAIN = "Open your link again";
+  beforeEach(() => sessionStorage.clear());
+
+  /** What the browser does on a reload: the page starts anew, in the same tab. */
+  const reload = () => {
+    cleanup();
+    forgetArrival();
+    render(<Root />);
+  };
+  const open = async (hash: string) => {
+    history.replaceState(null, "", `/${hash}`);
+    takeCode();
+    render(<Root />);
+    await screen.findByLabelText("Password");
+  };
+  const send = (button: string) => {
+    type("Password", "a long password");
+    type("Password, once more", "a long password");
+    click(button);
+  };
+
+  it("says to open the first account's link again, and keeps no code", async () => {
+    server["GET hello"] = { mode: "people", setup: true };
+    server["POST link/look"] = { kind: "first_owner", name: null, role: "owner" };
+    await open("#setup=s3cret");
+    reload();
+    await screen.findByText(AGAIN);
+    screen.getByRole("heading", { name: "Nobody has an account yet" });
+    expect(JSON.stringify([{ ...sessionStorage }, { ...localStorage }])).not.toContain("s3cret");
+  });
+
+  it("says nothing of a link to who never had one", async () => {
+    server["GET hello"] = { mode: "people", setup: true };
+    render(<Root />);
+    await screen.findByRole("heading", { name: "Nobody has an account yet" });
+    expect(screen.queryByText(AGAIN)).toBeNull();
+  });
+
+  it("says it at sign-in after an invitation or a reset", async () => {
+    server["POST link/look"] = { kind: "invitation", name: "vic", role: "viewer" };
+    await open("#link=xyz");
+    reload();
+    await screen.findByRole("button", { name: "Sign in" });
+    screen.getByText(AGAIN);
+  });
+
+  it("does not say it of the first link once there is an account", async () => {
+    server["POST link/look"] = { kind: "first_owner", name: null, role: "owner" };
+    await open("#setup=abc");
+    reload();
+    await screen.findByRole("button", { name: "Sign in" });
+    expect(screen.queryByText(AGAIN)).toBeNull();
+  });
+
+  it("forgets it once the form was sent", async () => {
+    server["POST link/look"] = { kind: "invitation", name: "vic", role: "viewer" };
+    server["POST link"] = { token: "s2", device: "d2" };
+    server["GET me"] = me("viewer");
+    await open("#link=xyz");
+    send("Save and sign in");
+    await screen.findByRole("navigation", { name: "Menu" });
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("forgets it when the link turns out bad", async () => {
+    server["POST link/look"] = refused(410, "this link does not work any more");
+    history.replaceState(null, "", "/#link=old");
+    takeCode();
+    render(<Root />);
+    await screen.findByRole("heading", { name: "This link does not work" });
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("keeps it when the program refused the form, so the link is unused", async () => {
+    server["POST link/look"] = { kind: "invitation", name: "vic", role: "viewer" };
+    server["POST link"] = refused(400, "that password is too common");
+    await open("#link=xyz");
+    send("Save and sign in");
+    await screen.findByText("That password is too common.");
+    expect(sessionStorage.length).toBe(1);
+  });
+
+  it("forgets it when no answer came back, because the link may be used", async () => {
+    server["POST link/look"] = { kind: "invitation", name: "vic", role: "viewer" };
+    server["POST link"] = () => {
+      throw new TypeError("no answer");
+    };
+    await open("#link=xyz");
+    send("Save and sign in");
+    await waitFor(() => expect(sent("POST link")).not.toHaveLength(0));
+    expect(sessionStorage.length).toBe(0);
+  });
+});
+
 describe("the menu and the roles", () => {
   it.each([
     ["viewer", false],

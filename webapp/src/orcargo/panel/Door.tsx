@@ -4,7 +4,7 @@ import { answerOf, type Method, Refused, request } from "../api";
 import { Logo } from "../Logo";
 import s from "../page.module.css";
 import { Button } from "../parts";
-import type { Arrival } from "./arrival";
+import { type Arrival, dropUnsent, keepUnsent, unsentLink } from "./arrival";
 import { CodeField, Field, NewPasswordFields, Problem, useSending } from "./fields";
 import {
   deviceToken,
@@ -25,6 +25,15 @@ function Busy({ is }: { is: boolean }) {
       The panel is busy. Trying again…
     </p>
   ) : null;
+}
+
+/** After a reload: the code is gone from this page, and the link can still be opened. */
+function LeftForm() {
+  return (
+    <Callout role="status" title="Open your link again">
+      The form was not sent, so the link was not used here.
+    </Callout>
+  );
 }
 
 /** One form in the middle of the page, before anybody is signed in. */
@@ -59,6 +68,7 @@ export function SignIn({ ended, onIn }: { ended: boolean; onIn: () => void }) {
           Sign in again to go on where you were.
         </Callout>
       ) : null}
+      {unsentLink() === "link" ? <LeftForm /> : null}
       <form
         className={s.form}
         onSubmit={sending.submit(async () => {
@@ -117,10 +127,20 @@ export function SignIn({ ended, onIn }: { ended: boolean; onIn: () => void }) {
 export function NoAccountYet() {
   return (
     <Door title="Nobody has an account yet">
-      <p>
-        On the machine where Orcargo runs, run <code>orcargo setup-link</code> and open the link
-        that it shows. It makes the account of the owner.
-      </p>
+      {unsentLink() === "setup" ? (
+        <>
+          <LeftForm />
+          <p>
+            If it does not work any more, run <code>orcargo setup-link</code> on the machine for a
+            new one.
+          </p>
+        </>
+      ) : (
+        <p>
+          On the machine where Orcargo runs, run <code>orcargo setup-link</code> and open the link
+          that it shows. It makes the account of the owner.
+        </p>
+      )}
     </Door>
   );
 }
@@ -163,8 +183,10 @@ export function Arrive({
       .then((found) => !gone && setLook(found))
       .catch((error) => {
         if (gone) return;
-        if (error instanceof Refused && error.status === 410) setDead(true);
-        else setUnread(signInProblem(error));
+        if (error instanceof Refused && error.status === 410) {
+          dropUnsent();
+          setDead(true);
+        } else setUnread(signInProblem(error));
       });
     return () => {
       gone = true;
@@ -233,6 +255,8 @@ export function Arrive({
       <form
         className={s.form}
         onSubmit={sending.submit(async () => {
+          // Without an answer nobody knows whether the link was used, so nothing is said of it then.
+          dropUnsent();
           try {
             keepSession(
               await whileBusy(
@@ -248,6 +272,8 @@ export function Arrive({
               setDead(true);
               return;
             }
+            // A refusal leaves the link as it was. After a fault of the program that is not known.
+            if (error instanceof Refused && error.status !== 500) keepUnsent(arrival.kind);
             throw error;
           }
           onIn();

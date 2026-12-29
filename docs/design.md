@@ -310,7 +310,7 @@ work: one page for the stacks of a machine, where a person sees a problem and do
 | A person wants to | The page | Proven by |
 |---|---|---|
 | see what is wrong | Services, machine, application; what is old or was not checked never looks good | `App.test.tsx`, `tests/panel.rs` |
-| find out why | The log of a service, followed and filtered | `a_log_is_in_order_and_without_secrets` |
+| find out why | The log of a service: followed or paused, filtered, copied, up to 2000 lines | `a_log_is_in_order_and_without_secrets` |
 | get it working | Start, stop, restart; nothing starts while an update is unfinished | `nothing_starts_by_hand_while_an_update_is_unfinished` |
 | bring a new version | The same code as `orcargo update`, line by line, with its question | `an_update_asks_first_and_only_the_right_answer_counts` |
 | get out of a failed update | Go back, and choose what happens to the database | A walk on a throwaway stack |

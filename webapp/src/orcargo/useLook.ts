@@ -16,9 +16,10 @@ const QUIET = 3;
 
 /**
  * Asks now and every `every` milliseconds while the page is in view. One question at a time; asking `again` during
- * a question asks once more after it, so what is shown is never from before that click.
+ * a question asks once more after it, so what is shown is never from before that click. While `paused` nothing is
+ * asked and what was seen stays, also when an answer was on its way.
  */
-export function useLook<T>(ask: () => Promise<T>, every: number | null): Look<T> {
+export function useLook<T>(ask: () => Promise<T>, every: number | null, paused = false): Look<T> {
   const [look, setLook] = useState<Omit<Look<T>, "again">>({
     seen: null,
     problem: null,
@@ -78,6 +79,7 @@ export function useLook<T>(ask: () => Promise<T>, every: number | null): Look<T>
   }, []);
 
   useEffect(() => {
+    if (paused) return;
     gone.current = false;
     busy.current = false;
     const inView = () => {
@@ -92,7 +94,7 @@ export function useLook<T>(ask: () => Promise<T>, every: number | null): Look<T>
       clearTimeout(later.current);
       document.removeEventListener("visibilitychange", inView);
     };
-  }, [run, every]);
+  }, [run, every, paused]);
 
   return { ...look, again: () => void run() };
 }
