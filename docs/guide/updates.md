@@ -37,7 +37,10 @@ What happens after a failure depends on where it is:
 **Going back changes the code, not the data.** After a migration you choose:
 
 - `orcargo rollback --database keep` starts the old version on the database as it is now.
-- `orcargo rollback --database restore` runs your `restore_database` steps first. Everything written since the
+- `orcargo rollback --database restore` makes a backup with `backup.command`, then runs your `restore_database` steps. When the
+  backup cannot be made, nothing is changed. `--without-backup` restores all the same, for a database that is too broken for a
+  backup; what is newer is then gone for good. In the panel only an owner can order a restore, with the password given again.
+  Everything written since the
   migration began is lost, so Orcargo asks, also with `confirm: false`. Only `--yes` skips the question.
   Without `restore_database` steps this choice is not offered: put the data back yourself first when the old version
   needs it.
@@ -47,6 +50,8 @@ What your steps must get right:
 - **The backup belongs to an update.** Every step gets `ORCARGO_UPDATE`, a number that names the update. Use it in the
   name of a dump or restore point, and leave that alone when it is there already: an update tried again after a failed
   migration keeps its number, and a new dump would hold the changed database.
+- **`backup.command` must not write over the file that a restore needs.** Before a restore it runs without `ORCARGO_UPDATE`, so give
+  the file a name of its own then, such as the time.
 - **Make it after the application stopped,** or what was written in between is lost in a restore. `ORCARGO_BEFORE` holds
   the moment just before the migration, such as `2026-12-25 10:00:00+00`; it is empty until then. `ORCARGO_VERSION`
   holds the version.

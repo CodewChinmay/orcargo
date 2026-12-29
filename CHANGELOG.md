@@ -12,6 +12,11 @@ break something, and says so here.
 - **Breaking:** a file that `deploy` sent earlier and that is no longer in git is now removed on the server. One that `deploy` never
   sent stays, and so does the env file.
 
+- **Breaking:** `orcargo rollback --database restore` first makes a backup with `backup.command`. Without that setting it is refused;
+  set it, or add `--without-backup`. The command runs without `ORCARGO_UPDATE` then and must not write over the backup of the update.
+- **Breaking:** in the panel only an owner who gave the password again can put a database back. An operator or a key gets `403`; going back
+  with the database as it is stays open to them.
+
 **Deployments**
 
 - The files of a release change all at once or not at all. A connection that breaks, a check that finds a problem, settings that the

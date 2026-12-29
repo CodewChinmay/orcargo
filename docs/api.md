@@ -55,6 +55,15 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
   means that no such backup is written down, **not** that there is no backup: one made by an update or by a timer of the
   system is not in it. The line `backup` of `GET stacks/<n>/status` asks the stack itself how old its newest backup is.
 
+## Putting a database back from the page
+
+- `POST stacks/<n>/act` with `{"do": "rollback", "database": "restore"}` makes a backup first and changes nothing when that fails.
+  It takes an **owner who gave the password again**: a key and every other role get `403`, and an owner `{"needs":"confirm"}` when
+  the password was given too long ago. `"database": "keep"` and `null` stay open to an operator and a key of one.
+- Without a backup command it is refused with `409`, unless the request has `"without_backup": true`. That word is taken for a stack with
+  one too, for when the backup fails, and with anything but a restore it is `400`. The change is then named `Go back without a backup`.
+- The page of `orcargo web` has no accounts: who holds its key may order it.
+
 ## Before signing in
 
 ### `GET hello`
