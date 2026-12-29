@@ -288,7 +288,9 @@ export const api = {
   usage: (stack: number) => ask<Usage[]>(`stacks/${stack}/usage`),
   history: (stack: number, before?: number) =>
     ask<History>(`stacks/${stack}/history${before === undefined ? "" : `?before=${before}`}`),
-  logs: (stack: number, name: string) => ask<LogLine[]>(`stacks/${stack}/logs?name=${name}`),
+  /** The last `lines` lines, at most 2000. */
+  logs: (stack: number, name: string, lines: number) =>
+    ask<LogLine[]>(`stacks/${stack}/logs?name=${name}&lines=${lines}`),
   jobs: (stack: number) => ask<JobHead[]>(`stacks/${stack}/jobs`),
   /** One change, or the last one without an `id`. */
   job: (stack: number, after: number, id?: number) =>
