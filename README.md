@@ -85,8 +85,9 @@ write there. `ORCARGO_VERSION=0.9.0` before `sh` takes that version.
 curl -fsSL https://raw.githubusercontent.com/faridlab/orcargo/main/scripts/install.sh | sh
 ```
 
-Every file of a release was built by GitHub from its tag. With the GitHub command you can check that:
-`gh attestation verify <file> --repo faridlab/orcargo`. The Linux program runs on any Linux of its processor.
+GitHub builds every file of a release from its tag. With the GitHub command you can check that:
+`gh attestation verify <file> --repo faridlab/orcargo`. Only 0.9.0 was built on a maintainer's Mac from its tag, so it has checksums
+but no such proof. The Linux program runs on any Linux of its processor.
 
 For an existing binary, see [Check and apply an Orcargo upgrade](docs/guide/upgrading.md).
 
