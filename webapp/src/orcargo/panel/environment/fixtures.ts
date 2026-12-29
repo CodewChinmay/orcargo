@@ -244,7 +244,7 @@ export function failedInstallTimeline(now: number): Timeline {
           address: null,
           folder: "~/projects/shop",
           loses_since: null,
-          note: "Read why app did not become healthy, repair it, then install again. The files of the release are already in the folder on the server.",
+          note: "Read why app did not become healthy, repair it, then install again.",
         },
       ],
     },
