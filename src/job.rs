@@ -86,6 +86,9 @@ pub enum ChangeOrder {
     Rollback {
         /// What happens to a database that may have changed.
         database: Option<Choice>,
+        /// The person accepts that no backup is made before a restore.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        without_backup: bool,
     },
 }
 
@@ -108,6 +111,28 @@ impl Order {
         matches!(self, Self::Change(ChangeOrder::Backup {}))
     }
 
+    /// Whether it puts the database back, which loses what is newer.
+    pub(crate) const fn is_restore(&self) -> bool {
+        matches!(
+            self,
+            Self::Change(ChangeOrder::Rollback {
+                database: Some(Choice::Restore),
+                ..
+            })
+        )
+    }
+
+    /// Whether it asks to go without the backup before it.
+    pub(crate) const fn goes_without_backup(&self) -> bool {
+        matches!(
+            self,
+            Self::Change(ChangeOrder::Rollback {
+                without_backup: true,
+                ..
+            })
+        )
+    }
+
     pub(crate) const fn is_deploy(&self) -> bool {
         matches!(self, Self::Change(ChangeOrder::Deploy { .. }))
     }
@@ -123,7 +148,14 @@ impl Order {
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Deploy { version, .. }) => deployment(version),
-            Self::Change(ChangeOrder::Rollback { .. }) => "Go back".to_owned(),
+            Self::Change(ChangeOrder::Rollback {
+                without_backup: false,
+                ..
+            }) => "Go back".to_owned(),
+            Self::Change(ChangeOrder::Rollback {
+                without_backup: true,
+                ..
+            }) => "Go back without a backup".to_owned(),
             Self::Change(ChangeOrder::RemoveApp {
                 without_backup: false,
                 ..
@@ -184,10 +216,14 @@ impl Order {
                     })
                     .map_err(|error| error.to_string())
             }
-            Self::Change(ChangeOrder::Rollback { database }) => {
+            Self::Change(ChangeOrder::Rollback {
+                database,
+                without_backup,
+            }) => {
+                let without_backup = *without_backup;
                 let database = database.map(|choice| match choice {
                     Choice::Keep => Database::Keep,
-                    Choice::Restore => Database::Restore,
+                    Choice::Restore => Database::Restore { without_backup },
                 });
                 update::rollback(stack, machine, person, database)
                     .map_err(|error| error.to_string())

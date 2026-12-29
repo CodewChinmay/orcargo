@@ -8,6 +8,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use crate::asker::Asker;
+use crate::backup;
 use crate::compose::{self, Container, Project};
 use crate::config::{self, Stack, UpdateConfig};
 use crate::files;
@@ -77,6 +78,10 @@ pub enum UpdateError {
     /// The person said no.
     #[error("nothing was changed")]
     Refused,
+    /// The database stays as it is, because what it holds now could not be kept first.
+    #[error("there is no backup of the database as it is now: {0}. The database was not put back and the version is the same. \
+             Fix the backup, or accept with `--without-backup` that everything newer is lost for good")]
+    NoBackup(String),
     /// It failed, and the old version runs again.
     #[error("{reason}\n\nThe database was not changed. Version {version} runs again.")]
     Restored {
@@ -90,13 +95,19 @@ pub enum UpdateError {
     Failed(String),
 }
 
+/// Why no backup can be made before a restore.
+const NO_COMMAND: &str = "no `backup.command` is set";
+
 /// What to do with the database when going back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Database {
     /// Start the old version on the database as it is now.
     Keep,
-    /// Put the database back first. Everything written since then is lost.
-    Restore,
+    /// Put the database back first. Everything written since then is lost, so a backup is made before.
+    Restore {
+        /// The person accepts that no backup is made, as when the database is too broken for one.
+        without_backup: bool,
+    },
 }
 
 /// The digest that the image of one service must have, from the review of a deployment.
@@ -760,7 +771,7 @@ fn stuck(change: &Change, from: &Version, reason: &str) -> Result<UpdateError, H
         )
     } else {
         format!(
-            "3. orcargo rollback --database restore   The database goes back to {moment} first;\n     \
+            "3. orcargo rollback --database restore   After a backup, the database goes back to {moment};\n     \
              everything written since then is lost."
         )
     };
@@ -787,7 +798,7 @@ fn choices(stack: &Stack, to: &Version, moment: &str) -> String {
         "The update may have changed the database, and going back changes the code, not the data. Choose:\n  \
          orcargo rollback --database keep      {to} starts on the database as it is now.\n                                         \
          Only when {to} can work with it, or after you put the database back yourself.\n  \
-         orcargo rollback --database restore   The database goes back to {moment} first;\n                                         \
+         orcargo rollback --database restore   After a backup, the database goes back to {moment};\n                                         \
          everything written since then is lost."
     )
 }
@@ -802,6 +813,42 @@ fn still_kept(change: &Change, to: &Version) -> Result<(), UpdateError> {
             "the files of {to} are not kept here any more: {error}. Nothing was changed. Deploy {to} again from the machine with its git tag"
         ))
     })
+}
+
+/// What the person has to agree to before going back.
+fn question(stack: &Stack, database: Database, moment: &str) -> Result<String, UpdateError> {
+    let Database::Restore { without_backup } = database else {
+        return Ok("The stack may stop for a moment. Go on?".to_owned());
+    };
+    if stack.settings.rollback.restore_database.is_empty() {
+        return Err(UpdateError::NothingBefore(format!(
+            "no `rollback.restore_database` steps are set; put the database back to {moment} by hand, \
+             then run `orcargo rollback --database keep`"
+        )));
+    }
+    let lost = format!("verything written to the database since {moment} will be LOST");
+    if without_backup {
+        Ok(format!("E{lost}, and NO backup of it is made. Go on?"))
+    } else if backup::command(stack).is_some() {
+        Ok(format!("A backup is made first. Then e{lost}. Go on?"))
+    } else {
+        Err(UpdateError::NoBackup(NO_COMMAND.to_owned()))
+    }
+}
+
+/// Keeps what a restore is about to throw away. Also when an earlier try made a backup already: people may
+/// have used the stack since then.
+fn back_up_first(change: &mut Change) -> Result<(), UpdateError> {
+    change
+        .person
+        .show("\nMaking a backup of the database as it is now.");
+    let by = change.person.asker();
+    let made = backup::under_lock(change.stack, change.machine, by, false)
+        .map_err(|error| UpdateError::NoBackup(error.to_string()))?;
+    change
+        .person
+        .show(&format!("Backup made at {}.", utc(made)));
+    Ok(())
 }
 
 /// Brings the stack back to the version before the last update.
@@ -857,7 +904,7 @@ pub fn rollback(
         stack.name, stack.environment
     ));
     let database = match (last.before.is_some(), database) {
-        (false, Some(Database::Restore)) => {
+        (false, Some(Database::Restore { .. })) => {
             return Err(nothing(
                 "the update never reached the database, so there is nothing to put back; run `orcargo rollback`",
             ));
@@ -867,21 +914,19 @@ pub fn rollback(
         (true, None) => return Err(UpdateError::Failed(choices(stack, &to, &moment))),
     };
     let restore = &stack.settings.rollback.restore_database;
-    let question = if database == Database::Restore {
-        if restore.is_empty() {
-            return Err(nothing(&format!(
-                "no `rollback.restore_database` steps are set; put the database back to {moment} by hand, \
-                 then run `orcargo rollback --database keep`"
-            )));
-        }
-        format!("Everything written to the database since {moment} will be LOST. Go on?")
-    } else {
-        "The stack may stop for a moment. Go on?".to_owned()
-    };
+    let question = question(stack, database, &moment)?;
     // Losing data is always asked, also where other changes are not.
-    let ask = stack.settings.confirm || database == Database::Restore;
+    let ask = stack.settings.confirm || matches!(database, Database::Restore { .. });
     if ask && !change.person.agrees(&question) {
         return Err(UpdateError::Refused);
+    }
+    if matches!(
+        database,
+        Database::Restore {
+            without_backup: false
+        }
+    ) {
+        back_up_first(&mut change)?;
     }
 
     change.begin(&Event::Started {
@@ -895,7 +940,7 @@ pub fn rollback(
         deployment: None,
         files: change.files.clone(),
     })?;
-    let steps: &[String] = if database == Database::Restore {
+    let steps: &[String] = if matches!(database, Database::Restore { .. }) {
         restore
     } else {
         &[]

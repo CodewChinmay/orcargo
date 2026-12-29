@@ -122,6 +122,9 @@ enum Command {
         /// What to do with a database the update may have changed
         #[arg(long, value_enum)]
         database: Option<DatabaseChoice>,
+        /// Restore also when no backup can be made first; everything newer is lost for good
+        #[arg(long, requires = "database")]
+        without_backup: bool,
         #[command(flatten)]
         options: Act,
     },
@@ -279,15 +282,18 @@ enum ListAction {
 enum DatabaseChoice {
     /// Start the old version on the database as it is now
     Keep,
-    /// Put the database back first; everything written since the update is lost
+    /// Make a backup, then put the database back; everything written since the update is lost
     Restore,
 }
 
-impl From<DatabaseChoice> for Database {
-    fn from(choice: DatabaseChoice) -> Self {
-        match choice {
-            DatabaseChoice::Keep => Self::Keep,
-            DatabaseChoice::Restore => Self::Restore,
+impl DatabaseChoice {
+    fn with(self, without_backup: bool) -> anyhow::Result<Database> {
+        match self {
+            Self::Restore => Ok(Database::Restore { without_backup }),
+            Self::Keep if without_backup => {
+                anyhow::bail!("--without-backup goes only with --database restore")
+            }
+            Self::Keep => Ok(Database::Keep),
         }
     }
 }
@@ -416,6 +422,19 @@ fn changed(result: Result<(), UpdateError>) -> anyhow::Result<ExitCode> {
         }
         Err(error) => Err(error.into()),
     }
+}
+
+fn roll_back(
+    options: &Act,
+    database: Option<DatabaseChoice>,
+    without_backup: bool,
+) -> anyhow::Result<ExitCode> {
+    let database = database
+        .map(|choice| choice.with(without_backup))
+        .transpose()?;
+    change(options, |stack, machine, terminal| {
+        update::rollback(stack, machine, terminal, database)
+    })
 }
 
 fn deployment_id(text: &str) -> Result<DeploymentId, &'static str> {
@@ -1411,9 +1430,11 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         } => change_to(&options, sent, |stack, machine, terminal, release| {
             update::update_to(stack, machine, terminal, &version, release)
         }),
-        Command::Rollback { database, options } => change(&options, |stack, machine, terminal| {
-            update::rollback(stack, machine, terminal, database.map(Into::into))
-        }),
+        Command::Rollback {
+            database,
+            without_backup,
+            options,
+        } => roll_back(&options, database, without_backup),
         Command::Install {
             version,
             sent,

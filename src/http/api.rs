@@ -143,13 +143,17 @@ where
         let path = uri.path().strip_prefix(BASE).unwrap_or_default();
         let query = uri.query().unwrap_or_default();
         let answer = match (endpoint, &caller) {
-            (Endpoint::Stacks, Some(caller)) => served.panel.answer(Ask {
-                caller,
-                method: method.as_str(),
-                path,
-                query,
-                body: &body,
-            }),
+            (Endpoint::Stacks, Some(caller)) => {
+                accounts::may_order(served.accounts.as_ref(), caller, path, &body).and_then(|()| {
+                    served.panel.answer(Ask {
+                        caller,
+                        method: method.as_str(),
+                        path,
+                        query,
+                        body: &body,
+                    })
+                })
+            }
             _ => accounts::answer(
                 served.accounts.as_ref(),
                 &served.panel,
