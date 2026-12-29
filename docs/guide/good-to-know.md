@@ -9,7 +9,10 @@
 - **Your settings stay private.** Orcargo shows the names of settings, not their values, except the version. In messages
   of other programs it replaces the values of the env file by `[hidden]`. Not replaced: values shorter than four
   characters, and plain lowercase words such as `redis`, unless the name of the setting sounds secret (`KEY`, `PASSWORD`,
-  `TOKEN` and the like). Without an `env_file` it uses the `.env` beside the Compose file.
+  `TOKEN` and the like). The base64 form of a value, its form in an address (`%2F`) and in JSON are replaced too. A secret that is
+  not in the env file, or that a program encrypts, compresses or cuts, is not found, so read the output of your own commands before you share it.
+  Without an `env_file` it uses the `.env` beside the Compose file.
+- **A health address may hold a login or a token.** Reports show `https://[hidden]@…` and `?[hidden]` in their place.
 - **An override file counts.** `compose.override.yaml` beside a Compose file with a standard name is used, as Compose
   itself does.
 - **Services without a health check** show as `no check`; in the panel such a stack reads "Running", not "Good". Add a `healthcheck` in your Compose file to do better.

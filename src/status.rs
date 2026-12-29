@@ -134,7 +134,7 @@ pub fn running(
     }
     let health = &stack.settings.health;
     if let Some(url) = &health.url {
-        findings.push(probe::address(machine, url));
+        findings.push(probe::address(machine, settings, url));
     }
     if let Some(line) = &health.command {
         findings.push(probe::command(machine, settings, "application", line));

@@ -161,8 +161,37 @@ pub fn command(machine: &dyn Machine, settings: &Settings, label: &str, line: &s
     }
 }
 
+/// An address as it may be shown: without a login and without what follows `?`, which can hold a token.
+fn shown_address(url: &str) -> String {
+    let (place, query) = url
+        .split_once('?')
+        .map_or((url, ""), |(place, _)| (place, "?[hidden]"));
+    let (scheme, rest) = place.split_once("://").unwrap_or(("", place));
+    let (host, path) = rest.split_at(rest.find(['/', '#']).unwrap_or(rest.len()));
+    match host.rsplit_once('@') {
+        Some((_, host)) => format!("{scheme}://[hidden]@{host}{path}{query}"),
+        None => format!("{place}{query}"),
+    }
+}
+
+/// What `curl` says about an address, without the parts that [`shown_address`] leaves out.
+fn said_of_address(settings: &Settings, url: &str, said: &str) -> String {
+    let (place, query) = url.split_once('?').unwrap_or((url, ""));
+    let rest = place.split_once("://").map_or(place, |(_, rest)| rest);
+    let host = rest.split('/').next().unwrap_or(rest);
+    let login = host.rsplit_once('@').map_or("", |(login, _)| login);
+    let password = login.split_once(':').map_or("", |(_, password)| password);
+    let said = [login, password, query]
+        .iter()
+        .filter(|part| !part.is_empty())
+        .fold(said.replace(url, &shown_address(url)), |said, part| {
+            said.replace(part, "[hidden]")
+        });
+    message_of(settings, &said)
+}
+
 /// Asks a web address; it is good when the answer is a success code.
-pub fn address(machine: &dyn Machine, url: &str) -> Finding {
+pub fn address(machine: &dyn Machine, settings: &Settings, url: &str) -> Finding {
     let args = [
         "--silent",
         "--show-error",
@@ -178,21 +207,25 @@ pub fn address(machine: &dyn Machine, url: &str) -> Finding {
         url,
     ];
     let label = "address";
+    let shown = shown_address(url);
     match machine.run("curl", &args, QUICK) {
         Ok(output) if output.success && output.stdout.starts_with('2') => Finding::new(
             label,
             Outcome::Ok,
-            format!("{url} answers {}", output.stdout),
+            format!("{shown} answers {}", output.stdout),
         ),
         Ok(output) if output.success => Finding::new(
             label,
             Outcome::Fail,
-            format!("{url} answers {}", output.stdout),
+            format!("{shown} answers {}", output.stdout),
         ),
         Ok(output) => Finding::new(
             label,
             Outcome::Fail,
-            format!("{url} does not answer: {}", output.stderr.trim()),
+            format!(
+                "{shown} does not answer: {}",
+                said_of_address(settings, url, &output.stderr)
+            ),
         ),
         Err(error @ crate::machine::RunError::Missing(_)) => {
             Finding::new(label, Outcome::Unknown, error.to_string())
