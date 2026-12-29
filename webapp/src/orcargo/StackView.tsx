@@ -581,7 +581,13 @@ function BackupCard({
             </strong>{" "}
             <span className={s.quiet}>
               {last.by ? `Asked for by ${who(last.by)}. ` : ""}
-              It took {took < 90 ? `${took} s` : `${Math.round(took / 60)} min`}.
+              It took{" "}
+              {took < 1
+                ? "less than a second"
+                : took < 90
+                  ? `${took} s`
+                  : `${Math.round(took / 60)} min`}
+              .
             </span>
           </p>
         ) : last === null && stack.can_backup ? (

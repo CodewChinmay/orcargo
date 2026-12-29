@@ -26,6 +26,11 @@ break something, and says so here.
 - Ctrl-C during `update`, `install` and `rollback` no longer ends Orcargo without a word. The step that runs is stopped, the end is written
   into the history, and Orcargo says how things stand: before the database could change the old version starts again, after that you
   get the same choices as after a failure. A third Ctrl-C ends it at once.
+- In a terminal, `--help` and the reports of `status`, `check`, `config`, `history`, `stacks` and `disk` fit its width, and long names
+  of stacks and containers are shortened in the middle. What goes into a pipe or a file, and `--json`, is not fitted.
+- In a terminal, `history` and the check before `update` and `install` look like the other reports.
+- The help says that exit code 1 also covers a change that its check stopped before anything was changed.
+- Wording: "1 service", "1 second", "1 entry", and the heading "only its own" of `disk` stands apart from "size".
 
 **The panel**
 
