@@ -69,7 +69,10 @@ pub fn run(stack: &Stack, machine: &dyn Machine) -> Report {
             findings.push(Finding::new(
                 "compose file",
                 Outcome::Ok,
-                format!("valid, {number} services"),
+                format!(
+                    "valid, {number} service{}",
+                    if number == 1 { "" } else { "s" }
+                ),
             ));
             findings.extend(match compose::containers(stack, machine) {
                 Ok(containers) => ports(&project, &containers, machine),
