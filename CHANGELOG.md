@@ -12,6 +12,13 @@ break something, and says so here.
 - In a terminal too, `deploy` forwards no agent, display or port, and shares no connection that is open already. Where a server asks for a
   password or a code each time, it asks more often; a key in an SSH agent avoids that.
 
+**New:**
+
+- `orcargo logs` shows what all services write, in one order and with the values of the env file hidden. It searches (`--find`, `--around`), starts
+  at a time or at the last update (`--since`), follows through an update (`--follow`), and reads on the server from a laptop (`--server`).
+- The panel can show the lines around each match in a log.
+- The screen **Commands** now has every command with its options. It says where to run each one, and whether it can change anything.
+
 **Fixed:**
 
 - An update to `1.1` was taken as running while the stack still ran `11.1`, or another version that contains the new number.

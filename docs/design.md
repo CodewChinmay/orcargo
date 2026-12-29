@@ -57,6 +57,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo install <version>` | The first start on a new server | Yes | 2 |
 | `orcargo deploy <version>` | From a laptop: sends the files of a version, and installs or updates on the server | Yes | 2 |
 | `orcargo history` | Which version ran when, and how each update ended. `--server` asks the server of an environment, adds the deployments from here and says how to recover | No | 2 |
+| `orcargo logs` | What the services write, merged by time, with the values of the env file hidden: search with lines around a match, from a time or the last update on, followed through an update. `--server` reads them on the server, which hides them before they leave it | No | |
 | `orcargo disk` | What uses the disk of the machine: Docker's totals and the images no container uses. It removes nothing | No | |
 | `orcargo export`, `orcargo plan` | Export the declared stack inventory and compare it with a saved snapshot | No | |
 | `orcargo backup` | Runs the backup command under the update lock and records the result | Writes a backup | 5 |
@@ -66,7 +67,8 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo web` | The same in a browser, with start, stop, restart, logs, update and rollback | Yes | 4 |
 
 Every reading command also has `--json`, and exits with code 1 when something must be fixed. The web page and Metaphor
-use those same answers, so there is one source of truth.
+use those same answers, so there is one source of truth. `orcargo logs --json` gives one object for each line, and code 0 also when
+no line fits.
 
 In a terminal, `status`, `check`, `config`, `history`, `stacks`, `disk` and `--help` fit its width: a long name of
 a stack or a container is shortened in the middle, and what does not fit goes on under itself; words are never left out. A table that has no room
