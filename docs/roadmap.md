@@ -152,7 +152,20 @@ Also in this release, beside the plan:
 - [x] **5.14** The network of an app with an address goes with the app: the gateway leaves it first, when nothing else is in
   it. `gateway`
 
-## 0.8.0: your code, built
+## 0.8.0: deployments you can trust, and a calmer panel
+
+This release came before the builds that were planned as 0.8.0; the milestones after it moved up by one.
+
+- [x] **5.15** A review of a release before it is sent, and an approval that holds for that review only. `core` `page`
+- [x] **5.16** One history of the server and of the deployments started elsewhere, and a page for each environment. `core` `page`
+- [x] **5.17** The files of a release change all at once or not at all, and going back brings the earlier ones. `core`
+- [x] **5.18** A backup before a database is put back, which only an owner may order in the panel. `core` `server`
+- [x] **5.19** A deployment needs something that can prove the application healthy. `core`
+- [x] **5.20** Ctrl-C ends a change in order, and says how things stand. `core`
+- [x] **5.21** A page that is honest about its age and about missing checks, and works on a tablet and with the keyboard. `page`
+  *Missing:* a walk on a real server, a screen reader, and other browsers than Chrome.
+
+## 0.9.0: your code, built
 
 - [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
   on a small machine; a newer request takes the place of one that waits. `build`
@@ -175,19 +188,19 @@ Also in this release, beside the plan:
 - [ ] **6.10** Connect GitHub with one click, and choose repositories from a list. `build`
 - [ ] **6.11** New app, build output as it happens, and versions on the page. `page`
 
-## 0.9.0: backup and restore, complete
+## 0.10.0: backup and restore, complete
 
 - [ ] **7.1** Backups on a schedule; one that fails or is missed is an alert. `core`
 - [ ] **7.2** The list of moments you can go back to, in the terminal and on the page. `core`
 - [ ] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
-  *Built for catalogue apps in 0.7.0, as a command. The result is not kept yet, and `status` does not show it.*
+  *Built for catalogue apps in 0.7.0, as a command. Since 0.8.0 the history keeps the result; `status` does not show it.*
   *Proof:* the demo restores into a second container, and a broken backup is reported.
 - [ ] **7.4** `orcargo restore`, outside a rollback. It backs up first, and the person types the name of the app. `core`
   *Proof:* write a row, back up, write another, restore: the second row is gone, and the history says so.
 - [ ] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
 - [ ] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
 
-## 0.10.0: daily work and trouble
+## 0.11.0: daily work and trouble
 
 - [ ] **8.1** Named tasks of an app, such as clearing a cache, from the terminal and the page; also at fixed times. `core`
 - [ ] **8.2** Alerts by webhook and email, beside Telegram; a message when a change ends. `core`
@@ -198,7 +211,7 @@ Also in this release, beside the plan:
 - [ ] **8.6** A restart from the page ends when the service is healthy, or says that it is not. `core`
 - [ ] **8.7** Protect an app with a password, or open it to some addresses only. `gateway`
 
-## 0.11.0: reach
+## 0.12.0: reach
 
 - [ ] **9.1** `orcargo open <server>` opens the tunnel and the panel. `server`
 - [ ] **9.2** The panel under a public name: only by choice, through the gateway, on a name no app can take, with the second

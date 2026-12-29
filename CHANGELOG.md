@@ -3,7 +3,9 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
-## Unreleased
+## [0.8.0] - 2026-12-29
+
+Deployments you review first and that take their place as a whole, a restore that keeps what it replaces, and a calmer panel.
 
 **Before you upgrade:**
 
@@ -11,29 +13,38 @@ break something, and says so here.
   `--program <file>` once to bring the newer one along.
 - **Breaking:** a file that `deploy` sent earlier and that is no longer in git is now removed on the server. One that `deploy` never
   sent stays, and so does the env file.
-
 - **Breaking:** `orcargo rollback --database restore` first makes a backup with `backup.command`. Without that setting it is refused;
   set it, or add `--without-backup`. The command runs without `ORCARGO_UPDATE` then and must not write over the backup of the update.
 - **Breaking:** in the panel only an owner who gave the password again can put a database back. An operator or a key gets `403`; going back
   with the database as it is stays open to them.
-
 - **Breaking:** `orcargo deploy` refuses a release that nothing can prove healthy: no `health.url`, no `health.command`, and no
   `healthcheck` in the Compose file on a service that runs the version. Add one, or set `health.required: false`. An older Orcargo does
   not know that setting, so bring the newer one to the server first.
 - A version that runs without such proof is now written down as "not verified" instead of as a success like any other, for `update`,
   `install` and `rollback` too, and for apps made in the panel. `health.required: true` refuses it everywhere.
+- The database of the data folder did not change, so 0.7.0 can still open it.
 
-- Ctrl-C during `update`, `install` and `rollback` no longer ends Orcargo without a word. The step that runs is stopped, the end is written
-  into the history, and Orcargo says how things stand: before the database could change the old version starts again, after that you
-  get the same choices as after a failure. A third Ctrl-C ends it at once.
-- In a terminal, `--help` and the reports of `status`, `check`, `config`, `history`, `stacks` and `disk` fit its width, and long names
-  of stacks and containers are shortened in the middle. What goes into a pipe or a file, and `--json`, is not fitted.
-- In a terminal, `history` and the check before `update` and `install` look like the other reports.
-- The help says that exit code 1 also covers a change that its check stopped before anything was changed.
-- Wording: "1 service", "1 second", "1 entry", and the heading "only its own" of `disk` stands apart from "size".
+**Deployments**
+
+- `orcargo deploy --review` shows what a release would bring, and changes nothing on the server: the images and their digests, what changes in
+  the Compose file, the steps, and what could not be checked. Every `deploy` shows it before it asks. `--approve <id>` deploys only
+  while everything is still as in that review. See [what a review tells](https://github.com/faridlab/orcargo/blob/v0.8.0/docs/guide/servers.md#what-a-review-tells).
+- A deployment stops before the migration when an image on the server is not the reviewed one.
+- `orcargo history --server` shows the history of the server and the deployments started from your computer as one, with the ways to
+  go on after a failure. See [what happened on the server](https://github.com/faridlab/orcargo/blob/v0.8.0/docs/guide/workspace.md#see-what-happened-on-the-server).
+- Each environment on a server has a page in the workspace panel: its services, releases with their review, every attempt with its
+  stages, and the ways back. It connects to the server only when you ask.
+- The files of a release change all at once or not at all. A connection that breaks, a check that finds a problem, settings that the
+  server cannot read, and another change that runs each leave the server with the files it had.
+- `orcargo rollback`, and going back by itself after an early failure, bring back the files of the old version, not only its number.
+  Containers of services that only the newer version has are removed; volumes stay.
+- `orcargo deploy --follow` names the deployment that it shows.
+- A deployment is no longer refused because another program has the process number of an earlier one, and no longer begins beside
+  one that another user of the server started.
 
 **The panel**
 
+- **Commands** in the menu searches the commands of the terminal and leads to the screens that go with them.
 - A stack where everything runs and nothing is wrong reads "Running", with what has no check, and stands with the good ones without being called good. "Not checked"
   is only for what could not be asked. `status --json` marks a finding that nothing is set for with `no_check`.
 - A panel that stops answering is noticed within seconds: the page says that it may be out of date, and its buttons go off.
@@ -53,15 +64,21 @@ break something, and says so here.
   be filled in with the environments of its stacks. Only admins and owners can choose "People and sign-ins" in the activity.
 - The text of a stack in the list and of a service stays readable on a tablet and in a half-width window.
 
-**Deployments**
+**In the terminal**
 
-- The files of a release change all at once or not at all. A connection that breaks, a check that finds a problem, settings that the
-  server cannot read, and another change that runs each leave the server with the files it had.
-- `orcargo rollback`, and going back by itself after an early failure, bring back the files of the old version, not only its number.
-  Containers of services that only the newer version has are removed; volumes stay.
-- `orcargo deploy --follow` names the deployment that it shows.
-- A deployment is no longer refused because another program has the process number of an earlier one, and no longer begins beside
-  one that another user of the server started.
+- Ctrl-C during `update`, `install` and `rollback` no longer ends Orcargo without a word. The step that runs is stopped, the end is written
+  into the history, and Orcargo says how things stand: before the database could change the old version starts again, after that you
+  get the same choices as after a failure. A third Ctrl-C ends it at once.
+- In a terminal, `--help` and the reports of `status`, `check`, `config`, `history`, `stacks` and `disk` fit its width, and long names
+  of stacks and containers are shortened in the middle. What goes into a pipe or a file, and `--json`, is not fitted.
+- In a terminal, `history` and the check before `update` and `install` look like the other reports.
+- The help says that exit code 1 also covers a change that its check stopped before anything was changed.
+- Wording: "1 service", "1 second", "1 entry", and the heading "only its own" of `disk` stands apart from "size".
+- `orcargo reset-password` in a project folder also works for the workspace panel.
+- Each restore drill is written into the history of its stack.
+
+**Not proven yet:** a deployment to a real server over a slow or broken connection, Ctrl-C over SSH there, a screen reader, and
+browsers other than Chrome.
 
 ## [0.7.0] - 2026-12-27
 
