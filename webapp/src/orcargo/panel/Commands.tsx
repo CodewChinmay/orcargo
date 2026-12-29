@@ -166,7 +166,9 @@ export function Commands({
                       . {changes ? "It can make changes." : "It changes nothing."}
                     </p>
                     {link && (workspace || link.panel !== "Workspace") ? (
-                      <a href={`#/${link.screen}`}>Open {link.panel}</a>
+                      <a className={s.alertLink} href={`#/${link.screen}`}>
+                        Open {link.panel}
+                      </a>
                     ) : null}
                     {options.length > 0 ? (
                       <details className={s.more}>

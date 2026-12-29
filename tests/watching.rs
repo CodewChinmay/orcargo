@@ -36,6 +36,8 @@ struct Server {
     online: Cell<bool>,
     clock: Cell<u64>,
     chat: RefCell<Vec<String>>,
+    /// Every text that was written into a file, in order.
+    written: RefCell<Vec<String>>,
 }
 
 impl Server {
@@ -58,6 +60,7 @@ impl Server {
             online: Cell::new(true),
             clock: Cell::new(START),
             chat: RefCell::default(),
+            written: RefCell::default(),
         }
     }
 
@@ -183,6 +186,7 @@ impl Machine for Server {
     }
 
     fn replace(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        self.written.borrow_mut().push(text.to_owned());
         if self.disk_full.get() {
             return Err(std::io::ErrorKind::StorageFull.into());
         }
@@ -434,6 +438,21 @@ fn a_stack_without_a_watch_part_is_watched_and_tells_only_a_chat_that_is_given()
     server.online.set(true);
     server.stays_silent(&mut watcher, 5);
     assert_eq!(orcargo::watch::alerts(&stack, &server).waiting, 0);
+}
+
+/// It would be sent to a chat that is set after a crash, however old it is then.
+#[test]
+fn without_a_chat_no_message_is_written_down_as_waiting() {
+    let server = Server::new();
+    let stack = stack();
+    let mut watcher = Watcher::of_app(&stack, &server);
+    server.state.set("exited");
+    server.look(&mut watcher, 3);
+    let written = server.written.take();
+    assert!(written.iter().any(|text| text.contains("exited")));
+    for text in written {
+        assert!(text.contains(r#""waiting":[]"#), "{text}");
+    }
 }
 
 #[test]

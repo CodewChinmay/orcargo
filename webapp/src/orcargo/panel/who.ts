@@ -17,3 +17,10 @@ export function who(by: Asker | null): string {
       return "Somebody unknown";
   }
 }
+
+/** The same inside a sentence: the name of a person stays as it is written. */
+export function byWhom(by: Asker | null): string {
+  const words = who(by);
+  const named = by?.kind === "person" || (by?.kind === "terminal" && !by.key);
+  return named ? words : words.charAt(0).toLowerCase() + words.slice(1);
+}

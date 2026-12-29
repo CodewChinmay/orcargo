@@ -38,6 +38,8 @@ read. Docker keeps the log of a container only as long as the container: what on
 
 ## What uses the disk
 
+![What uses the disk: how full it is, and what images, containers, volumes and the build cache hold](../images/disk.png)
+
 `orcargo status` says that 86% of the disk is used. `orcargo disk` says where to look:
 
 ```

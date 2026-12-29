@@ -24,7 +24,8 @@ Some tests add stacks in `target/`. Like every stack of the list, it and the fol
 with `umask 002`, run `chmod go-w` on your checkout and the folders above it.
 
 The page is in `webapp/src/orcargo/`. The built page in `webapp/page/` is in git, so `cargo install` works without Node:
-run `scripts/page.sh` after a change and commit both.
+run `scripts/page.sh` after a change and commit both. When a screen looks different, `node scripts/pictures.mjs` makes the pictures of the
+documentation again, from invented data (needs Chrome).
 
 ## Before you open a pull request
 

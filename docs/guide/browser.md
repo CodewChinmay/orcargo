@@ -24,6 +24,10 @@ people who sign in, and only what their role may do; the key below is for `web`.
 | Back up now | The same as `orcargo backup`, when the stack has a `backup.command`. The page says first whether the app stops meanwhile, when it knows. The card shows the last backup that is written down in the history; none there does not mean that there is no backup |
 | Activity | Which version ran when and how each update ended, also from a terminal, and what was ordered from the page: who did it, how it ended and what it showed. The newest 50 changes of version, and older ones when asked |
 
+The log of a service:
+
+![The log of a service, showing only the lines with the word payment](../images/logs.png)
+
 It asks before it stops, updates or goes back. While an update is unfinished it starts nothing by hand: the database may be
 halfway. One change at a time runs on a stack, whether it comes from the page or a terminal.
 
