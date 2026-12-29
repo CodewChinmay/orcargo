@@ -3,6 +3,21 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
+## Unreleased
+
+**Before you upgrade:**
+
+- **Breaking:** `orcargo deploy` and `orcargo tunnel` no longer connect to a server whose key SSH does not know, unless a person says yes in the
+  terminal, also when the SSH settings say `StrictHostKeyChecking no` or `accept-new`. A script needs the key in `known_hosts` first.
+- In a terminal too, `deploy` forwards no agent, display or port, and shares no connection that is open already. Where a server asks for a
+  password or a code each time, it asks more often; a key in an SSH agent avoids that.
+
+**Fixed:**
+
+- An update to `1.1` was taken as running while the stack still ran `11.1`, or another version that contains the new number.
+- A secret of the env file is hidden also in base64, as in the header of a request, as part of an address, and inside JSON.
+- A login or a token inside `health.url` is no longer shown in reports, `--json`, the panel and alerts.
+
 ## [0.8.0] - 2026-12-29
 
 Deployments you review first and that take their place as a whole, a restore that keeps what it replaces, and a calmer panel.
