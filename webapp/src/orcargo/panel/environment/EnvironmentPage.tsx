@@ -612,6 +612,7 @@ function Overview(facts: Facts) {
     (one) => one.outcome === "fail" || one.outcome === "warn",
   );
   const unsettled = timeline?.recovery?.settled === false;
+  const hold = report?.findings.find((one) => one.label === "hold");
   const nothing = !observation.status && !observation.timeline;
   const healthy =
     report?.outcome === "ok" ? " The services that run are healthy all the same." : "";
@@ -632,6 +633,12 @@ function Overview(facts: Facts) {
       {!nothing && fresh.state === "stale" ? (
         <Callout tone="warn" title="This is stale" role="status">
           {fresh.why} Check the server again before deciding on it.
+        </Callout>
+      ) : null}
+      {hold ? (
+        <Callout title="No release goes out now" role="status">
+          <Sentence>{hold.detail}</Sentence>. <code>orcargo hold --server --end</code> in a terminal
+          ends it.
         </Callout>
       ) : null}
       {unsettled || (last && bad(last.ending)) || findings?.length ? (

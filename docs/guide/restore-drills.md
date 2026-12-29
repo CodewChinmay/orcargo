@@ -32,7 +32,8 @@ check and need its own restore procedure.
 
 Each drill of an app that can be drilled writes its start and result into the
 history of the stack. `orcargo history --json` lists them as `drills`, and
-`orcargo history --server` shows the last one from another machine. No record
+`orcargo history --server` shows the last one from another machine. `orcargo status`
+says how long ago the last one was, and warns when it failed. No record
 means only that: a drill may have been made before these records existed.
 
 If a drill is interrupted, the next run cleans up the recorded test project

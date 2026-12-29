@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use orcargo::config::{self, Stack};
-use orcargo::history::{DeploymentId, Ending, History};
+use orcargo::history::{self, DeploymentId, Ending, Event, History};
 use orcargo::machine::{Held, Machine, Output, RunError};
 use orcargo::update::{self, Database, Person, UpdateError};
 
@@ -429,8 +429,10 @@ fn yes() -> Someone {
 }
 
 fn expecting(expected: &[update::Expected]) -> update::Release<'_> {
-    let files = None;
-    update::Release { expected, files }
+    update::Release {
+        expected,
+        ..update::Release::default()
+    }
 }
 
 fn update_to(server: &Server, version: &str) -> Result<(), UpdateError> {
@@ -488,7 +490,11 @@ fn a_change_that_must_be_proven_needs_a_check_and_its_answer() {
         let mut stack = stack();
         stack.settings.health.required = required;
         let expected = &[];
-        let release = update::Release { expected, files };
+        let release = update::Release {
+            expected,
+            files,
+            ..update::Release::default()
+        };
         update::update_to(&stack, server, &mut yes(), &"1.1".parse().unwrap(), release)
     };
     // A deployment needs one unless it is told otherwise, and any change does when it is told so.
@@ -1136,4 +1142,73 @@ fn a_stack_without_restore_steps_is_never_offered_a_restore() {
     update::rollback(&stack, &server, &mut yes(), Some(Database::Keep)).unwrap();
     assert_eq!(*server.running.borrow(), "1.0");
     assert!(!server.did().contains("restore"), "{}", server.did());
+}
+
+#[test]
+fn a_hold_that_begins_while_the_question_waits_still_counts() {
+    /// Agrees, and somebody else holds releases in the meantime.
+    struct Slow<'a>(&'a Server);
+    impl Person for Slow<'_> {
+        fn show(&mut self, _: &str) {}
+        fn agrees(&mut self, _: &str) -> bool {
+            let event = Event::HoldStarted {
+                time: START,
+                by: None,
+                reason: "stock count".parse().unwrap(),
+            };
+            history::write(&stack(), self.0, &event).unwrap();
+            true
+        }
+    }
+    let server = Server::new();
+    let refused = update::update(
+        &stack(),
+        &server,
+        &mut Slow(&server),
+        &"1.1".parse().unwrap(),
+    );
+    assert!(matches!(refused, Err(UpdateError::Held(_))), "{refused:?}");
+    assert_eq!(
+        (server.did(), server.history().attempts.len()),
+        (String::new(), 0)
+    );
+
+    // With a reason it goes on, and both are written down.
+    let reason = "the shop is down".parse().unwrap();
+    let release = update::Release {
+        despite: Some(&reason),
+        ..update::Release::default()
+    };
+    update::update_to(
+        &stack(),
+        &server,
+        &mut yes(),
+        &"1.1".parse().unwrap(),
+        release,
+    )
+    .unwrap();
+    let history = server.history();
+    let passed = history.attempts[0].let_through.as_ref().unwrap();
+    assert_eq!(passed.reason, "the shop is down");
+    assert!(passed.refusals[0].contains("stock count"));
+    assert!(history.hold().is_some(), "it stays for the next one");
+    // Without anything against it the reason is not written down.
+    history::write(
+        &stack(),
+        &server,
+        &Event::HoldEnded {
+            time: START,
+            by: None,
+        },
+    )
+    .unwrap();
+    update::update_to(
+        &stack(),
+        &server,
+        &mut yes(),
+        &"1.2".parse().unwrap(),
+        release,
+    )
+    .unwrap();
+    assert!(server.history().attempts[1].let_through.is_none());
 }

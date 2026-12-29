@@ -22,6 +22,7 @@ use crate::machine::{Machine, Output};
 use crate::probe;
 use crate::progress::Stage;
 use crate::report::{paint, Outcome};
+use crate::rules::LetThrough;
 use crate::settings::Settings;
 use crate::text::ProgramText;
 use crate::time::utc;
@@ -147,6 +148,9 @@ pub struct Entry {
     pub job: Option<u64>,
     /// What it did to the database.
     pub database: Database,
+    /// What spoke against it, and why it went on all the same; left out when nothing did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub let_through: Option<LetThrough>,
 }
 
 /// The last backup that is known.
@@ -345,6 +349,8 @@ impl Told {
             backups: Vec<Value>,
             #[serde(default)]
             drills: Vec<Value>,
+            #[serde(default)]
+            holds: Vec<Value>,
         }
         let mut seen = Vec::new();
         let mut said = String::new();
@@ -373,11 +379,17 @@ impl Told {
         let mut attempts: Vec<Attempt> = each(raw.attempts, &mut unread);
         for attempt in &mut attempts {
             attempt.message = probe::clean(settings, &attempt.message).into();
+            if let Some(passed) = &mut attempt.let_through {
+                for text in passed.refusals.iter_mut().chain([&mut passed.reason]) {
+                    *text = probe::clean(settings, text).into();
+                }
+            }
         }
         let history = History {
             attempts,
             backups: each(raw.backups, &mut unread),
             drills: each(raw.drills, &mut unread),
+            holds: each(raw.holds, &mut unread),
         };
         Self::History {
             history,
@@ -545,6 +557,7 @@ fn of_attempt(attempt: &Attempt, job: Option<&Job>, open: Ending) -> Entry {
         origin: job.map_or(Origin::Server, origin_of),
         job: job.map(|job| job.id),
         database: database_of(attempt, may_go_on),
+        let_through: attempt.let_through.clone(),
     }
 }
 
@@ -564,6 +577,7 @@ fn of_job(job: &Job) -> Entry {
         origin: origin_of(job),
         job: Some(job.id),
         database,
+        let_through: None,
     }
 }
 
@@ -593,6 +607,7 @@ fn beside(
         origin: Origin::Server,
         job: None,
         database: Database::Unchanged,
+        let_through: None,
     }
 }
 
@@ -1035,12 +1050,7 @@ impl Entry {
             let _ = write!(about, ", deployment {job}");
         }
         if let Some(by) = &self.by {
-            let name = match by {
-                Asker::Terminal { user: name }
-                | Asker::Person { name, .. }
-                | Asker::Key { name, .. } => probe::clean(&Settings::default(), name),
-                Asker::WebKey => "the key of the page".to_owned(),
-            };
+            let name = probe::clean(&Settings::default(), by.shown());
             let _ = write!(about, ", by {name}");
         }
         let mut ended = format!("It {ending}.");
@@ -1049,6 +1059,9 @@ impl Entry {
         }
         paragraph(text, indent, &ended);
         paragraph(text, indent, &format!("{about}."));
+        if let Some(passed) = &self.let_through {
+            paragraph(text, indent, &format!("It was {}.", passed.sentence()));
+        }
         if let Some(message) = &self.message {
             paragraph(text, indent, &probe::clean(&Settings::default(), message));
         }

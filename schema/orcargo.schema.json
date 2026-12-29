@@ -39,7 +39,8 @@
           "type": "array",
           "maxItems": 20,
           "items": { "$ref": "#/definitions/route" }
-        }
+        },
+        "release": { "$ref": "#/definitions/release" }
       },
       "dependencies": {
         "update": ["version_setting", "env_file"],
@@ -47,6 +48,20 @@
       },
       "if": { "required": ["install"], "properties": { "install": { "minItems": 1 } } },
       "then": { "required": ["version_setting", "env_file"] }
+    },
+    "release": {
+      "description": "What a release must be like to change this environment.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["versions"],
+      "properties": {
+        "versions": {
+          "description": "The forms of the versions it takes. A `*` stands for letters and digits, and for no dot, dash or underscore: `*.*.*` takes 1.4.0 and refuses 1.4.0-rc1.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9_.*-]+$" }
+        }
+      }
     },
     "check": {
       "description": "What `check` looks at besides the basics.",

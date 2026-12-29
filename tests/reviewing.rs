@@ -188,6 +188,7 @@ impl World {
                 program: None,
                 approved,
                 unattended,
+                despite: None,
             },
             person,
         )
@@ -663,6 +664,7 @@ fn an_orcargo_that_cannot_change_all_files_at_once_gets_none() {
             program: Some(&sent),
             approved: None,
             unattended: true,
+            despite: None,
         },
         &mut person,
     );

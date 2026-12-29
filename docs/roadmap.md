@@ -174,6 +174,11 @@ This release too came before the builds; the milestones after it moved up by one
 - [x] **5.24** An unknown server is refused in a script, and more forms of a secret are hidden. `core` `server`
   *Missing:* a walk against a real server that asks for its key or a password.
 
+## After 0.9.0, not released yet
+
+- [x] **5.25** Which versions an environment takes, a hold on releases, and one release let through with a written reason. `core` `server` `page`
+  *Missing:* a walk against a real server over SSH, and a hold from the page.
+
 ## 0.10.0: your code, built
 
 - [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
@@ -202,7 +207,8 @@ This release too came before the builds; the milestones after it moved up by one
 - [ ] **7.1** Backups on a schedule; one that fails or is missed is an alert. `core`
 - [ ] **7.2** The list of moments you can go back to, in the terminal and on the page. `core`
 - [ ] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
-  *Built for catalogue apps in 0.7.0, as a command. Since 0.8.0 the history keeps the result; `status` does not show it.*
+  *Built for catalogue apps in 0.7.0, as a command. Since 0.8.0 the history keeps the result, and `status` shows it after 0.9.0. A stack with a backup command of its
+  own cannot be drilled yet.*
   *Proof:* the demo restores into a second container, and a broken backup is reported.
 - [ ] **7.4** `orcargo restore`, outside a rollback. It backs up first, and the person types the name of the app. `core`
   *Proof:* write a row, back up, write another, restore: the second row is gone, and the history says so.

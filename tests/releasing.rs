@@ -153,6 +153,18 @@ environments:
         self.run("repo", &["deploy", version])
     }
 
+    /// Runs the program with these words and no others.
+    fn plain(&self, folder: &str, args: &[&str]) -> Output {
+        let path = std::env::var("PATH").unwrap();
+        Command::new(REAL)
+            .args(args)
+            .current_dir(self.0.join(folder))
+            .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
+            .env("ORCARGO_DATA", self.0.join("data"))
+            .output()
+            .unwrap()
+    }
+
     fn read(&self, path: &str) -> String {
         std::fs::read_to_string(self.0.join(path)).unwrap_or_default()
     }
@@ -302,4 +314,166 @@ fn a_failure_before_the_database_brings_the_old_files_back_with_the_old_version(
     assert_eq!(world.live(), before);
     assert_eq!(world.read("docker/done"), "up 1.0.0 with one\n");
     assert!(world.history().contains("\"restored\""));
+}
+
+/// The settings of the release in the repository, with these forms of versions.
+fn takes(world: &World, forms: &str) -> String {
+    let settings = world.read("repo/orcargo.yaml");
+    let settings = settings.split("    release:").next().unwrap();
+    format!("{settings}    release: {{versions: [{forms}]}}\n")
+}
+
+#[test]
+fn the_rules_in_force_decide_and_not_those_that_a_release_brings() {
+    let world = World::new("rules");
+    world.put("server/orcargo.yaml", &takes(&world, "'*.*.*'"));
+    let before = world.live();
+    // The release says itself that it is good.
+    world.write_release("true", "true", "two");
+    world.put("repo/orcargo.yaml", &takes(&world, "'*.*.*-rc*'"));
+    world.tag("1.1.0-rc1");
+    let refused = |output: &Output| {
+        let said = said(output);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(
+            said.contains("this environment takes only versions like `*.*.*`, and not 1.1.0-rc1"),
+            "{said}"
+        );
+        assert_eq!(
+            (world.live(), world.history()),
+            (before.clone(), String::new()),
+            "{said}"
+        );
+    };
+    let output = world.deploy("1.1.0-rc1");
+    refused(&output);
+    assert!(said(&output).contains("Nothing was sent"));
+    // The server refuses it by itself too, whatever the machine that sends says.
+    let sent = world
+        .0
+        .join("server/.orcargo/production/deploy")
+        .join(STALE);
+    std::fs::create_dir_all(sent.join("files")).unwrap();
+    for name in ["orcargo.yaml", "compose.yaml"] {
+        std::fs::copy(
+            world.0.join("repo").join(name),
+            sent.join("files").join(name),
+        )
+        .unwrap();
+    }
+    refused(&world.run("server", &["update", "1.1.0-rc1", "--release", STALE]));
+
+    let output = world.run(
+        "repo",
+        &[
+            "deploy",
+            "1.1.0-rc1",
+            "--override",
+            "the shop is down; it's urgent",
+        ],
+    );
+    assert!(output.status.success(), "{}", said(&output));
+    let history = world.history();
+    assert!(
+        history.contains(r#""reason":"the shop is down; it's urgent""#),
+        "{history}"
+    );
+    let timeline = world.plain("repo", &["history", "--server"]);
+    let told = said(&timeline)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        told.contains("It was let through although this environment takes only"),
+        "{told}"
+    );
+
+    // What the release brought is in force now.
+    world.write_release("true", "true", "two");
+    world.put("repo/orcargo.yaml", &takes(&world, "'*.*.*-rc*'"));
+    world.tag("1.1.0");
+    let output = world.deploy("1.1.0");
+    assert!(
+        said(&output).contains("versions like `*.*.*-rc*`"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn settings_in_force_that_cannot_be_read_let_nothing_through() {
+    let world = World::new("unreadable");
+    world.put("server/orcargo.yaml", "version: 1\nof_tomorrow: yes\n");
+    world.write_release("true", "true", "two");
+    world.tag("1.1.0");
+    let output = world.deploy("1.1.0");
+    assert!(!output.status.success());
+    assert!(
+        said(&output).contains("cannot read the rules in force"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(world.history(), "");
+    let output = world.run(
+        "repo",
+        &["deploy", "1.1.0", "--override", "repairs the settings"],
+    );
+    assert!(output.status.success(), "{}", said(&output));
+    assert!(world
+        .history()
+        .contains("the settings file in force cannot be read"));
+}
+
+#[test]
+fn a_hold_stops_every_release_and_no_way_back() {
+    let world = World::new("hold");
+    world.write_release("true", "true", "two");
+    world.tag("1.1.0");
+    assert!(world.deploy("1.1.0").status.success());
+    world.write_release("true", "true", "three");
+    world.tag("1.2.0");
+
+    let held = world.plain("repo", &["hold", "--server", "stock count; it's Friday"]);
+    assert!(held.status.success(), "{}", said(&held));
+    assert!(
+        said(&held).contains("Releases are held since"),
+        "{}",
+        said(&held)
+    );
+    for output in [
+        world.deploy("1.2.0"),
+        world.run("server", &["update", "1.2.0"]),
+    ] {
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(
+            said.contains("releases are held since") && said.contains("stock count; it's Friday"),
+            "{said}"
+        );
+    }
+    let asked = world.plain("server", &["hold", "--for", "1.2.0"]);
+    assert_eq!(asked.status.code(), Some(1), "{}", said(&asked));
+    let status = said(&world.plain("server", &["status"]));
+    assert!(
+        status.contains("hold") && status.contains("stock count"),
+        "{status}"
+    );
+
+    let output = world.run("server", &["rollback", "--database", "keep"]);
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(world.read("docker/runs"), "1.0.0");
+
+    let ended = world.plain("repo", &["hold", "--server", "--end"]);
+    assert!(
+        said(&ended).contains("Releases are not held"),
+        "{}",
+        said(&ended)
+    );
+    let output = world.deploy("1.2.0");
+    assert!(output.status.success(), "{}", said(&output));
+    let history = said(&world.plain("server", &["history"]));
+    assert!(
+        history.contains("releases held by") && history.contains("ended"),
+        "{history}"
+    );
 }

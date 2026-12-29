@@ -537,8 +537,8 @@ fn variable_refusal(error: variables::Error) -> Refusal {
 }
 
 /// Whether who asks may order this of a stack, beyond what the table of addresses says. Putting a database back
-/// loses what was written since, so it takes an owner who gave the password just now, and never a key. The page
-/// of `orcargo web` has no accounts: who holds its key can do the same in a terminal.
+/// loses what was written since, and a deployment brings other code to a server, so both take an owner who gave
+/// the password just now, and never a key. The page of `orcargo web` has no accounts: who holds its key can do the same in a terminal.
 pub(crate) fn may_order(
     accounts: Option<&Arc<Accounts>>,
     caller: &Caller,
@@ -551,6 +551,10 @@ pub(crate) fn may_order(
     if path.ends_with("/act") && asks_for_restore(body) {
         let by = session(Some(caller))?;
         accounts.change(|change, now| change.may_restore(by, now))?;
+    }
+    if path == "workspace/deploy" {
+        let by = session(Some(caller))?;
+        accounts.change(|change, now| change.may_deploy(by, now))?;
     }
     Ok(())
 }

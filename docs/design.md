@@ -60,6 +60,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo logs` | What the services write, merged by time, with the values of the env file hidden: search with lines around a match, from a time or the last update on, followed through an update. `--server` reads them on the server, which hides them before they leave it | No | |
 | `orcargo disk` | What uses the disk of the machine: Docker's totals and the images no container uses. It removes nothing | No | |
 | `orcargo export`, `orcargo plan` | Export the declared stack inventory and compare it with a saved snapshot | No | |
+| `orcargo hold` | Lets no release change the stack until the hold ends, or shows whether one is in force. `--server` does it from a laptop | A line in the history | |
 | `orcargo backup` | Runs the backup command under the update lock and records the result | Writes a backup | 5 |
 | `orcargo watch` | Runs the checks on a schedule and sends an alert when something changes | Sends messages | 3 |
 | `orcargo stacks` | The list of stacks of this machine | The list only | |
@@ -281,6 +282,14 @@ file. Accounts, or answering a network, would change that; then look again, crat
 - **The version lives in the env file only.** A variable of the same name in the shell would win over the file, so
   Orcargo refuses to start then.
 - **A step has no time limit.** Stopping a slow migration halfway does more harm than waiting.
+- **The machine of the stack decides which release it takes,** by the settings that are in force there before a release puts its files down, and
+  by those of the release as well. A release can so make a rule stricter for itself, never looser. Settings in force that cannot be read refuse
+  every release. The review on the laptop says the same earlier, and is not what holds.
+- **A hold and the rules stop only what brings a version:** `update`, `install`, and with them `deploy`. Going back, a restart and a backup are
+  never refused by them. They are asked before the question and once more after it, as somebody can hold releases in between.
+- **What is let through is written down,** with the reason and what spoke against it, in the same event that starts the change. A reason that
+  was not needed is not.
+- **They are no wall against who has a shell there.** Whoever can write the folder can change its settings. They stop mistakes, and leave a trace.
 
 ## Safety rules
 

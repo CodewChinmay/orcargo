@@ -57,6 +57,12 @@
   margin: 0;
   min-width: 0;
 }
+/* A long state goes on to a second line: on a phone the box is narrower than the state. */
+.fact dd > span,
+.fact dd > span > * {
+  max-width: 100%;
+  white-space: normal;
+}
 .value {
   font-size: 20px;
   font-weight: 650;

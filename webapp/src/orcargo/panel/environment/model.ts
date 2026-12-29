@@ -13,6 +13,17 @@ import type {
   TimelineEntry,
 } from "./contract";
 
+/** The label of the finding about the rules of an environment; a written reason gets past this one only. */
+const RULES = "release rules";
+
+/** What the rules of the environment say against a release; null when they take it. */
+export const refusedBy = (review: Review) =>
+  review.findings.find((one) => one.label === RULES && one.outcome === "fail")?.detail ?? null;
+
+/** What must be fixed before a release can work. No reason gets past it. */
+export const toFixIn = (review: Review) =>
+  review.findings.filter((one) => one.outcome === "fail" && one.label !== RULES);
+
 /** After this many seconds what was seen on a server is called stale. */
 export const STALE_AFTER = 300;
 

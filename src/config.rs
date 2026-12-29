@@ -10,7 +10,7 @@ use thiserror::Error;
 
 use crate::gateway::name::Name;
 use crate::gateway::plan::PER_STACK;
-
+use crate::rules::{InForce, ReleaseRules};
 use crate::units::{Bytes, Length};
 
 /// The name of the settings file.
@@ -63,6 +63,9 @@ pub enum ConfigError {
     /// The folder on the server is not a full path.
     #[error("the server folder of `{0}` must be a full path, such as /srv/shop")]
     ServerFolder(String),
+    /// The rules of a release name no version, so nothing could ever pass.
+    #[error("`release.versions` of `{0}` must name at least one form of a version, such as *.*.*")]
+    ReleaseVersions(String),
     /// The settings to watch an environment are not complete.
     #[error("`{environment}` cannot be watched: {reason}")]
     Watch {
@@ -150,6 +153,8 @@ pub struct Environment {
     /// The names under which visitors reach services of the stack, through the gateway.
     #[serde(default)]
     pub routes: Vec<Route>,
+    /// What a release must be like to change this environment.
+    pub release: Option<ReleaseRules>,
 }
 
 /// One name under which visitors reach a service.
@@ -243,6 +248,7 @@ impl Environment {
             install: Vec::new(),
             server: None,
             routes: Vec::new(),
+            release: None,
         }
     }
 
@@ -276,6 +282,10 @@ impl Environment {
             if !server.folder.starts_with('/') || server.folder.trim_end_matches('/').is_empty() {
                 return Err(ConfigError::ServerFolder(environment()));
             }
+        }
+        let empty = |rules: &ReleaseRules| rules.versions.is_empty();
+        if self.release.as_ref().is_some_and(empty) {
+            return Err(ConfigError::ReleaseVersions(environment()));
         }
         if self.routes.len() > PER_STACK {
             return Err(ConfigError::Routes {
@@ -497,6 +507,20 @@ pub fn load_for(
         source,
     })?;
     pick(parse(&text, path)?, place, environment)
+}
+
+/// The rules for releases in the settings file at `path`, before a release puts its own there. An environment
+/// that is not in it yet has none, and so has a folder without the file.
+#[must_use]
+pub fn in_force(path: &Path, environment: &str) -> InForce {
+    match load(path, Some(environment)) {
+        Ok(stack) => InForce::Known(stack.settings.release),
+        Err(ConfigError::UnknownEnvironment { .. }) => InForce::Known(None),
+        Err(ConfigError::Read { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            InForce::Known(None)
+        }
+        Err(_) => InForce::Unreadable,
+    }
 }
 
 /// Reads the text of a settings file. The rules between settings are [`Environment::verify`].

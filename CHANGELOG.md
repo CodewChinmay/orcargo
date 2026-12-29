@@ -3,6 +3,28 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
+## Unreleased
+
+Rules for what may reach an environment, and a way to hold releases.
+
+**Before you upgrade:**
+
+- **Breaking:** a deployment from the panel asks for the password again when it was given more than 10 minutes ago, as a restore does.
+- `release` in `orcargo.yaml` and `orcargo hold` need this version on the server too: an older one refuses a settings file with `release`.
+  `deploy` brings it along with `--program <file>`.
+- `status --json`, `history --json` and `history --server --json` have new fields and findings; none went away.
+
+**New:**
+
+- `release.versions` says which versions an environment takes, such as `*.*.*` without release candidates. The server decides, by the settings
+  that are in force there, so a release cannot loosen the rule for itself.
+- `orcargo hold "<why>"` lets no release change a stack until `orcargo hold --end`, on the server or from a laptop with `--server`. Going back,
+  restarting and backups go on.
+- For an emergency, `--override "<why>"` lets one release through, in the terminal; in the panel an owner writes the reason. Who, why and what
+  spoke against it stay in the history.
+- `orcargo status` says when a restore was last tried and whether it worked, and whether releases are held. The page of an environment says it too
+  when releases are held.
+
 ## [0.9.0] - 2026-12-29
 
 The logs of all services in one place, here or on a server, and more care with secrets and with servers that SSH does not know.

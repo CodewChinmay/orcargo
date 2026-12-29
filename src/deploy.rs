@@ -15,10 +15,11 @@ use crate::logs::{self, Wanted};
 use crate::machine::{Machine, Output, RunError};
 use crate::probe;
 use crate::progress::{Artifact, ReleaseRef, Stage};
-use crate::release::look::{input, is_name, script, Look, Question};
+use crate::release::look::{input, is_name, script, Look, Question, Rules};
 use crate::release::source::Source;
 use crate::release::{Review, Steps, Target};
 use crate::report::{Finding, Outcome};
+use crate::rules::{self, Reason, ReleaseRules, Verdict};
 use crate::settings::Settings;
 use crate::update::{Person, UNPROVEN};
 use crate::version::{self, Version};
@@ -73,6 +74,9 @@ pub enum DeployError {
     /// The review shows that this deployment cannot work.
     #[error("the review found what must be fixed first: {0}. Nothing was changed")]
     NotReady(String),
+    /// Releases are held, or the environment does not take this version.
+    #[error("{0}. Nothing was sent. In an emergency, let it through with --override \"<why>\"")]
+    Held(String),
     /// Something works on the stack there.
     #[error("{0}. Nothing was sent")]
     Busy(&'static str),
@@ -139,6 +143,8 @@ pub struct Plan<'a> {
     pub approved: Option<&'a str>,
     /// Nobody reads along, so a review that shows a failure stops the deployment.
     pub unattended: bool,
+    /// Why the release goes on even when the rules of the environment refuse it.
+    pub despite: Option<&'a Reason>,
 }
 
 /// A release as git has it here.
@@ -207,6 +213,40 @@ fn proof_finding(
         _ => new(
             Outcome::Unknown,
             "whether a service has a check of its own cannot be read here; the server looks before it begins",
+        ),
+    }
+}
+
+/// Whether the environment takes this version now, by the rules on the server and those of the release.
+fn rules_finding(version: &Version, own: Option<&ReleaseRules>, look: &Look) -> Finding {
+    let new = |outcome, detail: &str| Finding::new(rules::LABEL, outcome, detail);
+    let mut refusals = rules::refusals(version, None, None, own);
+    let answer = look.rules();
+    if let Rules::Said(said) = &answer {
+        for one in said {
+            if !refusals.contains(one) {
+                refusals.push(probe::clean(&Settings::default(), one).into());
+            }
+        }
+    }
+    if matches!(answer, Rules::Unreadable) {
+        refusals.push("the server cannot read the rules in force there".into());
+    }
+    if !refusals.is_empty() {
+        return new(Outcome::Fail, &rules::joined(&refusals));
+    }
+    match answer {
+        Rules::Unknown => new(
+            Outcome::Unknown,
+            "no orcargo on the server could say which rules are in force; the one that is sent looks before it begins",
+        ),
+        Rules::Older if own.is_some() => new(
+            Outcome::Warn,
+            "the orcargo on the server is too old for `release` in the settings file; send a newer one with --program <file>",
+        ),
+        _ => new(
+            Outcome::Ok,
+            "releases are not held, and the environment takes this version",
         ),
     }
 }
@@ -309,7 +349,7 @@ impl<'a> Server<'a> {
     }
 
     /// The script that has the Orcargo on the server look, and write JSON.
-    fn looking(&self, before: &str, command: &str, after: &str) -> String {
+    fn looking(&self, before: &str, command: &str, words: &str, after: &str) -> String {
         let folder = quoted(self.folder);
         let environment = quoted(&self.stack.environment);
         format!(
@@ -319,7 +359,7 @@ impl<'a> Server<'a> {
              program=./.orcargo/orcargo\n\
              [ -x \"$program\" ] || program=$(command -v orcargo) || {{ echo 'install Orcargo on the server to read reports' >&2; exit 1; }}\n\
              {before}\n\
-             \"$program\" {command} --env {environment} --json\n\
+             \"$program\" {command} --env {environment} --json{words}\n\
              {after}"
         )
     }
@@ -338,7 +378,7 @@ impl<'a> Server<'a> {
         let mut words = vec!["logs".to_owned()];
         words.extend(follow.then(|| "--follow".to_owned()));
         words.extend(wanted.arguments().iter().map(|word| quoted(word)));
-        let script = self.looking("", &words.join(" "), "");
+        let script = self.looking("", &words.join(" "), "", "");
         let mut said = Vec::new();
         let good = self
             .machine
@@ -389,7 +429,18 @@ impl<'a> Server<'a> {
         command: &str,
         after: &str,
     ) -> Result<Option<Output>, DeployError> {
-        let script = self.looking(before, command, after);
+        self.ask_with(before, command, "", after)
+    }
+
+    /// The same, with words that stand after every option.
+    fn ask_with(
+        &self,
+        before: &str,
+        command: &str,
+        words: &str,
+        after: &str,
+    ) -> Result<Option<Output>, DeployError> {
+        let script = self.looking(before, command, words, after);
         let answer = self.machine.run(
             "sh",
             &["-c", &self.anywhere(&script)],
@@ -397,6 +448,42 @@ impl<'a> Server<'a> {
         )?;
         let nothing = answer.stdout.trim() == format!("{SEEN}nothing");
         Ok((!nothing).then_some(answer))
+    }
+
+    /// Holds releases on the server, ends that, or only looks; the answer is how it is there afterwards.
+    ///
+    /// # Errors
+    /// When the server cannot be reached, or its Orcargo cannot do it.
+    pub fn hold(
+        &self,
+        reason: Option<&Reason>,
+        end: bool,
+        version: Option<&Version>,
+    ) -> Result<Verdict, DeployError> {
+        let mut command = "hold".to_owned();
+        if end {
+            command.push_str(" --end");
+        }
+        if let Some(version) = version {
+            command = format!("{command} --for {version}");
+        }
+        // Last, after the options: it can begin with a dash.
+        let after = reason.map(|reason| format!(" -- {}", quoted(&reason.to_string())));
+        let answer = self
+            .ask_with("", &command, after.as_deref().unwrap_or_default(), "")?
+            .ok_or_else(|| {
+                DeployError::Server(format!("nothing is deployed in {} yet", self.folder))
+            })?;
+        let verdict = serde_json::from_str::<Verdict>(&answer.stdout).ok();
+        verdict
+            .filter(|verdict| verdict.format == Verdict::FORMAT)
+            .ok_or_else(|| {
+                DeployError::Server(if answer.stderr.contains("unrecognized subcommand") {
+                    "the Orcargo on the server is older and cannot hold releases; deploy once with --program <file> to bring a newer one".to_owned()
+                } else {
+                    message_of_server(&answer.stderr)
+                })
+            })
     }
 
     /// Reads the status or the preflight report of the configured remote stack.
@@ -571,6 +658,7 @@ impl<'a> Server<'a> {
                 Some(_) => Finding::new(WHOLE_RELEASE, Outcome::Ok, "the files change all at once"),
                 None => Finding::new(WHOLE_RELEASE, Outcome::Warn, TOO_OLD),
             },
+            rules_finding(version, settings.release.as_ref(), &look),
             proof_finding(settings, read, look.fact("override").is_some()),
             match (look.fact("deploy"), look.fact("lock")) {
                 (Some(_), _) => Finding::new("other changes", Outcome::Fail, EARLIER),
@@ -725,12 +813,15 @@ impl<'a> Server<'a> {
                 return Err(DeployError::Busy(busy));
             }
         }
+        if let (Some(refused), None) = (review.refused(), plan.despite) {
+            return Err(DeployError::Held(refused.to_owned()));
+        }
         // A person may go on past another finding, but not past a deployment that nothing can prove.
         let proof = |finding: &&Finding| finding.label == PROOF && finding.outcome == Outcome::Fail;
         if let Some(unproven) = review.findings.iter().find(proof) {
             return Err(DeployError::NotReady(unproven.detail.to_string()));
         }
-        match review.failure() {
+        match review.failure_beside(rules::LABEL) {
             Some(wrong) if plan.unattended || plan.approved.is_some() => {
                 Err(DeployError::NotReady(wrong))
             }
@@ -760,6 +851,16 @@ impl<'a> Server<'a> {
         ));
         person.show(review.text().trim_end());
         self.allowed(plan, &review)?;
+        // Given to the server only when it is needed: an older Orcargo there does not know the option.
+        let despite = plan.despite.filter(|_| review.refused().is_some());
+        match (despite, plan.despite) {
+            (Some(reason), _) => person.show(&format!(
+                "\nWARNING: the rules of this environment refuse this version, and it goes on. The reason for the history: {reason}"
+            )),
+            (None, Some(_)) => person
+                .show("\nNothing speaks against this version, so the reason of --override is not used."),
+            (None, None) => {}
+        }
         let able =
             |finding: &Finding| finding.label == WHOLE_RELEASE && finding.outcome == Outcome::Ok;
         if plan.program.is_none() && !review.findings.iter().any(able) {
@@ -804,7 +905,7 @@ impl<'a> Server<'a> {
             person,
         )?;
         person.stage(Stage::Start);
-        self.start(action, &review, &deployment)
+        self.start(action, &review, &deployment, despite)
             .map_err(|error| DeployError::AfterSending {
                 deployment: deployment.clone(),
                 reason: Box::new(error),
@@ -998,7 +1099,13 @@ impl<'a> Server<'a> {
     /// Starts the work on the server, apart from this connection. The Orcargo there takes the lock, puts the
     /// files into their places, checks, and compares the images with the reviewed digests before the
     /// database can change.
-    fn start(&self, action: &str, review: &Review, deployment: &str) -> Result<(), DeployError> {
+    fn start(
+        &self,
+        action: &str,
+        review: &Review,
+        deployment: &str,
+        despite: Option<&Reason>,
+    ) -> Result<(), DeployError> {
         let arrival = self.arrival(deployment);
         let environment = quoted(&self.stack.environment);
         let version = &review.version;
@@ -1013,6 +1120,9 @@ impl<'a> Server<'a> {
                 ))
             })
             .collect();
+        let despite = despite
+            .map(|reason| format!(" --override={}", quoted(&reason.to_string())))
+            .unwrap_or_default();
         let work = format!(
             "ORCARGO_DEPLOYMENT={deployment} ORCARGO_DETACHED=1 \"$0\" {action} {version} --env {environment} --yes \"$@\"; echo \"{END}$?\""
         );
@@ -1022,7 +1132,7 @@ impl<'a> Server<'a> {
              [ -x \"$program\" ] || program=$(command -v orcargo) \
              || {{ echo 'orcargo is not on the server; send it with --program <file>' >&2; exit 1; }}\n\
              \"$program\" --version >/dev/null || exit 1\n\
-             set -- --release {deployment}{expected}\n\
+             set -- --release {deployment}{expected}{despite}\n\
              \"$program\" {action} {version} \"$@\" --help >/dev/null 2>&1 || {{ echo {too_old} >&2; exit 1; }}\n\
              (umask 077; : > {arrival}/log && echo {deployment} > {deploys}/started) || exit 1\n\
              setsid sh -c {work} \"$program\" \"$@\" > {arrival}/log 2>&1 < /dev/null &\n\

@@ -16,6 +16,7 @@ use crate::manifest::{Change, Field, Manifest};
 use crate::probe;
 use crate::progress::Artifact;
 use crate::report::{Finding, Outcome};
+use crate::rules;
 use crate::settings::Settings;
 use crate::text::ProgramText;
 use crate::version::Version;
@@ -294,13 +295,26 @@ impl Review {
     /// What must be fixed before this can work, or nothing.
     #[must_use]
     pub fn failure(&self) -> Option<String> {
+        self.failure_beside("")
+    }
+
+    /// The same, without the finding with this label.
+    pub(crate) fn failure_beside(&self, label: &str) -> Option<String> {
         let wrong: Vec<_> = self
             .findings
             .iter()
-            .filter(|finding| finding.outcome == Outcome::Fail)
+            .filter(|finding| finding.outcome == Outcome::Fail && finding.label != label)
             .map(|finding| format!("{}: {}", finding.label, finding.detail))
             .collect();
         (!wrong.is_empty()).then(|| wrong.join("; "))
+    }
+
+    /// What the rules of the environment say against this release, or nothing.
+    pub(crate) fn refused(&self) -> Option<&str> {
+        self.findings
+            .iter()
+            .find(|finding| finding.label == rules::LABEL && finding.outcome == Outcome::Fail)
+            .map(|finding| finding.detail.as_str())
     }
 
     /// What differs between this review and a later one, in a few words each.
