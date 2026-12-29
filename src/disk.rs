@@ -622,11 +622,11 @@ impl Image {
 }
 
 impl Usage {
-    /// The look as text for a terminal of `width` columns: long names lose their middle, and no
-    /// line is longer than that.
+    /// The look as text for a terminal of `width` columns. Names of images stay whole and go on in the
+    /// next line, as a person copies them to remove an image.
     #[must_use]
     pub fn terminal_text(&self, width: Option<usize>) -> String {
-        let text = self.written(width);
+        let text = self.text();
         match width {
             Some(width) => fit::hang(&text, width),
             None => text,
@@ -636,10 +636,6 @@ impl Usage {
     /// The look as text for a pipe or a file.
     #[must_use]
     pub fn text(&self) -> String {
-        self.written(None)
-    }
-
-    fn written(&self, width: Option<usize>) -> String {
         let mut text = String::new();
         // Writing to a string cannot fail.
         let _ = match (&self.disk, &self.disk_problem) {
@@ -697,7 +693,7 @@ impl Usage {
                 let _ = writeln!(text, "  unknown. {}", why.as_deref().unwrap_or_default());
             }
         }
-        self.images_text(&mut text, width);
+        self.images_text(&mut text);
         for stack in &self.stacks_not_read {
             let _ = writeln!(
                 text,
@@ -709,7 +705,7 @@ impl Usage {
     }
 
     /// The part about the images that no container uses.
-    fn images_text(&self, text: &mut String, width: Option<usize>) {
+    fn images_text(&self, text: &mut String) {
         match (&self.unused_images, &self.images_problem) {
             (Some(images), _) if images.is_empty() => {
                 text.push_str("\nEvery image is used by a container.\n");
@@ -728,11 +724,6 @@ impl Usage {
                         format!("without a name, {}", short(&image.id))
                     } else {
                         names.join(", ")
-                    };
-                    // The name starts in column 30, after the sizes.
-                    let name = match width {
-                        Some(width) => fit::shorten(&name, width.saturating_sub(30).max(30)),
-                        None => name,
                     };
                     let _ = writeln!(
                         text,
@@ -1170,6 +1161,25 @@ not json
             text.contains("        size  only its own  image\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_name_of_an_image_stays_whole_in_a_narrow_terminal() {
+        let name = format!("registry.example.com/{}:1.0", "shop-".repeat(16));
+        let text = Usage {
+            unused_images: Some(vec![Image {
+                id: "sha256:aa".into(),
+                names: vec![name.as_str().into()],
+                size: Some(1_000),
+                unique: None,
+                stacks: Vec::new(),
+            }]),
+            ..usage(1_800_000_000)
+        }
+        .terminal_text(Some(80));
+        assert!(text.lines().all(|line| line.len() <= 80), "{text}");
+        let joined: String = text.split_whitespace().collect();
+        assert!(joined.contains(&name), "{text}");
     }
 
     #[test]

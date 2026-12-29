@@ -68,8 +68,8 @@ their documentation, never code. We read them; we did not run them.
 Every reading command also has `--json`, and exits with code 1 when something must be fixed. The web page and Metaphor
 use those same answers, so there is one source of truth.
 
-In a terminal, `status`, `check`, `config`, `history`, `stacks`, `disk` and `--help` fit its width: a long name is
-shortened in the middle, and what does not fit goes on under itself; words are never left out. A table that has no room
+In a terminal, `status`, `check`, `config`, `history`, `stacks`, `disk` and `--help` fit its width: a long name of
+a stack or a container is shortened in the middle, and what does not fit goes on under itself; words are never left out. A table that has no room
 for columns puts each row's details under its first name. A pipe or a file gets plain lines that no width changes, as
 programs read them. A terminal that does not say its width is not fitted to. What a change says while it runs is not
 wrapped.
