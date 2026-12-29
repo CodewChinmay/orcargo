@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
-use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -141,9 +140,7 @@ struct Reply {
     yes: bool,
 }
 
-/// Starts the program that carries out an order, in JSON, for a stack: with the number of the change and
-/// the file it must hold and write. It must not wait for it.
-pub type Launch = Box<dyn Fn(&Stack, u64, &str, File) -> io::Result<()> + Send + Sync>;
+pub use crate::job::Launch;
 
 /// What the stack looked like, and which change was the last one then.
 struct Look {
@@ -265,7 +262,7 @@ pub(crate) struct StackChanges {
 pub struct Panel<M> {
     workspace: Option<PathBuf>,
     sites: RwLock<Vec<Arc<Site<M>>>>,
-    launch: Launch,
+    launch: Arc<Launch>,
     /// Where the gateway says who holds each name.
     data: Option<PathBuf>,
     /// The names of the stacks of the list; nothing for a page of folders.
@@ -331,7 +328,7 @@ impl<M: Machine + Sync> Panel<M> {
         Self {
             workspace: None,
             sites: RwLock::new(sites),
-            launch,
+            launch: Arc::new(launch),
             data: None,
             addresses: None,
             tells: None,
@@ -346,7 +343,7 @@ impl<M: Machine + Sync> Panel<M> {
         let panel = Self {
             workspace: None,
             sites: RwLock::new(Vec::new()),
-            launch,
+            launch: Arc::new(launch),
             data: None,
             addresses: None,
             tells: None,
@@ -418,6 +415,11 @@ impl<M: Machine + Sync> Panel<M> {
                 ))
             })
             .collect();
+    }
+
+    /// How a change is started.
+    pub(crate) fn launch(&self) -> Arc<Launch> {
+        self.launch.clone()
     }
 
     /// The stacks as they are now.

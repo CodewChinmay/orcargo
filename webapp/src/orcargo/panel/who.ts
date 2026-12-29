@@ -11,6 +11,8 @@ export function who(by: Asker | null): string {
       return by.key ? `The deploy key “${by.key}”` : `${by.user}, in a terminal`;
     case "web_key":
       return "The page of orcargo web";
+    case "schedule":
+      return "The schedule";
     default:
       return "Somebody unknown";
   }

@@ -11,6 +11,7 @@ use thiserror::Error;
 use crate::gateway::name::Name;
 use crate::gateway::plan::PER_STACK;
 use crate::rules::{InForce, ReleaseRules};
+use crate::schedule::Times;
 use crate::units::{Bytes, Length};
 
 /// The name of the settings file.
@@ -72,6 +73,14 @@ pub enum ConfigError {
         /// The environment.
         environment: String,
         /// What is wrong.
+        reason: &'static str,
+    },
+    /// The settings of backups by themselves are not complete.
+    #[error("`{environment}` cannot be backed up by itself: {reason}")]
+    Schedule {
+        /// The environment.
+        environment: String,
+        /// What is missing.
         reason: &'static str,
     },
     /// The addresses of an environment are not right.
@@ -278,6 +287,23 @@ impl Environment {
                 });
             }
         }
+        let scheduled = |backup: &&BackupConfig| backup.schedule.is_some();
+        if let Some(backup) = self.backup.as_ref().filter(scheduled) {
+            let command = backup.command.as_deref().unwrap_or("");
+            let reason = if command.trim().is_empty() {
+                Some("`backup.command` is missing")
+            } else if self.watch.is_none() {
+                Some("`watch` is missing: what watches the stack makes the backups, and tells when one failed or was missed")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                return Err(ConfigError::Schedule {
+                    environment: environment(),
+                    reason,
+                });
+            }
+        }
         if let Some(server) = &self.server {
             if !server.folder.starts_with('/') || server.folder.trim_end_matches('/').is_empty() {
                 return Err(ConfigError::ServerFolder(environment()));
@@ -443,6 +469,8 @@ pub struct BackupConfig {
     pub last_backup_command: String,
     /// The command that makes a backup now.
     pub command: Option<String>,
+    /// When `watch` or `serve` makes a backup by itself, as times of the day in UTC.
+    pub schedule: Option<Times>,
 }
 
 /// One environment, with everything needed to look at it.

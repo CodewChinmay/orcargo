@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::act;
 use crate::compose;
 use crate::config::Stack;
 use crate::gateway;
@@ -16,6 +17,7 @@ use crate::log_watch::{self, LogError, LogWatch};
 use crate::machine::Machine;
 use crate::probe;
 use crate::report::{Finding, Outcome, Service};
+use crate::schedule::{self, State, Times};
 use crate::settings::Settings;
 use crate::status;
 use crate::telegram::{Chat, ChatError, SendError};
@@ -105,6 +107,65 @@ struct Memory {
     waiting: Vec<Line>,
     /// When the last whole look was; 0 before the first one.
     looked: u64,
+    /// The times of the backups that are made by themselves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schedule: Option<Followed>,
+}
+
+/// The schedule of backups that is followed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Followed {
+    times: Times,
+    /// When these times were first seen.
+    since: u64,
+    /// The last moment whose backup was started, so each is started once.
+    #[serde(default)]
+    started: u64,
+}
+
+/// Starts a backup as a program of its own. The answer is whether it was started: not while another change of
+/// the stack runs.
+pub type StartBackup<'a> = &'a dyn Fn() -> std::io::Result<bool>;
+
+/// How often a stack is looked at.
+fn every(stack: &Stack) -> Duration {
+    stack
+        .settings
+        .watch
+        .as_ref()
+        .map_or(EVERY, |watch| watch.every.0)
+}
+
+/// What `status` says about the backups that are made by themselves; nothing when there are none.
+pub(crate) fn schedule(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
+    let wrong = |outcome, why: &str| Some(Finding::new(schedule::LABEL, outcome, why));
+    let times = match schedule::times(stack, machine) {
+        Ok(times) => times?,
+        Err(why) => return wrong(Outcome::Fail, why),
+    };
+    // What cannot be read is told by the last update.
+    let Ok(history) = history::History::read(stack, machine) else {
+        return wrong(Outcome::Unknown, "the history cannot be read");
+    };
+    let (memory, now) = (remembered(stack, machine), machine.now());
+    let quiet = LATE.max(every(stack).as_secs().saturating_mul(3));
+    let busy = machine.locked(&lock::change_file(stack));
+    if !busy && now.saturating_sub(memory.looked) > quiet {
+        return wrong(
+            Outcome::Fail,
+            "nothing makes these backups now: `orcargo serve` or `orcargo watch` must run",
+        );
+    }
+    let since = match &memory.schedule {
+        Some(followed) if followed.times == times => followed.since,
+        _ => {
+            return wrong(
+                Outcome::Warn,
+                "these times are not followed yet: `orcargo serve` takes them within a minute, `orcargo watch` when it starts again",
+            )
+        }
+    };
+    Some(schedule::state(&times, since, every(stack), &history, now).finding(&times, now))
 }
 
 /// What the alerts of a stack see now.
@@ -181,6 +242,16 @@ enum Look {
     Between,
 }
 
+fn look_of(finding: &Finding) -> Look {
+    let detail = finding.detail.clone().into_string();
+    match finding.outcome {
+        Outcome::Fail | Outcome::Warn => Look::Bad(detail),
+        Outcome::Ok => Look::Good(detail),
+        // What cannot be looked at is no news: it neither opens nor ends a problem.
+        Outcome::Unknown => Look::Between,
+    }
+}
+
 /// Watches one stack.
 pub struct Watcher<'a> {
     stack: &'a Stack,
@@ -193,6 +264,8 @@ pub struct Watcher<'a> {
     slow: Option<(u64, Vec<Finding>)>,
     /// The data folder, for the certificates of the addresses.
     data: Option<PathBuf>,
+    /// How a backup is started, by a program that may start one.
+    start: Option<StartBackup<'a>>,
 }
 
 impl<'a> Watcher<'a> {
@@ -226,6 +299,7 @@ impl<'a> Watcher<'a> {
             memory,
             slow: None,
             data: None,
+            start: None,
         })
     }
 
@@ -241,6 +315,7 @@ impl<'a> Watcher<'a> {
             memory: remembered(stack, machine),
             slow: None,
             data: None,
+            start: None,
         }
     }
 
@@ -253,6 +328,13 @@ impl<'a> Watcher<'a> {
     #[must_use]
     pub fn names_in(mut self, data: PathBuf) -> Self {
         self.data = Some(data);
+        self
+    }
+
+    /// Also starts the backups that are due by the schedule, with this.
+    #[must_use]
+    pub fn backing_up(mut self, start: StartBackup<'a>) -> Self {
+        self.start = Some(start);
         self
     }
 
@@ -284,7 +366,9 @@ impl<'a> Watcher<'a> {
         }
         let before = self.memory.clone();
         let mut log = Vec::new();
-        let (looks, complete) = self.looks();
+        let (mut looks, complete) = self.looks();
+        let (due, look) = self.schedule();
+        looks.extend(look.map(|look| (schedule::LABEL.to_owned(), look)));
         self.compare(looks, complete);
         self.memory.looked = self.machine.now();
         // Written before sending: a crash in between sends a message twice, never not at all.
@@ -295,7 +379,69 @@ impl<'a> Watcher<'a> {
         if let Some(logs) = &mut self.logs {
             logs.look(self.stack, self.machine, self.chat.as_ref(), &mut log);
         }
+        // Last, so that everything above saw the stack before a backup may stop it.
+        if let Some(moment) = due {
+            self.back_up(moment, &mut log);
+        }
         log
+    }
+
+    /// Which moment of the schedule a backup should be started for now, and how the schedule looks. Nothing when
+    /// no backup is to be made by itself.
+    fn schedule(&mut self) -> (Option<u64>, Option<Look>) {
+        let times = match schedule::times(self.stack, self.machine) {
+            Ok(Some(times)) => times,
+            Ok(None) => {
+                self.memory.schedule = None;
+                return (None, None);
+            }
+            Err(why) => return (None, Some(Look::Bad(why.to_owned()))),
+        };
+        // What cannot be read is told by the last update, and nothing is started without it.
+        let Ok(history) = history::History::read(self.stack, self.machine) else {
+            return (None, Some(Look::Between));
+        };
+        let now = self.machine.now();
+        let every = every(self.stack);
+        // Set since the last look, so a time that came in between counts. After a long time without a look
+        // nobody knows when it was set.
+        let recent = now.saturating_sub(self.memory.looked) <= every.as_secs().saturating_mul(2);
+        let since = if recent { self.memory.looked } else { now };
+        let known = self.memory.schedule.take();
+        let followed = known
+            .filter(|known| known.times == times)
+            .unwrap_or(Followed {
+                times,
+                since,
+                started: 0,
+            });
+        let state = schedule::state(&followed.times, followed.since, every, &history, now);
+        let due = match state {
+            State::Due(moment) if moment != followed.started => Some(moment),
+            _ => None,
+        };
+        let finding = state.finding(&followed.times, now);
+        self.memory.schedule = Some(followed);
+        // The containers of an app that is being removed are gone or going.
+        let due = due.filter(|_| !act::removal_started(self.stack, self.machine));
+        (due, Some(look_of(&finding)))
+    }
+
+    fn back_up(&mut self, moment: u64, log: &mut Vec<String>) {
+        let Some(start) = self.start else { return };
+        let result = start();
+        let line = match &result {
+            // Asked again at the next look.
+            Ok(false) => return,
+            Ok(true) => format!("backup of {} started", utc(moment)),
+            Err(error) => format!("backup of {} not started: {error}", utc(moment)),
+        };
+        log.push(line);
+        let before = self.memory.clone();
+        if let Some(followed) = &mut self.memory.schedule {
+            followed.started = moment;
+        }
+        self.save(&before, log);
     }
 
     fn title(&self) -> String {
@@ -321,14 +467,7 @@ impl<'a> Watcher<'a> {
             if self.is_off(&finding.label, read.as_ref()) {
                 continue;
             }
-            let detail = finding.detail.clone().into_string();
-            let look = match finding.outcome {
-                Outcome::Fail | Outcome::Warn => Look::Bad(detail),
-                Outcome::Ok => Look::Good(detail),
-                // What cannot be looked at is no news: it neither opens nor ends a problem.
-                Outcome::Unknown => Look::Between,
-            };
-            looks.insert(finding.label.clone(), look);
+            looks.insert(finding.label.clone(), look_of(finding));
         }
         if complete {
             self.count_restarts(&seen.services);

@@ -27,7 +27,7 @@ ready, how the stack is doing, and brings it safely to another version.
 | `orcargo install <version>` | The first start on a new server | Yes |
 | `orcargo deploy <version>` | From a laptop: send the files of a version, and update or install on the server | Yes |
 | `orcargo deploy-key <name> <file.pub>` | On the server: print the line that lets an SSH key only look at one environment and change its version, for a CI | No |
-| `orcargo watch` | Look every minute, and tell a Telegram chat when a problem starts and when it is over | Sends messages |
+| `orcargo watch` | Look every minute, and tell a Telegram chat when a problem starts and when it is over; make the backups of a schedule | Sends messages, and runs your backup command when a time is set |
 | `orcargo stacks` | The stacks of this machine: list, add and remove them, or make an app from a Compose file | The list; a new app gets its own folder |
 | `orcargo serve` | The panel for every stack of the machine, with accounts, apps and alerts | Yes, when somebody orders it |
 | `orcargo setup-link`, `reset-password` | A one-time link for the first account, or for a new password | The accounts of the panel |

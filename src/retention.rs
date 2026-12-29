@@ -18,6 +18,7 @@ use crate::machine::{Machine, Plain};
 use crate::people::{Moment, SessionId};
 use crate::report::{Finding, Outcome};
 use crate::restore_drill::is_archive;
+use crate::schedule::{self, At, Times};
 use crate::stacks;
 use crate::store::{AccessError, Number, Store, StoreError, What};
 use crate::units::Bytes;
@@ -435,6 +436,11 @@ pub(crate) struct Shown {
     /// The fewest and the most that can be chosen.
     least: u16,
     most: u16,
+    /// The times of the day, in UTC, at which a backup is made by itself; empty when none is, and nothing when
+    /// the choice cannot be read.
+    times: Option<Vec<At>>,
+    /// When the next one is made by itself.
+    next: Option<u64>,
 }
 
 fn app(store: &Store, number: Number) -> Result<Stack, Error> {
@@ -456,6 +462,11 @@ pub(crate) fn shown(store: &Store, machine: &dyn Machine, number: Number) -> Res
     let stack = app(store, number)?;
     let kept = files(&stack, machine).ok().map(|files| Kept::of(&files));
     let chosen = chosen(&stack, machine);
+    let times = schedule::times(&stack, machine);
+    let next = match &times {
+        Ok(Some(times)) => Some(times.next(machine.now())),
+        Ok(None) | Err(_) => None,
+    };
     Ok(Shown {
         archives: kept.map(|kept| kept.archives),
         bytes: kept.map(|kept| kept.bytes),
@@ -468,6 +479,10 @@ pub(crate) fn shown(store: &Store, machine: &dyn Machine, number: Number) -> Res
         keep_unknown: chosen.is_err(),
         least: LEAST,
         most: MOST,
+        times: times
+            .ok()
+            .map(|times| times.map_or_else(Vec::new, Vec::from)),
+        next,
     })
 }
 
@@ -481,38 +496,83 @@ pub(crate) fn choose(
     now: Moment,
     keep: Keep,
 ) -> Result<(), Error> {
+    let choice = Choice {
+        file: choice_file,
+        text: format!("{}\n", keep.text()),
+        what: What::BackupsKept,
+        about: match keep {
+            Keep::All => "all".to_owned(),
+            Keep::Newest(newest) => format!("the newest {}", newest.0),
+        },
+    };
+    write_down(store, machine, number, session, now, &choice)
+}
+
+/// The same for the times at which backups are made by themselves; nothing for none.
+pub(crate) fn choose_times(
+    store: &mut Store,
+    machine: &dyn Machine,
+    number: Number,
+    session: SessionId,
+    now: Moment,
+    times: Option<&Times>,
+) -> Result<(), Error> {
+    let text = schedule::text(times);
+    let choice = Choice {
+        file: schedule::choice_file,
+        what: What::BackupTimes,
+        about: if times.is_some() { text.trim() } else { "none" }.to_owned(),
+        text,
+    };
+    write_down(store, machine, number, session, now, &choice)
+}
+
+/// What an owner chose about the backups of an app.
+struct Choice {
+    /// Where it is kept.
+    file: fn(&Stack) -> PathBuf,
+    text: String,
+    what: What,
+    /// It in words, for the activity.
+    about: String,
+}
+
+fn write_down(
+    store: &mut Store,
+    machine: &dyn Machine,
+    number: Number,
+    session: SessionId,
+    now: Moment,
+    choice: &Choice,
+) -> Result<(), Error> {
     let stack = app(store, number)?;
     let _lock = lock::change(&stack)?;
     if act::removal_started(&stack, machine) {
         return Err(Error::Removing);
     }
-    let path = choice_file(&stack);
+    let path = (choice.file)(&stack);
     let new = match machine.read(&path) {
         Ok(_) => false,
         Err(error) if error.kind() == io::ErrorKind::NotFound => true,
         Err(_) => return Err(Error::Write),
     };
-    let about = match keep {
-        Keep::All => format!("{number}: {} {}, all", stack.name, stack.environment),
-        Keep::Newest(newest) => format!(
-            "{number}: {} {}, the newest {}",
-            stack.name, stack.environment, newest.0
-        ),
-    };
+    let about = format!(
+        "{number}: {} {}, {}",
+        stack.name, stack.environment, choice.about
+    );
     // The activity first: a choice that is in force is never one that nobody can see.
     store.change(|change| {
         let by = change.may_edit_app(session, now)?;
         if !change.managed_app(number)? {
             return Err(Error::Missing);
         }
-        change.record(now, Some(&by), What::BackupsKept, &about)?;
+        change.record(now, Some(&by), choice.what, &about)?;
         Ok(())
     })?;
-    let text = format!("{}\n", keep.text());
     let written = if new {
-        machine.create_private(&path, &text)
+        machine.create_private(&path, &choice.text)
     } else {
-        machine.replace(&path, &text)
+        machine.replace(&path, &choice.text)
     };
     written.map_err(|_| Error::Write)
 }

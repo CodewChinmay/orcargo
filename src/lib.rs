@@ -44,6 +44,7 @@ pub mod restore_drill;
 pub mod retention;
 pub mod review;
 pub mod rules;
+pub mod schedule;
 pub mod secret;
 pub mod serve;
 pub mod service;

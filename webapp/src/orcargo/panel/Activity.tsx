@@ -231,6 +231,14 @@ export function deed(what: string, about: string, person: string): string {
         ? `chose to keep ${kept} backups of ${app}`
         : `chose which backups of ${app} stay`;
     }
+    case "backup_times": {
+      // "5: store default, 02:30 14:00", or "..., none".
+      const [, app = about, times = ""] = /^\d+: (.*), ([^,]*)$/.exec(about) ?? [];
+      if (!times) return `chose when ${app} is backed up by itself`;
+      return times === "none"
+        ? `chose that no backup of ${app} is made by itself`
+        : `chose to back up ${app} every day at ${times.replaceAll(" ", ", ")} UTC`;
+    }
     case "app_variable":
       return `changed the app variable ${about}`;
     default:

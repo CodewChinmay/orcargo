@@ -602,9 +602,10 @@ function BackupCard({
         {stack.can_backup ? (
           <>
             <p className={s.quiet}>
-              Listed are backups made with this button, with <code>orcargo backup</code>, before a
-              database is put back, or when an app is removed. The line “backup” under “Machine and
-              application” asks the stack itself how old its newest backup is.
+              Listed are backups made with this button, by a schedule of Orcargo, with{" "}
+              <code>orcargo backup</code>, before a database is put back, or when an app is removed.
+              The line “backup” under “Machine and application” asks the stack itself how old its
+              newest backup is.
             </p>
             {mayOperate ? (
               <div className={s.actions}>

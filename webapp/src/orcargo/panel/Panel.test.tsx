@@ -1097,6 +1097,15 @@ describe("problems and activity", () => {
     );
   });
 
+  it("says in words when somebody chose to back up", () => {
+    expect(deed("backup_times", "5: store default, 02:30 14:00", "")).toBe(
+      "chose to back up store default every day at 02:30, 14:00 UTC",
+    );
+    expect(deed("backup_times", "5: store default, none", "")).toBe(
+      "chose that no backup of store default is made by itself",
+    );
+  });
+
   const watch = (more: object) => ({
     number: 3,
     name: "shop",
@@ -2022,6 +2031,8 @@ describe("the backups that are kept", () => {
     keep: null,
     least: 2,
     most: 1000,
+    times: [],
+    next: null,
   };
   const card = async () =>
     within((await screen.findByText("Backups kept")).closest("section") as HTMLElement);
@@ -2029,6 +2040,46 @@ describe("the backups that are kept", () => {
   beforeEach(() => {
     server["GET stacks"] = [APP];
     server["GET stacks/3/backups"] = KEPT;
+  });
+
+  const times = async () =>
+    within((await screen.findByText("Scheduled backups")).closest("section") as HTMLElement);
+
+  it("says when backups are made by themselves, and that somebody else may not change it", async () => {
+    server["GET stacks/3/backups"] = { ...KEPT, times: ["02:30", "14:00"], next: 1_800_000_000 };
+    await signedIn("operator", "#/stacks/3");
+    const seen = await times();
+    expect(seen.getByText("Every day at 02:30, 14:00 UTC.")).toBeTruthy();
+    expect(seen.queryByRole("button")).toBeNull();
+    cleanup();
+    server["GET stacks/3/backups"] = { ...KEPT, times: null };
+    await signedIn("operator", "#/stacks/3");
+    expect((await times()).getByText("The times cannot be read")).toBeTruthy();
+  });
+
+  it("lets an owner set, add and take away times, and make none", async () => {
+    server["POST stacks/3/backup-times"] = {};
+    await signedIn("owner", "#/stacks/3");
+    const seen = await times();
+    expect(seen.getByText("No backup is made by itself.")).toBeTruthy();
+    fireEvent.click(seen.getByRole("button", { name: "Set times…" }));
+    const shown = within(screen.getByRole("dialog"));
+    expect(shown.getByText(/The app is stopped while its backup is made/)).toBeTruthy();
+    fireEvent.change(shown.getByLabelText("Time (UTC)"), { target: { value: "14:00" } });
+    fireEvent.click(shown.getByRole("button", { name: "Add a time" }));
+    fireEvent.change(shown.getByLabelText("Time 2 (UTC)"), { target: { value: "03:15" } });
+    fireEvent.click(shown.getByRole("button", { name: "Add a time" }));
+    fireEvent.click(shown.getByRole("button", { name: "Take away time 3" }));
+    fireEvent.click(shown.getByRole("button", { name: "Back up at 03:15, 14:00 UTC" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(seen.getByRole("button", { name: "Set times…" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByLabelText(/^Never/));
+    fireEvent.click(screen.getByRole("button", { name: "Make none by itself" }));
+    await waitFor(() => expect(sent("POST stacks/3/backup-times")).toHaveLength(2));
+    expect(sent("POST stacks/3/backup-times").map((one) => one.body)).toEqual([
+      { times: ["03:15", "14:00"] },
+      { times: [] },
+    ]);
   });
 
   it("says how many there are, how large, and that all are kept by default", async () => {

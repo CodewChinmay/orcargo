@@ -1012,7 +1012,7 @@ fn an_owner_who_gave_the_password_again_chooses_how_many_backups_stay() {
     let vera = world.add(&ann, "vera", Viewer);
     let all = json!({
         "archives": 2, "bytes": 15, "unfinished": 1, "unfinished_bytes": 3,
-        "keep": null, "least": 2, "most": 1000
+        "keep": null, "least": 2, "most": 1000, "times": [], "next": null
     });
     assert_eq!(world.ok("GET", &path, &vera, &json!(null)), all);
 
@@ -1073,10 +1073,69 @@ fn an_owner_who_gave_the_password_again_chooses_how_many_backups_stay() {
         unknown,
         json!({
             "archives": null, "bytes": null, "unfinished": null, "unfinished_bytes": null,
-            "keep": null, "keep_unknown": true, "least": 2, "most": 1000
+            "keep": null, "keep_unknown": true, "least": 2, "most": 1000,
+            "times": [], "next": null
         })
     );
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn an_owner_who_gave_the_password_again_chooses_when_backups_are_made() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let made = world.ok(
+        "POST",
+        "apps/catalogue",
+        &ann,
+        &json!({ "name": "store", "recipe": "valkey" }),
+    );
+    let number = &made["number"];
+    let (shown, path) = (
+        format!("stacks/{number}/backups"),
+        format!("stacks/{number}/backup-times"),
+    );
+    let twice = json!({ "times": ["14:00", "02:30", "02:30"] });
+    let adam = world.add(&ann, "adam", Admin);
+    let reply = world.send("POST", &path, Some(&adam.token), &twice.to_string());
+    assert_eq!(reply.status, 403, "{}", reply.body);
+    world.clock.fetch_add(3600, Ordering::SeqCst);
+    let reply = world.send("POST", &path, Some(&ann.token), &twice.to_string());
+    assert_eq!(reply.json(), json!({ "needs": "confirm" }));
+    world.ok("POST", "me/confirm", &ann, &json!({ "password": PASSWORD }));
+    let many: Vec<String> = (0..25).map(|minute| format!("02:{minute:02}")).collect();
+    for odd in [
+        json!({}),
+        json!({ "times": ["2:30"] }),
+        json!({ "times": ["24:00"] }),
+        json!({ "times": "02:30" }),
+        json!({ "times": many }),
+        json!({ "times": ["02:30"], "now": true }),
+    ] {
+        let reply = world.send("POST", &path, Some(&ann.token), &odd.to_string());
+        assert_eq!(reply.status, 400, "{odd}: {}", reply.body);
+    }
+    let file = app_folder(&world).join(".orcargo/default/backup-times");
+    assert!(!file.exists());
+
+    world.ok("POST", &path, &ann, &twice);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "02:30 14:00\n");
+    let seen = world.ok("GET", &shown, &adam, &json!(null));
+    assert_eq!(seen["times"], json!(["02:30", "14:00"]));
+    assert!(seen["next"].is_u64(), "{seen}");
+    // What cannot be read is not the same as no backups.
+    std::fs::write(&file, "soon\n").unwrap();
+    let seen = world.ok("GET", &shown, &ann, &json!(null));
+    assert_eq!(seen["times"], json!(null));
+    world.ok("POST", &path, &ann, &json!({ "times": [] }));
+    let seen = world.ok("GET", &shown, &ann, &json!(null));
+    assert_eq!((&seen["times"], &seen["next"]), (&json!([]), &json!(null)));
+
+    let activity = world.send("GET", "activity", Some(&ann.token), "").body;
+    for about in ["02:30 14:00", "none"] {
+        let entry = format!(r#""what":"backup_times","about":"{number}: store default, {about}""#);
+        assert!(activity.contains(&entry), "{entry}: {activity}");
+    }
 }
 
 #[test]

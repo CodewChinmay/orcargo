@@ -40,6 +40,7 @@ export type Asker =
       key?: string;
     }
   | { kind: "web_key" }
+  | { kind: "schedule" }
   | { kind: "person"; id: number; name: string }
   | { kind: "key"; id: number; name: string; person_id: number; person: string };
 

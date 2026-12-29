@@ -187,6 +187,11 @@ This release too came before the builds; the milestones after it moved up by one
 
 - [x] **5.26** An SSH key for a CI that can only look at one environment and change its version. `core` `server`
 
+## After 0.11.0, not released yet
+
+- [x] **7.1** Backups at fixed times, by `serve` and `watch`, also for catalogue apps of the panel; one that fails or is missed is an alert. `core` `page`
+  *Missing:* other days than every day, and a copy on another machine (7.5).
+
 ## 0.12.0: your code, built
 
 - [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
@@ -212,7 +217,6 @@ This release too came before the builds; the milestones after it moved up by one
 
 ## 0.13.0: backup and restore, complete
 
-- [ ] **7.1** Backups on a schedule; one that fails or is missed is an alert. `core`
 - [ ] **7.2** The list of moments you can go back to, in the terminal and on the page. `core`
 - [ ] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
   *Built for catalogue apps in 0.7.0, as a command. Since 0.8.0 the history keeps the result, and `status` shows it since 0.10.0. A stack with a backup command of its

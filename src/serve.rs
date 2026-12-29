@@ -17,6 +17,7 @@ use crate::act;
 use crate::addresses::AddressBook;
 use crate::config::Stack;
 use crate::http::{self, Identity};
+use crate::job;
 use crate::lock;
 use crate::machine::Machine;
 use crate::panel::{Launch, Panel, Site};
@@ -262,7 +263,7 @@ fn supervise<M>(
         }
         // Without it this panel watches nothing.
         if let Some(apps) = apps {
-            keep(&mut watchers, &panel.sites(), data, apps);
+            keep(&mut watchers, &panel.sites(), data, apps, &panel.launch());
         }
         if !matches!(stopped.recv_timeout(reread), Err(RecvTimeoutError::Timeout)) {
             break;
@@ -285,8 +286,13 @@ fn read(data: &Path) -> Result<Vec<Listed>, StoreError> {
 }
 
 /// Ends the watchers of stacks that are gone or changed, and starts those that are missing.
-fn keep<M>(watchers: &mut Vec<Watching<M>>, sites: &[Arc<Site<M>>], data: &Path, apps: &Apps)
-where
+fn keep<M>(
+    watchers: &mut Vec<Watching<M>>,
+    sites: &[Arc<Site<M>>],
+    data: &Path,
+    apps: &Apps,
+    launch: &Arc<Launch>,
+) where
     M: Machine + Send + Sync + 'static,
 {
     for watching in watchers.iter_mut() {
@@ -308,9 +314,10 @@ where
         let theirs = site.clone();
         let data = data.to_owned();
         let apps = apps.clone();
+        let launch = launch.clone();
         let thread = std::thread::Builder::new()
             .name(format!("watch {}", site.number))
-            .spawn(move || watch_one(&theirs, &stopped, &data, &apps));
+            .spawn(move || watch_one(&theirs, &stopped, &data, &apps, &launch));
         match thread {
             Ok(thread) => watchers.push(Watching {
                 site: site.clone(),
@@ -323,11 +330,19 @@ where
 }
 
 /// Watches a stack until told to stop. What goes wrong is tried again later.
-fn watch_one<M: Machine>(site: &Site<M>, stopped: &mpsc::Receiver<()>, data: &Path, apps: &Apps) {
+fn watch_one<M: Machine>(
+    site: &Site<M>,
+    stopped: &mpsc::Receiver<()>,
+    data: &Path,
+    apps: &Apps,
+    launch: &Launch,
+) {
     loop {
         // A panic ends this try only. The hook writes where it was.
-        let why = catch_unwind(AssertUnwindSafe(|| look_until(site, stopped, data, apps)))
-            .unwrap_or_else(|_| Some("watching broke off".to_owned()));
+        let why = catch_unwind(AssertUnwindSafe(|| {
+            look_until(site, stopped, data, apps, launch)
+        }))
+        .unwrap_or_else(|_| Some("watching broke off".to_owned()));
         let Some(why) = why else { return };
         note(site, Some(&why));
         if !matches!(stopped.recv_timeout(RETRY), Err(RecvTimeoutError::Timeout)) {
@@ -342,6 +357,7 @@ fn look_until<M: Machine>(
     stopped: &mpsc::Receiver<()>,
     data: &Path,
     apps: &Apps,
+    launch: &Launch,
 ) -> Option<String> {
     let ready = site.ready.as_ref().ok()?;
     // A stack with a `watch` part keeps its own chat. An app made in the panel has none, and the
@@ -358,7 +374,8 @@ fn look_until<M: Machine>(
         ),
         None => return None,
     };
-    let mut watcher = watcher.names_in(data.to_owned());
+    let back_up = || job::scheduled_backup(&ready.stack, &ready.machine, launch);
+    let mut watcher = watcher.names_in(data.to_owned()).backing_up(&back_up);
     let _lock = match lock::hold(
         &ready.stack,
         &watch::lock_file(&ready.stack),
