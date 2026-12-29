@@ -94,7 +94,7 @@ orcargo hold --server "stock count until Monday" --env production    # the same 
 - **In an emergency** give a reason: `orcargo deploy 1.5.1-fix1 --override "the shop is down"`, also with `update` and `install`. That one
   release goes on, and the history keeps who did it, the reason, and what spoke against it. A hold stays for the next release. Nothing else is
   skipped: the check, the backup and the proof of health are as before.
-- **The server needs an Orcargo that knows this,** newer than 0.9.0. Bring it along once with `deploy --program` before you use either.
+- **The server needs Orcargo 0.10.0 or newer.** Bring it along once with `deploy --program` before you use either.
 - **They stop mistakes, not a person with a shell there,** who can change the settings file itself. The name in a hold is the user of the
   terminal; with `--server` that is the user that SSH signs in as.
 

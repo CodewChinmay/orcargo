@@ -3,21 +3,24 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
-## Unreleased
+## [0.10.0] - 2026-12-29
 
 Rules for what may reach an environment, and a way to hold releases.
 
 **Before you upgrade:**
 
 - **Breaking:** a deployment from the panel asks for the password again when it was given more than 10 minutes ago, as a restore does.
-- `release` in `orcargo.yaml` and `orcargo hold` need this version on the server too: an older one refuses a settings file with `release`.
+- `release` in `orcargo.yaml` and `orcargo hold` need this version on the server too: an older one refuses a settings file with `release`,
+  and does not see a hold.
   `deploy` brings it along with `--program <file>`.
 - `status --json`, `history --json` and `history --server --json` have new fields and findings; none went away.
+- The database of the data folder did not change, so 0.9.0 can still open it.
 
 **New:**
 
 - `release.versions` says which versions an environment takes, such as `*.*.*` without release candidates. The server decides, by the settings
   that are in force there, so a release cannot loosen the rule for itself.
+  See [rules and holds](https://github.com/faridlab/orcargo/blob/v0.10.0/docs/guide/updates.md#which-releases-an-environment-takes).
 - `orcargo hold "<why>"` lets no release change a stack until `orcargo hold --end`, on the server or from a laptop with `--server`. Going back,
   restarting and backups go on.
 - For an emergency, `--override "<why>"` lets one release through, in the terminal; in the panel an owner writes the reason. Who, why and what
