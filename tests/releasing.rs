@@ -73,6 +73,7 @@ impl World {
             &format!(
                 "while [ \"$1\" != -- ]; do shift; done
 if [ -e '{root}/cut' ]; then case \"$3\" in *release.tar*) head -c 2000 | sh -c \"$3\"; exit; esac; fi
+if [ -e '{root}/bound' ]; then export SSH_ORIGINAL_COMMAND=\"$3\"; exec sh -c \"$(sed 's/^command=\"//; s/\",restrict .*//' '{root}/bound')\"; fi
 exec sh -c \"$3\""
             ),
         );
@@ -476,4 +477,124 @@ fn a_hold_stops_every_release_and_no_way_back() {
         history.contains("releases held by") && history.contains("ended"),
         "{history}"
     );
+}
+
+#[test]
+fn a_bound_key_changes_the_version_and_nothing_else() {
+    let world = World::new("key");
+    world.tag("1.1.0");
+    world.put(
+        "server/ci.pub",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f ann@laptop\n",
+    );
+    let make = |environment: &str| {
+        let words = ["deploy-key", "ci", "ci.pub", "--env", environment];
+        world.plain("server", &words)
+    };
+    assert_eq!(make("staging").status.code(), Some(2));
+    let bound = make("production");
+    assert!(bound.status.success(), "{}", said(&bound));
+    let line = String::from_utf8(bound.stdout).unwrap();
+    assert!(line.starts_with("command=\"'/"), "{line}");
+    assert!(line.ends_with(" orcargo:ci\n") && line.contains("\",restrict ssh-ed25519 "));
+    assert!(!line.contains("ann@laptop"), "{line}");
+    world.put("bound", &line);
+    let ssh = |command: &str| {
+        let ssh = world.0.join("bin/ssh");
+        let path = std::env::var("PATH").unwrap();
+        Command::new(ssh)
+            .args(["--", "shop", command])
+            .env("PATH", format!("{}:{path}", world.0.join("bin").display()))
+            .env("ORCARGO_DATA", world.0.join("data"))
+            .output()
+            .unwrap()
+    };
+
+    // No shell, no file, no other command, and no way around the rules.
+    let before = world.live();
+    let ordinary = world.deploy("1.1.0");
+    assert!(said(&ordinary).contains("this key opens no shell"));
+    let marker = world.0.join("marker");
+    for command in [
+        format!("touch {}", marker.display()),
+        format!("update 1.1.0; touch {}", marker.display()),
+        format!("update $(touch {})", marker.display()),
+        "update 1.1.0 --override=now".to_owned(),
+        "rollback".to_owned(),
+        String::new(),
+    ] {
+        let output = ssh(&command);
+        assert_eq!(output.status.code(), Some(2), "{command}");
+        assert!(said(&output).contains("this key opens no shell"));
+    }
+    assert!(!marker.exists());
+    assert_eq!((world.live(), world.history()), (before, String::new()));
+
+    // The release has another Compose file than the server.
+    world.write_release("true", "true", "two");
+    world.tag("1.2.0");
+    let by_key = |version: &str| world.run("repo", &["deploy", version, "--version-only"]);
+    let refused = by_key("1.2.0");
+    assert!(
+        said(&refused).contains("is not the one on the server"),
+        "{}",
+        said(&refused)
+    );
+    assert_eq!(world.history(), "");
+
+    // A hold counts for a key too.
+    let hold = |words: &[&str]| {
+        let all = [&["hold"], words, &["--env", "production"]].concat();
+        assert!(world.plain("server", &all).status.success());
+    };
+    hold(&["stock count"]);
+    let stopped = by_key("1.1.0");
+    assert!(said(&stopped).contains("stock count"), "{}", said(&stopped));
+    assert_eq!(stopped.status.code(), Some(1));
+    assert_eq!(world.read("docker/runs"), "1.0.0");
+    hold(&["--end"]);
+
+    let output = by_key("1.1.0");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(world.read("docker/runs"), "1.1.0");
+    let history = world.history();
+    assert!(history.contains("\"key\":\"ci\""), "{history}");
+    assert!(history.contains("\"deployment\":\""), "{history}");
+
+    // Without Orcargo on the other side, as a script would do it.
+    let status = ssh("status --json");
+    let report: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(report["environment"], "production");
+    let output = ssh("update 1.1.1");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(world.read("docker/runs"), "1.1.1");
+    let output = world.run("repo", &["deploy", "--follow", "--version-only"]);
+    assert!(output.status.success(), "{}", said(&output));
+    // Only the last deployment keeps its output.
+    let kept = std::fs::read_dir(world.0.join("server/.orcargo/production/deploy")).unwrap();
+    let kept = kept.filter(|one| one.as_ref().unwrap().path().is_dir());
+    assert_eq!(kept.count(), 1);
+}
+
+#[test]
+fn a_key_needs_a_proof_that_the_new_version_works() {
+    let world = World::new("key-proof");
+    world.put("server/compose.yaml", "unasked");
+    world.put(
+        "server/ci.pub",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+    );
+    let words = ["deploy-key", "ci", "ci.pub", "--env", "production"];
+    let made = world.plain("server", &words);
+    world.put("bound", &String::from_utf8(made.stdout).unwrap());
+    world.write_release("true", "true", "unasked");
+    world.tag("1.1.0");
+    let output = world.run("repo", &["deploy", "1.1.0", "--version-only"]);
+    let said = said(&output);
+    assert!(!output.status.success(), "{said}");
+    assert!(
+        said.contains("nothing could show that the application works"),
+        "{said}"
+    );
+    assert_eq!(world.read("docker/runs"), "1.0.0");
 }

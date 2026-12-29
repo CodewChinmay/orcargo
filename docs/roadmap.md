@@ -179,7 +179,11 @@ This release too came before the builds; the milestones after it moved up by one
 This release too came before the builds; the milestones after it moved up by one again.
 
 - [x] **5.25** Which versions an environment takes, a hold on releases, and one release let through with a written reason. `core` `server` `page`
-  *Missing:* a walk against a real server over SSH, and a hold from the page.
+  *Missing:* a hold from the page.
+
+## After 0.10.0, not released yet
+
+- [x] **5.26** An SSH key for a CI that can only look at one environment and change its version. `core` `server`
 
 ## 0.11.0: your code, built
 

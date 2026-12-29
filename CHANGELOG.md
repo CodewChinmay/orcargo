@@ -7,6 +7,9 @@ break something, and says so here.
 
 **New:**
 
+- `orcargo deploy-key <name> <file.pub>` prints the line that binds an SSH key to one environment of a server: it can look, and change the version, but opens
+  no shell and sends no file. `orcargo deploy <version> --version-only` uses it, and so does `ssh <server> update <version>`. Both the server and the
+  computer that deploys need this version.
 - `orcargo init` names, in one line, the services whose Compose file has no `healthcheck`, and says why one helps.
 
 ## [0.10.0] - 2026-12-29

@@ -53,6 +53,40 @@ It looks at the server, says what it will do, and asks. Then:
 - **A failed update shows its choices.** Run those commands on the server, in `folder`; an Orcargo that came with `--program` is
   `./.orcargo/orcargo` there.
 
+## A key that may only change the version
+
+A CI that deploys needs a key, and a key that leaks opens a shell on the server. `orcargo deploy-key` binds a key to one environment, so that it
+can only look at it and move it to another version:
+
+```sh
+ssh-keygen -t ed25519 -N "" -f ci                                           # on your computer: a key of its own
+orcargo deploy-key ci ci.pub --env production                               # on the server, in `folder`: prints one line
+```
+
+Add that line to `~/.ssh/authorized_keys` of the user that deploys there, and give the CI the file `ci`. Orcargo does not write that file for you.
+From then on:
+
+```sh
+orcargo deploy 1.5.0 --version-only --yes --env production                  # with the repository and Orcargo
+ssh -i ci deploy@shop.example.com update 1.5.0                              # or with ssh alone
+```
+
+| The key may | It may not |
+|---|---|
+| `update <version>`, with the files and steps that are on the server | Send files, settings or a program |
+| `status` and `status --json` | Open a shell, copy files, or forward a port |
+| `follow`: the output of the last deployment | Use another environment or folder, go back, end a hold, or use `--override` |
+
+- **When `orcargo.yaml` or the Compose file changes, deploy that version once with your own key.** `--version-only` compares both with those on the server,
+  and nothing begins when they differ. Other files, such as a script that a step runs, are not compared. `ssh … update` compares nothing.
+- **Everything else is as in every update:** the check, the backup, [the version rules and a hold](updates.md#which-releases-an-environment-takes), and going back after a
+  failure. The new version must [prove that it works](#proof-that-the-application-works). The history keeps the name of the key, and the panel shows it.
+- **A thief can still start a version that your registry has,** also an old one with a known hole, and can read the output of a deployment. Set
+  `release.versions`, and remove the line from `authorized_keys` when the key is lost.
+- **The limit is in that one line.** The same key a second time without it opens a shell, and so does another key of that user.
+- **The server needs an Orcargo that knows this,** newer than 0.10.0, at the path that the line names.
+- **To look at a release before it goes out,** use `--review` with your own key; a bound key cannot.
+
 ## Proof that the application works
 
 Nobody watches a server during a deployment, so `deploy` wants something that tells whether the new version works, and not only that

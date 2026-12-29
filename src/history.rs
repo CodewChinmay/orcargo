@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use data_encoding::HEXLOWER;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -47,6 +48,13 @@ impl DeploymentId {
     #[must_use]
     pub fn of(machine: &dyn Machine) -> Option<Self> {
         machine.variable(DEPLOYMENT)?.try_into().ok()
+    }
+
+    /// A new one.
+    pub(crate) fn random() -> Result<Self, getrandom::Error> {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes)?;
+        Ok(Self(HEXLOWER.encode(&bytes)))
     }
 
     /// As text.

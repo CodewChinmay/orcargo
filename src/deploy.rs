@@ -1,15 +1,15 @@
 //! `orcargo deploy`: from a laptop, send the files of a version to the server and let the Orcargo
 //! there do the work. The work does not depend on the connection: it goes on when that breaks.
 
-use std::path::{Component, Path};
+use std::path::Path;
 use std::time::Duration;
 
-use data_encoding::HEXLOWER;
 use thiserror::Error;
 
 use crate::check;
 use crate::config::{self, Environment, Stack};
-use crate::history;
+use crate::deploy_key::{self, Fingerprint, Request};
+use crate::history::{self, DeploymentId};
 use crate::lock;
 use crate::logs::{self, Wanted};
 use crate::machine::{Machine, Output, RunError};
@@ -118,6 +118,9 @@ pub enum DeployError {
     /// The server says it failed, and has shown why.
     #[error("the server did not finish it; the reason is above. Commands named there run on the server, in {0}")]
     Failed(String),
+    /// The server said no to a key that may only change the version, or its work failed.
+    #[error("this version was not reached. What runs there now: `orcargo deploy --follow --version-only`")]
+    WithKey,
     /// The program there cannot put a release into its place as a whole.
     #[error("{TOO_OLD}. Nothing was sent")]
     TooOld,
@@ -314,7 +317,11 @@ impl<'a> Server<'a> {
 
     fn anywhere(&self, script: &str) -> String {
         // Two shells read it: the login shell of the server, and the `sh` it starts.
-        let command = format!("exec sh -c {}", quoted(script));
+        self.ssh(&format!("exec sh -c {}", quoted(script)))
+    }
+
+    /// The line that gives the server a command.
+    fn ssh(&self, command: &str) -> String {
         // Nobody can answer a question of `ssh` in the panel. In a terminal a person may type a password and
         // compare the key of a new server; without a terminal such a server is refused there too.
         let asks = if self.panel {
@@ -325,7 +332,7 @@ impl<'a> Server<'a> {
         format!(
             "ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 {asks} {CLOSED} -- {} {}",
             quoted(&self.address),
-            quoted(&command)
+            quoted(command)
         )
     }
 
@@ -697,13 +704,9 @@ impl<'a> Server<'a> {
         revision: &str,
         settings: &Environment,
     ) -> Result<Option<String>, DeployError> {
-        let path = &settings.compose_file;
-        let inside = path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
-        match path.to_str() {
-            Some(path) if inside => self.file_of(revision, path.trim_start_matches("./")),
-            _ => Ok(None),
+        match deploy_key::inside(settings).and_then(Path::to_str) {
+            Some(path) => self.file_of(revision, path.trim_start_matches("./")),
+            None => Ok(None),
         }
     }
 
@@ -866,9 +869,8 @@ impl<'a> Server<'a> {
         if plan.program.is_none() && !review.findings.iter().any(able) {
             return Err(DeployError::TooOld);
         }
-        let mut deployment = [0; 16];
-        getrandom::fill(&mut deployment).map_err(DeployError::Random)?;
-        let deployment = HEXLOWER.encode(&deployment);
+        let deployment = DeploymentId::random().map_err(DeployError::Random)?;
+        let deployment = deployment.as_str().to_owned();
         person.release(&ReleaseRef {
             version: plan.version.clone(),
             revision: revision.clone(),
@@ -1012,7 +1014,10 @@ impl<'a> Server<'a> {
         let sent = self.send_all(plan, release, deployment, env_file, person);
         if sent.is_err() {
             // Only tidying up, and the connection may be gone: the next deployment does it too.
-            drop(self.quiet(&self.remote(&format!("rm -rf {}", self.arrival(deployment)))));
+            drop(self.quiet(&self.remote(&format!(
+                "rm -rf {}",
+                arrival(&self.stack.environment, deployment)
+            ))));
         }
         sent
     }
@@ -1063,7 +1068,7 @@ impl<'a> Server<'a> {
         what: &str,
     ) -> Result<(), DeployError> {
         let folder = quoted(self.folder);
-        let arrival = self.arrival(deployment);
+        let arrival = arrival(&self.stack.environment, deployment);
         let length = WHOLE.len();
         let receive = self.anywhere(&format!(
             "mkdir -p {folder} && cd {folder} && mkdir -p {deploys} || exit 1\n\
@@ -1072,7 +1077,7 @@ impl<'a> Server<'a> {
              if [ \"$(tail -c {length} part)\" != {WHOLE} ]; then rm -f part; echo 'not everything arrived' >&2; exit 1; fi\n\
              head -c $(($(wc -c < part) - {length})) part > {name} && rm part || exit 1\n\
              {finish}",
-            deploys = self.deploys(),
+            deploys = deploys(&self.stack.environment),
         ));
         self.must(
             &format!("{{ {source} && printf %s {WHOLE}; }} | {receive}"),
@@ -1087,15 +1092,6 @@ impl<'a> Server<'a> {
         })
     }
 
-    /// Where the deployments of this environment arrive, from the folder of the stack.
-    fn deploys(&self) -> String {
-        quoted(&format!(".orcargo/{}/deploy", self.stack.environment))
-    }
-
-    fn arrival(&self, deployment: &str) -> String {
-        format!("{}/{deployment}", self.deploys())
-    }
-
     /// Starts the work on the server, apart from this connection. The Orcargo there takes the lock, puts the
     /// files into their places, checks, and compares the images with the reviewed digests before the
     /// database can change.
@@ -1106,8 +1102,7 @@ impl<'a> Server<'a> {
         deployment: &str,
         despite: Option<&Reason>,
     ) -> Result<(), DeployError> {
-        let arrival = self.arrival(deployment);
-        let environment = quoted(&self.stack.environment);
+        let arrival = arrival(&self.stack.environment, deployment);
         let version = &review.version;
         let expected: String = review
             .images
@@ -1123,9 +1118,6 @@ impl<'a> Server<'a> {
         let despite = despite
             .map(|reason| format!(" --override={}", quoted(&reason.to_string())))
             .unwrap_or_default();
-        let work = format!(
-            "ORCARGO_DEPLOYMENT={deployment} ORCARGO_DETACHED=1 \"$0\" {action} {version} --env {environment} --yes \"$@\"; echo \"{END}$?\""
-        );
         let script = format!(
             "program={arrival}/program\n\
              [ -x \"$program\" ] || program=./.orcargo/orcargo\n\
@@ -1134,12 +1126,9 @@ impl<'a> Server<'a> {
              \"$program\" --version >/dev/null || exit 1\n\
              set -- --release {deployment}{expected}{despite}\n\
              \"$program\" {action} {version} \"$@\" --help >/dev/null 2>&1 || {{ echo {too_old} >&2; exit 1; }}\n\
-             (umask 077; : > {arrival}/log && echo {deployment} > {deploys}/started) || exit 1\n\
-             setsid sh -c {work} \"$program\" \"$@\" > {arrival}/log 2>&1 < /dev/null &\n\
-             echo $! > {arrival}/pid",
+             {begin}",
             too_old = quoted(TOO_OLD),
-            deploys = self.deploys(),
-            work = quoted(&work),
+            begin = begin(&self.stack.environment, deployment, action, version),
         );
         self.must(&self.remote(&script), "starting on the server")
             .map(drop)
@@ -1158,54 +1147,168 @@ impl<'a> Server<'a> {
         deployment: Option<&str>,
         person: &mut dyn Person,
     ) -> Result<(), DeployError> {
-        let folder = quoted(self.folder);
-        let deploys = self.deploys();
-        let number = deployment.map_or_else(
-            || format!("$(cat {deploys}/started 2>/dev/null)"),
-            str::to_owned,
-        );
-        // Somebody who only looks must see which deployment it is: it can be an earlier one.
-        let name = if deployment.is_none() {
-            "echo \"The last deployment started there is $number.\"\n"
-        } else {
-            ""
+        let line = |script: &str| self.anywhere(script);
+        let environment = &self.stack.environment;
+        follow(
+            self.machine,
+            &line,
+            self.folder,
+            environment,
+            deployment,
+            person,
+        )
+    }
+
+    /// Moves the server to a version with a key that may do only that: no file goes there, and the review of a
+    /// deployment is not possible, as the key cannot look at the server with a script.
+    ///
+    /// # Errors
+    /// When there is no such release, the person says no, or the server did not finish it.
+    pub fn move_with_key(
+        &self,
+        version: &Version,
+        person: &mut dyn Person,
+    ) -> Result<(), DeployError> {
+        let release = self.tagged(version)?;
+        let Some(config) = self.prepare(&release.revision, false)?.config else {
+            return Err(DeployError::Settings(format!(
+                "the settings file of {} cannot be read",
+                release.tag
+            )));
         };
-        let script = format!(
-            "[ -d {folder} ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
-             cd {folder} || exit 1\n\
-             number={number}; at={deploys}/$number\n\
-             [ -n \"$number\" ] && [ -s \"$at/pid\" ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
-             [ -r \"$at/log\" ] || exit 1\n\
-             {ALIVE}\
-             ended() {{ tail -n 1 \"$at/log\" | grep -q '^{END}'; }}\n\
-             echo '{FOLLOW}ready'\n\
-             {name}\
-             tail -n +1 -f \"$at/log\" & tail=$!\n\
-             trap 'kill $tail 2>/dev/null' EXIT; trap 'exit 1' HUP TERM PIPE\n\
-             while ! ended && alive \"$at\" \"$number\" && kill -0 $tail 2>/dev/null; do sleep 1; done\n\
-             sleep 1"
-        );
-        let mut status = Follow::Connecting;
-        self.machine
-            .step(&self.anywhere(&script), &[], &mut |text| {
-                let text = probe::clean(&Settings::default(), text);
-                match (&status, text.strip_prefix(FOLLOW), text.strip_prefix(END)) {
-                    (Follow::Connecting, Some("missing"), _) => status = Follow::NotDeployed,
-                    (Follow::Connecting, Some("ready"), _) => status = Follow::Reading,
-                    (Follow::Reading, _, Some(end)) => status = Follow::Finished(end.trim() == "0"),
-                    _ => person.show(&text),
-                }
-            })?;
-        match status {
-            Follow::Connecting => Err(DeployError::CannotFollow(self.folder.to_owned())),
-            Follow::NotDeployed => Err(DeployError::NoDeployment {
-                environment: self.stack.environment.clone(),
-                folder: self.folder.to_owned(),
-            }),
-            Follow::Reading => Err(DeployError::Lost),
-            Follow::Finished(true) => Ok(()),
-            Follow::Finished(false) => Err(DeployError::Failed(self.folder.to_owned())),
+        let settings = self.settings_of(Some(&config));
+        let name = self.stack.file.file_name().unwrap_or_default();
+        let own = self.file_of(&release.revision, &name.to_string_lossy())?;
+        let compose = self.compose_of(&release.revision, settings)?;
+        if compose.is_none() && deploy_key::inside(settings).is_some() {
+            return Err(DeployError::Settings(format!(
+                "the Compose file is not among the files of {}",
+                release.tag
+            )));
         }
+        person.show(&format!(
+            "\n{}, {}: version {version} on {}, with the files and steps that are there. No file is sent.",
+            self.stack.name, self.stack.environment, self.address
+        ));
+        if !person.agrees("The stack may stop. Go on?") {
+            return Err(DeployError::Refused);
+        }
+        let files = Fingerprint::of(&own.unwrap_or_default(), compose.as_deref());
+        self.with_key(
+            &Request::Update {
+                version: version.clone(),
+                files: Some(files),
+            },
+            person,
+        )
+    }
+
+    /// Shows the last deployment with a key that may only change the version.
+    ///
+    /// # Errors
+    /// When there is none, it failed, or the server cannot be reached.
+    pub fn follow_with_key(&self, person: &mut dyn Person) -> Result<(), DeployError> {
+        self.with_key(&Request::Follow, person)
+    }
+
+    fn with_key(&self, request: &Request, person: &mut dyn Person) -> Result<(), DeployError> {
+        let line = self.ssh(&request.to_string());
+        let good = self.machine.step(&line, &[], &mut |text| {
+            person.show(&probe::clean(&Settings::default(), text));
+        })?;
+        good.then_some(()).ok_or(DeployError::WithKey)
+    }
+}
+
+/// Where the deployments of an environment arrive, from the folder of the stack; a word for a shell.
+fn deploys(environment: &str) -> String {
+    quoted(&format!(".orcargo/{environment}/deploy"))
+}
+
+/// The folder of one deployment.
+pub(crate) fn arrival(environment: &str, deployment: &str) -> String {
+    format!("{}/{deployment}", deploys(environment))
+}
+
+/// Shell that starts the work of a deployment in a session of its own, in the folder of the stack. `$program` is
+/// the Orcargo that does it, and what `set --` left are its further options.
+pub(crate) fn begin(
+    environment: &str,
+    deployment: &str,
+    action: &str,
+    version: &Version,
+) -> String {
+    let work = format!(
+        "ORCARGO_DEPLOYMENT={deployment} ORCARGO_DETACHED=1 \"$0\" {action} {version} --env {} --yes \"$@\"; echo \"{END}$?\"",
+        quoted(environment)
+    );
+    format!(
+        "(umask 077; : > {arrival}/log && echo {deployment} > {deploys}/started) || exit 1\n\
+         setsid sh -c {work} \"$program\" \"$@\" > {arrival}/log 2>&1 < /dev/null &\n\
+         echo $! > {arrival}/pid",
+        arrival = arrival(environment, deployment),
+        deploys = deploys(environment),
+        work = quoted(&work),
+    )
+}
+
+/// Shows what a deployment writes until it has finished; without a number, the last one that was started.
+/// `line` makes the line that runs a script where the stack is.
+pub(crate) fn follow(
+    machine: &dyn Machine,
+    line: &dyn Fn(&str) -> String,
+    folder: &str,
+    environment: &str,
+    deployment: Option<&str>,
+    person: &mut dyn Person,
+) -> Result<(), DeployError> {
+    let place = folder;
+    let folder = quoted(place);
+    let deploys = deploys(environment);
+    let number = deployment.map_or_else(
+        || format!("$(cat {deploys}/started 2>/dev/null)"),
+        str::to_owned,
+    );
+    // Somebody who only looks must see which deployment it is: it can be an earlier one.
+    let name = if deployment.is_none() {
+        "echo \"The last deployment started there is $number.\"\n"
+    } else {
+        ""
+    };
+    let script = format!(
+        "[ -d {folder} ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
+         cd {folder} || exit 1\n\
+         number={number}; at={deploys}/$number\n\
+         [ -n \"$number\" ] && [ -s \"$at/pid\" ] || {{ echo '{FOLLOW}missing'; exit 0; }}\n\
+         [ -r \"$at/log\" ] || exit 1\n\
+         {ALIVE}\
+         ended() {{ tail -n 1 \"$at/log\" | grep -q '^{END}'; }}\n\
+         echo '{FOLLOW}ready'\n\
+         {name}\
+         tail -n +1 -f \"$at/log\" & tail=$!\n\
+         trap 'kill $tail 2>/dev/null' EXIT; trap 'exit 1' HUP TERM PIPE\n\
+         while ! ended && alive \"$at\" \"$number\" && kill -0 $tail 2>/dev/null; do sleep 1; done\n\
+         sleep 1"
+    );
+    let mut status = Follow::Connecting;
+    machine.step(&line(&script), &[], &mut |text| {
+        let text = probe::clean(&Settings::default(), text);
+        match (&status, text.strip_prefix(FOLLOW), text.strip_prefix(END)) {
+            (Follow::Connecting, Some("missing"), _) => status = Follow::NotDeployed,
+            (Follow::Connecting, Some("ready"), _) => status = Follow::Reading,
+            (Follow::Reading, _, Some(end)) => status = Follow::Finished(end.trim() == "0"),
+            _ => person.show(&text),
+        }
+    })?;
+    match status {
+        Follow::Connecting => Err(DeployError::CannotFollow(place.to_owned())),
+        Follow::NotDeployed => Err(DeployError::NoDeployment {
+            environment: environment.to_owned(),
+            folder: place.to_owned(),
+        }),
+        Follow::Reading => Err(DeployError::Lost),
+        Follow::Finished(true) => Ok(()),
+        Follow::Finished(false) => Err(DeployError::Failed(place.to_owned())),
     }
 }
 

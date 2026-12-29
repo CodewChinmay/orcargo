@@ -465,7 +465,7 @@ mod tests {
             clock: Cell::new(100),
         };
         let user = "ann".to_owned();
-        let by = Some(Asker::Terminal { user });
+        let by = Some(Asker::Terminal { user, key: None });
         // Another backup command: no drill is made, and none is written down.
         let other = load("./backup.sh");
         run(&other, &host, by.clone()).unwrap_err();

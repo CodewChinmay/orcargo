@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::deploy_key::KeyName;
 use crate::machine::Machine;
 use crate::people::{is_plain, SessionId};
 
@@ -79,7 +80,7 @@ pub(crate) fn without_other_names(answer: &mut Value, own: i64) {
             let names: &[&str] = match fields.get("kind").and_then(Value::as_str) {
                 Some("person") if number("id") != Some(own) => &["name"],
                 Some("key") if number("person_id") != Some(own) => &["name", "person"],
-                Some("terminal") => &["user"],
+                Some("terminal") => &["user", "key"],
                 _ => &[],
             };
             for name in names {
@@ -109,6 +110,9 @@ pub enum Asker {
     Terminal {
         /// The system's name of the user.
         user: String,
+        /// The key of SSH that may only change the version, when it was one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
     },
     /// Whoever holds the key of `orcargo web`.
     WebKey,
@@ -137,9 +141,12 @@ impl Asker {
     #[must_use]
     pub fn shown(&self) -> &str {
         match self {
-            Self::Terminal { user: name } | Self::Person { name, .. } | Self::Key { name, .. } => {
-                name
+            Self::Terminal {
+                key: Some(name), ..
             }
+            | Self::Terminal { user: name, .. }
+            | Self::Person { name, .. }
+            | Self::Key { name, .. } => name,
             Self::WebKey => "the key of the page",
         }
     }
@@ -164,7 +171,20 @@ impl Asker {
         };
         (!user.is_empty()).then(|| Self::Terminal {
             user: user.to_owned(),
+            key: None,
         })
+    }
+
+    /// The same user of the system, who came in with this key.
+    #[must_use]
+    pub fn with_key(self, name: &KeyName) -> Self {
+        match self {
+            Self::Terminal { user, .. } => Self::Terminal {
+                user,
+                key: Some(name.to_string()),
+            },
+            other => other,
+        }
     }
 
     /// Whether it is a key, which some addresses do not take.
@@ -235,7 +255,7 @@ mod tests {
     #[test]
     fn the_name_of_the_user_of_the_system_passes_the_filter_of_the_activity() {
         let user = |name: &str| match Asker::terminal(name) {
-            Some(Asker::Terminal { user }) => Some(user),
+            Some(Asker::Terminal { user, .. }) => Some(user),
             _ => None,
         };
         assert_eq!(user("ann").as_deref(), Some("ann"));

@@ -324,7 +324,7 @@ operator, `POST addresses/<id>/look` only.
 ### `GET activity`
 
 Newest first, 50 at a time. `next` is what to ask for the older ones with `?before=`, or `null`. `unread` are the numbers of
-stacks whose files cannot be read. `by` says who: a person, a key and its person, the user of a terminal, `{"kind":"web_key"}`,
+stacks whose files cannot be read. `by` says who: a person, a key and its person, the user of a terminal (with `key` when it was a [deploy key](guide/servers.md#a-key-that-may-only-change-the-version)), `{"kind":"web_key"}`,
 or `null` for somebody unknown. An entry is one of three, told apart by `source`:
 
 - `panel`: signing in, and changes to people, keys, the list and the chat of the alerts. `what` is a word such as `invited`; `person` is the person of

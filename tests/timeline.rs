@@ -464,6 +464,7 @@ impl<F: FnMut()> Person for Someone<F> {
     fn asker(&self) -> Option<Asker> {
         Some(Asker::Terminal {
             user: "ann".to_owned(),
+            key: None,
         })
     }
 }

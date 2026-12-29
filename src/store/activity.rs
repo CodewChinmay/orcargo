@@ -139,7 +139,10 @@ pub struct Activity {
 /// The same asker, with every text cleaned.
 fn cleaned(by: &Asker) -> Asker {
     match by {
-        Asker::Terminal { user } => Asker::Terminal { user: plain(user) },
+        Asker::Terminal { user, key } => Asker::Terminal {
+            user: plain(user),
+            key: key.as_deref().map(plain),
+        },
         Asker::WebKey => Asker::WebKey,
         Asker::Person { id, name } => Asker::Person {
             id: *id,
