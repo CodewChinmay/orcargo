@@ -22,6 +22,7 @@ use orcargo::history::{DeploymentId, History};
 use orcargo::http;
 use orcargo::inherited;
 use orcargo::init;
+use orcargo::interrupt::Interrupts;
 use orcargo::lock::LockError;
 use orcargo::machine::{self, Local, Machine as _};
 use orcargo::panel::{Launch, Panel};
@@ -356,13 +357,18 @@ fn open(place: &Place) -> anyhow::Result<(Stack, Local)> {
 struct Terminal {
     yes: bool,
     asker: Option<Asker>,
+    interrupts: Option<Interrupts>,
 }
 
 impl Terminal {
     /// The person at this terminal, by the name the system has for the user.
     fn new(yes: bool, machine: &Local) -> Self {
         let asker = Asker::at_terminal(machine);
-        Self { yes, asker }
+        Self {
+            yes,
+            asker,
+            interrupts: None,
+        }
     }
 }
 
@@ -374,6 +380,22 @@ impl Person for Terminal {
     fn show(&mut self, line: &str) {
         // A closed terminal must not stop an update halfway.
         drop(writeln!(std::io::stdout(), "{line}"));
+    }
+
+    fn changes(&mut self) {
+        if self.interrupts.is_some() {
+            return;
+        }
+        match Interrupts::listen() {
+            Ok(interrupts) => self.interrupts = Some(interrupts),
+            Err(error) => self.show(&format!(
+                "Ctrl-C ends Orcargo at once here, halfway through the change: {error}"
+            )),
+        }
+    }
+
+    fn stopped(&mut self) -> bool {
+        self.interrupts.as_ref().is_some_and(Interrupts::take)
     }
 
     fn agrees(&mut self, question: &str) -> bool {

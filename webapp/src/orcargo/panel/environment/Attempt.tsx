@@ -4,7 +4,7 @@ import type { DeskTone } from "@/components/desk/ToneChip";
 import { Callout } from "@/components/page/Callout";
 import { stagesOf } from "../../flow";
 import s from "../../page.module.css";
-import { Button, Flow, moment, PageHead, State } from "../../parts";
+import { Button, Flow, moment, PageHead, State, When } from "../../parts";
 import { useJob } from "../../useJob";
 import { environmentPath } from "../route";
 import { who } from "../who";
@@ -141,7 +141,7 @@ export function Attempt({
         <div>
           <dt>Started</dt>
           <dd>
-            {moment(job.started)}
+            <When at={job.started} />
             {job.by ? `, by ${who(job.by)}` : ""}
           </dd>
         </div>

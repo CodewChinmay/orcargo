@@ -2084,10 +2084,29 @@ describe("the list and the page of a stack", () => {
     await signedIn("operator", "#/stacks/3");
     await screen.findByText("Update from 1.0 to 1.1");
     expect(screen.queryByText("Update to 1.1")).toBeNull();
-    expect(screen.getByText(/^olga · /)).toBeTruthy();
+    expect(screen.getByText(/^olga ·/)).toBeTruthy();
     expect(screen.getAllByText(/1\.1 did not start/)).toHaveLength(1);
     expect(button("Go back to 1.0…")).toBeTruthy();
     expect(button(/^Output of Update from 1.0 to 1.1/)).toBeTruthy();
+  });
+
+  it("does not call a stack good that only runs, nor one that was not asked", async () => {
+    server["GET stacks/3/status"] = {
+      name: "shop",
+      environment: "dev",
+      outcome: "unknown",
+      findings: [
+        { label: "disk", outcome: "ok", detail: "half free" },
+        { label: "backup", outcome: "unknown", detail: "no command", no_check: true },
+      ],
+    };
+    await signedIn("viewer", "#/stacks");
+    await screen.findByText("no check for backup");
+    expect(screen.getByText("Running")).toBeTruthy();
+    await screen.findByText("1 running");
+    await screen.findByText("1 stack, all running");
+    expect(screen.queryByText(/good/i)).toBeNull();
+    expect(screen.queryByText(/not checked/i)).toBeNull();
   });
 
   it("says of an update whether something showed that the version works", async () => {

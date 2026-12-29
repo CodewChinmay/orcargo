@@ -1,5 +1,5 @@
 import type { Attempt } from "./api";
-import { moment } from "./parts";
+import { local, moment } from "./parts";
 
 /**
  * Where one stage of a process stands. `waiting` was not reached; `unknown` cannot be told from what the page
@@ -146,7 +146,7 @@ function backupStages(job: Followed, lines: string[], missing: number): Stage[] 
   if (made !== undefined) {
     return [
       { name: command, state: "done", word: "Ran" },
-      { name: "Backup made", state: "done", word: "Made", note: made },
+      { name: "Backup made", state: "done", word: "Made", note: local(made) },
     ];
   }
   if (job.running) {

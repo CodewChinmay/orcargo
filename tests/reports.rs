@@ -278,6 +278,11 @@ fn what_is_not_set_up_is_said_and_not_called_good() {
         "{}",
         report.text()
     );
+    // The page tells it apart from what could not be asked.
+    for label in ["backup", "application"] {
+        let mut found = report.findings.iter().filter(|one| one.label == label);
+        assert!(found.all(|one| one.no_check), "{label}");
+    }
 }
 
 #[test]

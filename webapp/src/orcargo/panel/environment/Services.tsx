@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Card } from "@/components/page/Card";
-import { Mark } from "../../parts";
-import { hiddenOnce, type Report } from "../../report";
+import { Mark, Sentence } from "../../parts";
+import { hiddenOnce, type Report, standingOf } from "../../report";
 import e from "./environment.module.css";
 
 /** One value of a row. Its name is the head of the column on a wide screen, and stands over it on a narrow one. */
@@ -50,7 +50,7 @@ export function ServiceTable({ report, old }: { report: Report; old?: boolean })
               {one.container ? <span className={e.sub}>{one.container}</span> : null}
             </Cell>
             <Cell label="State">
-              <Mark outcome={one.outcome} />
+              <Mark outcome={standingOf(one)} />
               <span className={e.sub}>{one.state || "no container"}</span>
             </Cell>
             <Cell label="Version" empty={!one.version}>
@@ -84,10 +84,14 @@ export function CheckList({ report, old }: { report: Report; old?: boolean }) {
         const detail = said(one.detail, one.outcome !== "ok");
         return (
           <li key={`${one.label}-${one.detail}`}>
-            <Mark outcome={one.outcome} />
+            <Mark outcome={standingOf(one)} />
             <span className={e.what}>
               <strong>{one.label}</strong>
-              {detail ? <span className={e.sub}>{detail}</span> : null}
+              {detail ? (
+                <span className={e.sub}>
+                  <Sentence>{detail}</Sentence>
+                </span>
+              ) : null}
             </span>
           </li>
         );

@@ -95,7 +95,7 @@ pub fn quick(stack: &Stack, machine: &dyn Machine) -> Seen {
 pub fn slow(stack: &Stack, machine: &dyn Machine, settings: &Settings) -> Vec<Finding> {
     let mut findings = vec![match &stack.settings.backup {
         Some(backup) => last_backup(backup, machine, settings),
-        None => Finding::new("backup", Outcome::Unknown, "no backup command is set"),
+        None => Finding::no_check("backup", "no backup command is set"),
     }];
     findings.extend(crate::retention::finding(stack, machine));
     let health = &stack.settings.health;
@@ -140,9 +140,8 @@ pub fn running(
         findings.push(probe::command(machine, settings, "application", line));
     }
     if health.url.is_none() && health.command.is_none() {
-        findings.push(Finding::new(
+        findings.push(Finding::no_check(
             "application",
-            Outcome::Unknown,
             "no health address or command is set",
         ));
     }
@@ -181,15 +180,14 @@ fn last_update(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
         Err(error) => return Some(Finding::new(LABEL, Outcome::Unknown, error.to_string())),
     };
     let last = history.attempts.last()?;
-    Some(Finding::new(
-        LABEL,
-        match last.proven {
-            _ if !last.settled() => Outcome::Fail,
-            Some(false) => Outcome::Unknown,
-            _ => Outcome::Ok,
-        },
-        last.sentence(),
-    ))
+    let sentence = last.sentence();
+    Some(if !last.settled() {
+        Finding::new(LABEL, Outcome::Fail, sentence)
+    } else if last.proven == Some(false) {
+        Finding::no_check(LABEL, sentence)
+    } else {
+        Finding::new(LABEL, Outcome::Ok, sentence)
+    })
 }
 
 fn services_of(stack: &Stack, machine: &dyn Machine) -> Result<Vec<Service>, String> {

@@ -179,9 +179,28 @@ export async function request(path: string, method: Method, bearer: string | nul
   }
 }
 
+/** How long an answer that only reads what Orcargo has may take, in milliseconds. */
+export const ANSWER = 10_000;
+/** The same for what runs programs of a stack: its own health command alone may take two minutes. */
+const PROGRAMS = 150_000;
+
+/**
+ * A stalled tunnel never fails by itself, so what only reads gives up. An order is never given up: nobody would
+ * know whether it was taken.
+ */
+function patience(path: string, method: Method): number | null {
+  if (path === "workspace/job") return ANSWER;
+  if (method !== "GET") return null;
+  return /^(stacks\/\d+\/(status|usage|check|logs)|addresses|disk)\b/.test(path)
+    ? PROGRAMS
+    : ANSWER;
+}
+
 function sendOne(path: string, method: Method, bearer: string | null, body: unknown) {
+  const limit = patience(path, method);
   return fetch(`api/v1/${path}`, {
     method,
+    signal: limit === null ? undefined : AbortSignal.timeout(limit),
     headers: {
       ...(bearer === null ? {} : { Authorization: `Bearer ${bearer}` }),
       // Orcargo takes a change only as JSON, which another website cannot send without asking.

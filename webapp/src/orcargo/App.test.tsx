@@ -292,6 +292,39 @@ describe("a change", () => {
   });
 });
 
+describe("a program that stops answering", () => {
+  it("makes the page old and its buttons off, though the last look was good", async () => {
+    server["stacks/0/history"] = { attempts: [] };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await shown();
+    // What a request that waited too long ends with.
+    server["stacks/0/job"] = () => Promise.reject(new DOMException("late", "TimeoutError"));
+    await act(() => vi.advanceTimersByTimeAsync(5_500));
+    await screen.findByText("This may be out of date");
+    expect(screen.getByText(/gives no answer/)).toBeTruthy();
+    expect(button("Stop all").disabled).toBe(true);
+    expect(document.title).toMatch(/^\(\?\)/);
+    server["stacks/0/job"] = IDLE;
+    await act(() => vi.advanceTimersByTimeAsync(5_500));
+    await waitFor(() => expect(button("Stop all").disabled).toBe(false));
+  });
+
+  it("is waited for only so long, but an order is never given up", async () => {
+    server["stacks/0/act"] = { id: 1 };
+    await shown();
+    click("Start all");
+    await waitFor(() => expect(posted).toHaveLength(1));
+    const limited = (part: string) => {
+      const [, init] =
+        vi.mocked(fetch).mock.calls.find(([url]) => String(url).includes(part)) ?? [];
+      return init?.signal instanceof AbortSignal;
+    };
+    expect(limited("stacks/0/history")).toBe(true);
+    expect(limited("stacks/0/status")).toBe(true);
+    expect(limited("stacks/0/act")).toBe(false);
+  });
+});
+
 describe("the activity", () => {
   it("tells what was done, and keeps what it showed", async () => {
     const cut = { ...IDLE, id: 4, title: "Update to 1.5.0", started: 100, problem: "it stopped" };
@@ -325,6 +358,11 @@ describe("after a failed migration", () => {
     await waitFor(() => expect(button("Stop all").disabled).toBe(false));
     expect(button("Start all").disabled).toBe(true);
     expect(button("Start jobs").disabled).toBe(true);
+    // Why they are off is said, also to who hears the button.
+    const why = document.getElementById(
+      button("Start jobs").getAttribute("aria-describedby") ?? "",
+    );
+    expect(why?.textContent).toMatch(/did not finish\. Update again or go back first/);
     // How far the update came is said as stages, and both ways out are offered.
     const far = within(screen.getByRole("list", { name: "How far it came" }));
     expect(far.getByText("May have changed")).toBeTruthy();

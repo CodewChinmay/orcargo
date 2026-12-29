@@ -20,6 +20,8 @@ export interface Finding {
   label: string;
   outcome: Outcome;
   detail: string;
+  /** Nothing is set that could tell; left out when something is. */
+  no_check?: boolean;
 }
 
 /** What `status --json` and `check --json` print. `services` is left out when there are none. */
@@ -38,6 +40,41 @@ export const OUTCOMES: Record<Outcome, { word: string; tone: DeskTone }> = {
   warn: { word: "Look at this", tone: "warn" },
   fail: { word: "Fix this", tone: "crit" },
 };
+
+/**
+ * How something stands on the page. `no_check` and `runs` are both "unknown" to Orcargo, because nothing is set
+ * that could tell; only what could not be asked is called "Not checked".
+ */
+export type Standing = Outcome | "no_check" | "runs";
+
+export function standingOf(one: Service | Finding): Standing {
+  if (one.outcome !== "unknown") return one.outcome;
+  if ("service" in one) {
+    return one.state === "running" && one.health === "no check" ? "runs" : "unknown";
+  }
+  return one.no_check ? "no_check" : "unknown";
+}
+
+const all = (report: Report) => [...(report.services ?? []), ...report.findings];
+
+/** How a whole stack stands: `runs` when all that is not known is what nothing is set for. */
+export function standing(report: Report): Standing {
+  if (report.outcome !== "unknown" || all(report).length === 0) return report.outcome;
+  return all(report).some((one) => standingOf(one) === "unknown") ? "unknown" : "runs";
+}
+
+/** What nothing is set for, in a few words; null when there is no such thing. */
+function unset(report: Report): string | null {
+  const services = (report.services ?? []).filter((one) => standingOf(one) === "runs").length;
+  const labels = report.findings
+    .filter((one) => standingOf(one) === "no_check")
+    .map((one) => one.label);
+  const parts = [
+    services > 0 ? `${services} without a health check` : null,
+    labels.length > 0 ? `no check for ${labels.join(", ")}` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
 
 /** What the server writes in place of the text of a program, for who may only look. */
 export const HIDDEN = "an operator can read why";
@@ -89,19 +126,18 @@ export function wrong(report: Report): string {
   const findings = report.findings
     .filter((one) => bad(one.outcome))
     .map((one) => `${one.label} ${one.outcome === "fail" ? "needs fixing" : "needs a look"}`);
-  const all = [...new Set([...services, ...findings])];
-  const unknown = [...(report.services ?? []), ...report.findings].filter(
-    (one) => one.outcome === "unknown",
-  );
-  const more = all.length > 3 ? [`and ${all.length - 3} more`] : [];
-  if (all.length > 0) return [...all.slice(0, 3), ...more].join(", ");
-  return unknown.length > 0 ? `${unknown.length} not checked` : "Everything is good.";
+  const named = [...new Set([...services, ...findings])];
+  const unknown = all(report).filter((one) => standingOf(one) === "unknown");
+  const more = named.length > 3 ? [`and ${named.length - 3} more`] : [];
+  if (named.length > 0) return [...named.slice(0, 3), ...more].join(", ");
+  if (unknown.length > 0) return `${unknown.length} not checked`;
+  return unset(report) ?? "Everything is good.";
 }
 
-/** The last line of `orcargo status`, in the same words. */
+/** All of it in one line: what is wrong or could not be asked, else what runs and what nothing is set for. */
 export function summary(report: Report): string {
-  const all = [...(report.services ?? []), ...report.findings];
-  const count = (outcome: Outcome) => all.filter((one) => one.outcome === outcome).length;
+  const count = (outcome: Outcome) =>
+    all(report).filter((one) => standingOf(one) === outcome).length;
   const parts = [
     [count("fail"), "to fix"],
     [count("warn"), "to look at"],
@@ -110,5 +146,9 @@ export function summary(report: Report): string {
     .filter(([number]) => number !== 0)
     .map(([number, words]) => `${number} ${words}`);
   if (!(report.services?.length || report.findings.length)) return "Nothing was checked.";
-  return parts.length === 0 ? "Everything is good." : `${parts.join(", ")}.`;
+  if (parts.length > 0) return `${parts.join(", ")}.`;
+  const left = unset(report);
+  if (!left) return "Everything is good.";
+  const up = running(report);
+  return up ? `${up} · ${left}` : left;
 }
