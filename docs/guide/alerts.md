@@ -84,7 +84,7 @@ It runs the same as [`orcargo backup`](settings.md): under the lock of a change,
   says that it waits for you.
 - **A backup on the same disk is lost with that disk.** Let your command copy it to another machine.
 - The unit above needs `KillMode=process`; the one of `orcargo service install` has it.
-- An older Orcargo refuses a settings file with `schedule`. For a server, bring the new one along with `deploy --program`.
+- Orcargo older than 0.12.0 refuses a settings file with `schedule`. For a server, bring the new one along with `deploy --program`.
 
 For a catalogue app made in the panel, an owner sets the times on its page: see [apps](../apps.md#backups-at-fixed-times).
 

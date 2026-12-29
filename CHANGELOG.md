@@ -3,19 +3,27 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
-## Unreleased
+## [0.12.0] - 2026-12-30
+
+Backups at fixed times, by themselves.
+
+**Before you upgrade:**
+
+- Nothing breaks, and nothing makes backups by itself until you set a time.
+- Orcargo 0.11.0 and older refuse a settings file with `backup.schedule`, so a server needs this version first. `deploy` brings it along with
+  `--program <file>`.
+- With your own unit for `orcargo watch`, add `KillMode=process`, or a restart of the unit ends a backup that runs. The unit of
+  `orcargo service install` has it.
+- `by` in `history --json` and in the API can have the new `kind` `schedule`; no field went away.
+- The database of the data folder did not change, so 0.11.0 can still open it. But once an owner has set times in the panel, 0.11.0 cannot
+  show the screen **Activity**, and makes none of those backups.
 
 **New:**
 
 - `backup.schedule` in `orcargo.yaml` makes backups by themselves, at times of the day in UTC. `orcargo serve` or `orcargo watch` runs them, and
   tells when one failed or was missed. `orcargo status` says when the next one is, and fails when nothing runs them.
+  See [backups on a schedule](https://github.com/faridlab/orcargo/blob/v0.12.0/docs/guide/alerts.md#backups-on-a-schedule).
 - In the panel, an owner sets such times for a catalogue app under **Scheduled backups**.
-
-**Before you upgrade:**
-
-- An older Orcargo refuses a settings file with `backup.schedule`, so a server needs this version first.
-- With your own unit for `orcargo watch`, add `KillMode=process`, or a restart of the unit ends a backup that runs.
-- `by` in `history --json` and in the API can have the new `kind` `schedule`.
 
 ## [0.11.0] - 2026-12-29
 
