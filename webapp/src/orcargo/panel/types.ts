@@ -34,7 +34,11 @@ export interface Key {
 }
 
 export type Asker =
-  | { kind: "terminal"; user: string }
+  | {
+      kind: "terminal";
+      user: string /** The SSH key that may only change the version. */;
+      key?: string;
+    }
   | { kind: "web_key" }
   | { kind: "person"; id: number; name: string }
   | { kind: "key"; id: number; name: string; person_id: number; person: string };

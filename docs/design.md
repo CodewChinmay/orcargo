@@ -56,6 +56,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo rollback` | Goes back to the previous version | Yes | 2 |
 | `orcargo install <version>` | The first start on a new server | Yes | 2 |
 | `orcargo deploy <version>` | From a laptop: sends the files of a version, and installs or updates on the server | Yes | 2 |
+| `orcargo deploy-key` | Prints the line for `authorized_keys` that binds an SSH key to one environment: it may look, and change the version | No | |
 | `orcargo history` | Which version ran when, and how each update ended. `--server` asks the server of an environment, adds the deployments from here and says how to recover | No | 2 |
 | `orcargo logs` | What the services write, merged by time, with the values of the env file hidden: search with lines around a match, from a time or the last update on, followed through an update. `--server` reads them on the server, which hides them before they leave it | No | |
 | `orcargo disk` | What uses the disk of the machine: Docker's totals and the images no container uses. It removes nothing | No | |
@@ -168,6 +169,16 @@ stops during an update. What improves is that no step is forgotten and a failure
   3. It puts the files into their places, and removes those that only the release before was sent with (`sent.json`).
   4. It checks and begins. Only the start in the history makes the switch count: until then a failure puts the old files back, and
      after a crash the next change does so before anything else.
+- **A key for a CI may change the version and send nothing** (`src/deploy_key.rs`). A release brings its own steps and its own Compose file, so
+  whoever may send one can run any command on the server; a list of allowed commands would only look safe. With `restrict` and `command=` OpenSSH
+  starts Orcargo for every request of such a key. The text of the request is split into words and compared with four known forms, and
+  no shell reads any of it. The path of the settings file, the environment and the name of the key stand in `authorized_keys`, not in the request.
+  - The steps, the rules, a hold, the backup and the lock are those of `orcargo update` on the server. There is no `--override`, and the proof
+    of health is required as for a deployment.
+  - `deploy --version-only` sends a SHA-256 over `orcargo.yaml` and the Compose file of the release. When the server has others, nothing begins.
+    Other files are not compared.
+  - It cannot be reviewed first: the review runs a script on the server, and gives Docker Compose there a file from the laptop. With such a file a
+    thief could read the settings.
 - **Going back uses the files of the version it goes to.** The start in the history names the folder with the kept files
   (`.orcargo/<environment>/kept/<id>/`). Restoring the database runs with the newer files, which made the backup; then the files change
   back, their settings are read, containers of services that only the newer files have are removed (never volumes), and the old

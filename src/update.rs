@@ -211,6 +211,8 @@ pub struct Release<'a> {
     pub before: Option<&'a InForce>,
     /// Why this version goes on even when the rules refuse it.
     pub despite: Option<&'a Reason>,
+    /// Nobody watches it at a terminal, so a version that only runs is not enough.
+    pub unwatched: bool,
 }
 
 impl<'a> Change<'a> {
@@ -357,7 +359,9 @@ impl<'a> Change<'a> {
     /// Stops before anything is changed when this change needs a proof that nothing can give.
     fn need_proof(&mut self, release: &Release<'_>) -> Result<(), UpdateError> {
         let health = &self.stack.settings.health;
-        self.must_prove = health.required.unwrap_or(release.files.is_some());
+        self.must_prove = health
+            .required
+            .unwrap_or(release.files.is_some() || release.unwatched);
         if !self.must_prove || health.url.is_some() || health.command.is_some() {
             return Ok(());
         }

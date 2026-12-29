@@ -59,6 +59,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/release.rs`, `src/release/`, `tests/reviewing.rs` | The review of a release before it is sent: `source.rs` reads its Compose file, `look.rs` holds the script that only reads on the server, and the id stands for everything seen |
 | `src/history.rs` | What was updated, as events in a file |
 | `src/rules.rs`, `src/hold.rs`, `src/hold_command.rs` | Which releases an environment takes, and a hold on them. `rules.rs` decides and touches nothing; the server judges by the settings in force before a release (`config::in_force`) |
+| `src/deploy_key.rs`, `src/deploy_key_command.rs` | A key of SSH that may only look at one environment and change its version. `Request` is everything it can ask for; no text of it may reach a shell |
 | `src/timeline.rs`, `tests/timeline.rs` | `history --server`: the history of the server and the deployments from here as one, and the ways to recover |
 | `src/logs.rs`, `src/logs_command.rs`, `tests/logs.rs` | `logs`: reading, joining, searching and following what the services write; its command line |
 | `src/command_list.rs` | Makes `webapp/src/orcargo/panel/commands.json`, the list of the screen Commands, from the command line. After a change to a command: `ORCARGO_WRITE_COMMANDS=1 cargo test command_list`, then `scripts/page.sh` |

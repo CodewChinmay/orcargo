@@ -16,6 +16,7 @@ use orcargo::asker::Asker;
 use orcargo::backup::{self, BackupError};
 use orcargo::config::{ConfigError, Stack};
 use orcargo::deploy::{DeployError, Plan, Server};
+use orcargo::deploy_key::KeyName;
 use orcargo::files::{self, Incoming, Recovered};
 use orcargo::gateway::{self, Projects};
 use orcargo::history::{DeploymentId, History};
@@ -40,6 +41,7 @@ use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status,
 
 #[cfg(test)]
 mod command_list;
+mod deploy_key_command;
 mod drill_command;
 mod gateway_command;
 mod hold_command;
@@ -158,6 +160,10 @@ enum Command {
     TunnelEndpoint(tunnel_command::Endpoint),
     /// From a laptop: send the files of a version to the server, and update or install there
     Deploy(DeployOptions),
+    /// On the server: print the line that lets an SSH key only look at one environment and change its version
+    DeployKey(deploy_key_command::Options),
+    #[command(hide = true)]
+    DeployKeyAnswer(deploy_key_command::Answer),
     /// Look again and again, and tell a chat when a problem starts and when it is over
     Watch {
         #[command(flatten)]
@@ -314,6 +320,9 @@ struct Sent {
     /// The number of the files that wait there
     #[arg(long, hide = true, value_parser = deployment_id)]
     release: Option<DeploymentId>,
+    /// The key of SSH that asked for it
+    #[arg(long, hide = true, conflicts_with = "release")]
+    deploy_key: Option<KeyName>,
 }
 
 #[derive(Args)]
@@ -362,6 +371,9 @@ struct DeployOptions {
     /// Only show what the server is doing, or did last
     #[arg(long, conflicts_with_all = ["version", "first", "program"])]
     follow: bool,
+    /// With a key from `orcargo deploy-key`: change the version only, with the files that are on the server
+    #[arg(long, conflicts_with_all = ["first", "program", "review", "approve", "despite"])]
+    version_only: bool,
     #[command(flatten)]
     emergency: Emergency,
     #[command(flatten)]
@@ -374,6 +386,15 @@ impl DeployOptions {
         let place = &self.options.place;
         if let (true, Some(version)) = (self.review, &self.version) {
             return review_release(place, address, version, self.first, self.json);
+        }
+        if self.version_only {
+            let (stack, machine) = open(place)?;
+            let server = Server::new(&stack, &machine, address)?;
+            let mut terminal = Terminal::new(self.options.yes, &machine);
+            return deployed(match &self.version {
+                Some(version) => server.move_with_key(version, &mut terminal),
+                None => server.follow_with_key(&mut terminal),
+            });
         }
         let plan = self.version.as_ref().map(|version| Plan {
             version,
@@ -527,9 +548,18 @@ fn change_to(
     let despite = emergency.despite.as_ref();
     let Some(id) = sent.release else {
         return change(options, |stack, machine, terminal| {
+            if let Some(name) = &sent.deploy_key {
+                terminal.asker = terminal.asker.take().map(|asker| asker.with_key(name));
+                if let Some(id) = DeploymentId::of(machine) {
+                    if let Err(error) = files::announce(stack, &id) {
+                        terminal.show(&format!("Some files stay behind: {error}"));
+                    }
+                }
+            }
             let release = Release {
                 expected,
                 despite,
+                unwatched: sent.deploy_key.is_some(),
                 ..Release::default()
             };
             act(stack, machine, terminal, release)
@@ -545,6 +575,7 @@ fn change_to(
             files: Some(incoming.id()),
             before: Some(before),
             despite,
+            unwatched: true,
         };
         act(stack, machine, terminal, release)
     };
@@ -646,10 +677,17 @@ fn deploy(
         ),
         _ => server.follow(&mut terminal),
     };
+    deployed(result)
+}
+
+fn deployed(result: Result<(), DeployError>) -> anyhow::Result<ExitCode> {
     match result {
         Ok(()) => Ok(ExitCode::SUCCESS),
         Err(
-            error @ (DeployError::Failed(_) | DeployError::Lost | DeployError::AfterSending { .. }),
+            error @ (DeployError::Failed(_)
+            | DeployError::Lost
+            | DeployError::WithKey
+            | DeployError::AfterSending { .. }),
         ) => {
             eprintln!("\norcargo: {error}");
             Ok(ExitCode::from(1))
@@ -1569,6 +1607,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Tunnel(options) => options.run(),
         Command::TunnelEndpoint(options) => options.run(),
         Command::Deploy(options) => options.run(),
+        Command::DeployKey(options) => options.run(),
+        Command::DeployKeyAnswer(options) => options.run(),
         Command::Watch { place, once, test } => watch(&place, once, test),
         Command::Preview { command } => command.run(),
         Command::Web {

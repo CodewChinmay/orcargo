@@ -284,7 +284,8 @@ fn runs(host: &Host, machine: &dyn Files, manager: Manager) -> bool {
 
 /// A path to the program that still leads to it after an upgrade: Homebrew keeps each version in a
 /// folder of its own under `Cellar`, and links the current one from `bin`.
-fn lasting(machine: &dyn Files, program: &Path) -> PathBuf {
+#[must_use]
+pub fn lasting(machine: &dyn Files, program: &Path) -> PathBuf {
     let prefix = program
         .ancestors()
         .find(|folder| folder.ends_with("Cellar"))

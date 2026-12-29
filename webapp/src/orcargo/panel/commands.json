@@ -308,6 +308,10 @@
       {
         "about": "Read the output of the last deployment on the server",
         "run": "deploy --follow -e <environment>"
+      },
+      {
+        "about": "With a key from orcargo deploy-key: change the version, and send no file",
+        "run": "deploy <version> --version-only -e <environment>"
       }
     ],
     "group": "release",
@@ -346,6 +350,10 @@
         "name": "--follow"
       },
       {
+        "about": "With a key from `orcargo deploy-key`: change the version only, with the files that are on the server",
+        "name": "--version-only"
+      },
+      {
         "about": "Go on even when releases are held or this environment does not take the version. The reason goes into the history",
         "name": "--override <why>"
       },
@@ -363,6 +371,36 @@
       }
     ],
     "place": "project"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "On the server: print the line that lets an SSH key only look at one environment and change its version",
+        "run": "deploy-key <name> <public-key> -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "deploy-key",
+    "options": [
+      {
+        "about": "The name of the key in the history, such as ci",
+        "name": "<name>"
+      },
+      {
+        "about": "The file with the public key, such as ci.pub, or - to read standard input",
+        "name": "<public-key>"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "stack"
   },
   {
     "changes": true,

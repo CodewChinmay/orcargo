@@ -419,25 +419,7 @@ impl Incoming {
     /// # Errors
     /// When a file cannot be used.
     pub fn announce(&self) -> Result<(), FilesError> {
-        let latest = self.place.deploys().join("latest");
-        let earlier = match fs::read_to_string(&latest) {
-            Ok(text) => text,
-            Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
-            Err(error) => return Err(at(&latest)(error)),
-        };
-        fs::write(&latest, self.id.as_str()).map_err(at(&latest))?;
-        for folder in folders_of(&self.place.deploys())? {
-            if folder == self.arrived() {
-                continue;
-            }
-            let changed = fs::metadata(&folder).and_then(|found| found.modified());
-            let age = SystemTime::now().duration_since(changed.map_err(at(&folder))?);
-            let name = folder.file_name().and_then(|name| name.to_str());
-            if name == Some(earlier.trim()) || age.is_ok_and(|age| age > FORGOTTEN) {
-                remove_folder(&folder)?;
-            }
-        }
-        Ok(())
+        announce_at(&self.place, &self.id)
     }
 
     /// Puts the files of the release into their places, and removes those that only the release before
@@ -655,6 +637,36 @@ pub fn recover(stack: &Stack) -> Result<Recovered, FilesError> {
 /// When a file cannot be used.
 pub fn settle(stack: &Stack, id: &DeploymentId) -> Result<(), FilesError> {
     settle_at(&Place::of(stack), id)
+}
+
+/// The same as [`Incoming::announce`], for a deployment that brought no files.
+///
+/// # Errors
+/// When a file cannot be used.
+pub fn announce(stack: &Stack, id: &DeploymentId) -> Result<(), FilesError> {
+    announce_at(&Place::of(stack), id)
+}
+
+fn announce_at(place: &Place, id: &DeploymentId) -> Result<(), FilesError> {
+    let latest = place.deploys().join("latest");
+    let earlier = match fs::read_to_string(&latest) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(at(&latest)(error)),
+    };
+    fs::write(&latest, id.as_str()).map_err(at(&latest))?;
+    for folder in folders_of(&place.deploys())? {
+        if folder == place.deploys().join(id.as_str()) {
+            continue;
+        }
+        let changed = fs::metadata(&folder).and_then(|found| found.modified());
+        let age = SystemTime::now().duration_since(changed.map_err(at(&folder))?);
+        let name = folder.file_name().and_then(|name| name.to_str());
+        if name == Some(earlier.trim()) || age.is_ok_and(|age| age > FORGOTTEN) {
+            remove_folder(&folder)?;
+        }
+    }
+    Ok(())
 }
 
 fn settle_at(place: &Place, id: &DeploymentId) -> Result<(), FilesError> {

@@ -96,6 +96,7 @@ fn job(number: &str, id: u64, at: u64, finished: Option<u64>, problem: Option<&s
         problem: problem.map(Into::into),
         by: Some(Asker::Terminal {
             user: "ann".to_owned(),
+            key: None,
         }),
         followed: Followed {
             origin: Some(Ordered::Terminal),

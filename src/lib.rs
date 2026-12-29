@@ -16,6 +16,7 @@ pub mod compose;
 pub mod compose_app;
 pub mod config;
 pub mod deploy;
+pub mod deploy_key;
 pub mod disk;
 pub mod files;
 pub mod gateway;

@@ -37,6 +37,7 @@ fn new_password(text: &str) -> NewPassword {
 fn terminal() -> &'static Asker {
     static USER: std::sync::LazyLock<Asker> = std::sync::LazyLock::new(|| Asker::Terminal {
         user: "root".to_owned(),
+        key: None,
     });
     &USER
 }
@@ -46,7 +47,7 @@ fn named(by: Option<Asker>) -> String {
     match by {
         None => String::new(),
         Some(Asker::Person { name, .. }) => name,
-        Some(Asker::Terminal { user }) => format!("terminal: {user}"),
+        Some(Asker::Terminal { user, .. }) => format!("terminal: {user}"),
         Some(other) => format!("{other:?}"),
     }
 }

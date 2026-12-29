@@ -8,7 +8,7 @@ export function who(by: Asker | null): string {
     case "key":
       return `The key “${by.name}” of ${by.person}`;
     case "terminal":
-      return `${by.user}, in a terminal`;
+      return by.key ? `The deploy key “${by.key}”` : `${by.user}, in a terminal`;
     case "web_key":
       return "The page of orcargo web";
     default:
