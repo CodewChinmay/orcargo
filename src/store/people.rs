@@ -392,6 +392,10 @@ impl Change<'_> {
         self.important(by, Role::Owner, now).map(drop)
     }
 
+    pub(crate) fn may_deploy(&self, by: SessionId, now: Moment) -> Result<(), AccessError> {
+        self.important(by, Role::Owner, now).map(drop)
+    }
+
     /// Takes a stack off the list, for an admin or an owner. Nothing of the stack is touched.
     ///
     /// # Errors

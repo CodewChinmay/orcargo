@@ -35,6 +35,7 @@ Both are the same server and the same rules. They differ in one part: what answe
 | Take a stack off the list | | | yes | yes |
 | Make an app from an image or the catalogue | | | | yes |
 | Check a configured SSH server or prepare, confirm and follow a workspace deployment | | | | yes |
+| Let a release through that the rules of its environment refuse, with a written reason | | | | yes |
 | Manage variables of a managed app | | | | yes |
 | See how many backup archives a catalogue app keeps, and how large they are | yes | yes | yes | yes |
 | Choose how many of the newest backup archives of a catalogue app stay | | | | yes |
@@ -150,7 +151,8 @@ sending release files. SSH runs without prompts and requires a known host key.
   The page sends it in a header: a cookie would go to every port of this machine. "Last used" is written at most once an hour, so
   the 7 days can be up to an hour shorter.
 - **Important acts ask for the password again,** and the code when there is one, after 10 minutes: people, roles, making a key, the
-  authenticator, taking a stack off, adding, giving and removing an address, setting and removing the chat of the alerts. This belongs to the session, and signing in counts. Five wrong ones end the session; a right one
+  authenticator, taking a stack off, adding, giving and removing an address, setting and removing the chat of the alerts, putting a
+  database back, and starting a deployment. This belongs to the session, and signing in counts. Five wrong ones end the session; a right one
   never does: no more are checked at once than may still be wrong, and one too many is told to try again. Taking away
   your own access (a key, another session) never asks. Changing your password always asks for the old one, and the code when there
   is one; wrong ones count in the same way.

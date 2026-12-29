@@ -421,3 +421,47 @@ fn a_missing_env_file_is_a_problem_in_both_commands() {
         assert_eq!(finding(&report, "settings").0, Outcome::Fail);
     }
 }
+
+#[test]
+fn a_hold_and_the_age_of_the_last_restore_drill_are_told() {
+    const HISTORY: &str = "/srv/shop/.orcargo/production/history.jsonl";
+    let look = |history: &'static str| {
+        let mut machine = machine(vec![], &running());
+        machine.files.insert(HISTORY.into(), history);
+        status::run(&stack(), &machine)
+    };
+    let report = look(
+        r#"{"event":"hold_started","time":1799990000,"by":{"kind":"terminal","user":"ann"},"reason":"stock count"}
+{"event":"drill_started","time":1799827100,"by":null}
+{"event":"drill_finished","time":1799827200,"succeeded":true}"#,
+    );
+    let (outcome, detail) = finding(&report, "hold");
+    assert_eq!(
+        outcome,
+        Outcome::Ok,
+        "somebody chose it, so it is no problem"
+    );
+    assert!(
+        detail.contains("stock count") && !detail.contains("ann"),
+        "{detail}"
+    );
+    let (outcome, detail) = finding(&report, "restore drill");
+    assert!(
+        outcome == Outcome::Ok && detail.contains("2 days ago"),
+        "{detail}"
+    );
+
+    let failed = look(
+        r#"{"event":"drill_started","time":1799827100,"by":null}
+{"event":"drill_finished","time":1799827200,"succeeded":false}"#,
+    );
+    assert_eq!(finding(&failed, "restore drill").0, Outcome::Warn);
+    // Nothing on record is not told as something that was looked at.
+    let labels = |report: &Report| {
+        report
+            .findings
+            .iter()
+            .any(|one| one.label == "restore drill" || one.label == "hold")
+    };
+    assert!(!labels(&look("")));
+}

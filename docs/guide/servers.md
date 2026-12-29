@@ -112,6 +112,9 @@ later what changed.
   `buildx`, which cannot tell the digest of an image for several platforms.
 - **`FAIL` means that it cannot work,** such as an image the registry does not have or one for another platform. With `--yes`, `--approve`
   and in the panel it stops the deployment. Without them it is shown, and you decide.
+- **`FAIL  release rules` means that the environment does not take this version now:** releases are held, or the version has not the form that it
+  asks for. Nothing is sent, also when you deploy by hand, unless you give a reason with `--override "<why>"`.
+  See [which releases an environment takes](updates.md#which-releases-an-environment-takes).
 - **A change that runs on the server stops it always.** Whether one runs is seen with `flock`; without that program it is `?`.
 - **No value of a setting is shown.** In the name of an image, every variable but the version stays a variable.
 

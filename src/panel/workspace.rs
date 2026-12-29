@@ -13,6 +13,7 @@ use crate::config::{self, Stack};
 use crate::deploy::{DeployError, Server};
 use crate::job::{ChangeOrder, Followed, Job, Jobs, Order};
 use crate::machine::{Local, Machine};
+use crate::rules::{self, Reason};
 use crate::timeline::Timeline;
 use crate::trust;
 use crate::version::Version;
@@ -34,6 +35,9 @@ struct Start {
     address: String,
     folder: String,
     review: String,
+    /// Why it goes on even when the rules of the environment refuse it.
+    #[serde(default, rename = "override")]
+    despite: Option<Reason>,
 }
 
 #[derive(Deserialize)]
@@ -110,6 +114,7 @@ impl<M: Machine + Sync> Panel<M> {
                     address,
                     folder,
                     review,
+                    despite,
                 } = object(ask.body).ok_or_else(invalid)?;
                 let ready = remote(file, &environment)?;
                 let target = ready.stack.settings.server.as_ref().ok_or_else(unknown)?;
@@ -122,7 +127,7 @@ impl<M: Machine + Sync> Panel<M> {
                 configured(&ready.stack, first)?;
                 let server = Server::for_panel(&ready.stack, &ready.machine)
                     .map_err(|error| failed(error.to_string()))?;
-                approved(&server, &review)?;
+                approved(&server, &review, despite.is_some())?;
                 ready.begin_order(
                     &self.launch,
                     &ask.caller.asker,
@@ -132,6 +137,7 @@ impl<M: Machine + Sync> Panel<M> {
                         address,
                         folder,
                         review,
+                        despite,
                     }),
                 )
             }
@@ -206,14 +212,17 @@ fn review(file: &Path, request: &Review) -> Answer {
 }
 
 /// Refuses early what the job would refuse too: the job makes the review again and decides.
-fn approved(server: &Server<'_>, id: &str) -> Result<(), super::Refusal> {
+fn approved(server: &Server<'_>, id: &str, despite: bool) -> Result<(), super::Refusal> {
     if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "review the release before deploying it",
         ));
     }
-    match server.kept(id).and_then(|review| review.failure()) {
+    // The rules of the environment are the only finding that a reason gets past.
+    let passed = if despite { rules::LABEL } else { "" };
+    let kept = server.kept(id);
+    match kept.and_then(|review| review.failure_beside(passed)) {
         Some(wrong) => Err(refuse(
             StatusCode::CONFLICT,
             format!("the review found what must be fixed first: {wrong}"),

@@ -19,6 +19,7 @@ use crate::probe::{self, message_of};
 use crate::progress::{Artifact, ReleaseRef, Stage};
 use crate::report::{Outcome, Report};
 use crate::retention::{self, New};
+use crate::rules::{self, InForce, LetThrough, Reason};
 use crate::settings::Settings;
 use crate::time::utc;
 use crate::version::{self, Version, VersionError};
@@ -75,6 +76,9 @@ pub enum UpdateError {
     /// There is nothing to go back to.
     #[error("{0}")]
     NothingBefore(String),
+    /// Releases are held, or this environment does not take this version.
+    #[error("{0}. Nothing was changed. In an emergency, let it through in a terminal with --override \"<why>\"")]
+    Held(String),
     /// The machine is not ready.
     #[error("the check found something to fix; nothing was changed")]
     NotReady,
@@ -196,13 +200,17 @@ struct Change<'a> {
     must_prove: bool,
 }
 
-/// What a deployment from another machine asks of a change beyond the version.
+/// What is asked of a change beyond the version. Most of it comes with a deployment from another machine.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Release<'a> {
     /// These images and no others.
     pub expected: &'a [Expected],
     /// The number of the files that were just put in their places.
     pub files: Option<&'a DeploymentId>,
+    /// The rules of the settings file from before those files.
+    pub before: Option<&'a InForce>,
+    /// Why this version goes on even when the rules refuse it.
+    pub despite: Option<&'a Reason>,
 }
 
 impl<'a> Change<'a> {
@@ -362,6 +370,53 @@ impl<'a> Change<'a> {
             service.has_healthcheck() && version::is_in(&now, image)
         });
         checked.then_some(()).ok_or(UpdateError::Unproven)
+    }
+
+    /// Whether the version may change the stack now. What is let through is given back to be written down.
+    fn allowed(
+        &self,
+        version: &Version,
+        release: &Release<'_>,
+    ) -> Result<Option<LetThrough>, UpdateError> {
+        // Read again at every question: somebody can hold releases while another question waits.
+        let history = History::read(self.stack, self.machine)?;
+        let own = self.stack.settings.release.as_ref();
+        let refusals = rules::refusals(version, history.hold(), release.before, own);
+        match release.despite {
+            _ if refusals.is_empty() => Ok(None),
+            None => Err(UpdateError::Held(rules::joined(&refusals))),
+            Some(reason) => Ok(Some(LetThrough {
+                reason: reason.to_string().into(),
+                refusals,
+            })),
+        }
+    }
+
+    /// The same before the question, and says what is about to be let through.
+    fn tell_allowed(
+        &mut self,
+        version: &Version,
+        release: &Release<'_>,
+    ) -> Result<(), UpdateError> {
+        let passed = self.allowed(version, release)?;
+        match (passed, release.despite) {
+            (Some(passed), _) => self.person.show(&format!(
+                "\nWARNING: this version is {}. This is written into the history.",
+                passed.sentence()
+            )),
+            (None, Some(_)) => self.person.show(
+                "\nNothing speaks against this version, so the reason of --override is not used.",
+            ),
+            (None, None) => {}
+        }
+        Ok(())
+    }
+
+    /// Everything that can refuse a version before the person is asked.
+    fn may_begin(&mut self, version: &Version, release: &Release<'_>) -> Result<(), UpdateError> {
+        self.tell_allowed(version, release)?;
+        ready(&check::run(self.stack, self.machine), self.person)?;
+        self.need_proof(release)
     }
 
     /// Writes that a change starts. Where the gateway cannot get out of the way, nothing starts.
@@ -661,8 +716,7 @@ pub fn update_to(
         return Err(UpdateError::Same(from));
     }
 
-    ready(&check::run(stack, machine), change.person)?;
-    change.need_proof(&release)?;
+    change.may_begin(to, &release)?;
     change.person.show(&format!(
         "\n{}, {}: from {from} to {to}.",
         stack.name, stack.environment
@@ -684,6 +738,7 @@ pub fn update_to(
     {
         return Err(UpdateError::Refused);
     }
+    let let_through = change.allowed(to, &release)?;
 
     let started = machine.now();
     // The backup of an earlier attempt counts only while that attempt may have changed the database;
@@ -702,6 +757,7 @@ pub fn update_to(
         by: change.person.asker(),
         deployment: DeploymentId::of(machine),
         files: change.files.clone(),
+        let_through,
     })?;
     change.settle();
 
@@ -786,8 +842,7 @@ pub fn install_of(
             }
         }
     }
-    ready(&check::run(stack, machine), change.person)?;
-    change.need_proof(&release)?;
+    change.may_begin(version, &release)?;
     change.person.show(&format!(
         "\n{}, {}: first start of {version}.",
         stack.name, stack.environment
@@ -795,6 +850,7 @@ pub fn install_of(
     if stack.settings.confirm && !change.person.agrees("Go on?") {
         return Err(UpdateError::Refused);
     }
+    let let_through = change.allowed(version, &release)?;
     let now = machine.now();
     change.files = release.files.cloned();
     change.begin(&Event::Started {
@@ -807,6 +863,7 @@ pub fn install_of(
         by: change.person.asker(),
         deployment: DeploymentId::of(machine),
         files: change.files.clone(),
+        let_through,
     })?;
     change.settle();
     let result = change
@@ -1057,6 +1114,7 @@ pub fn rollback(
         by: change.person.asker(),
         deployment: None,
         files: change.files.clone(),
+        let_through: None,
     })?;
     let steps: &[String] = if matches!(database, Database::Restore { .. }) {
         restore

@@ -68,6 +68,38 @@ What your steps must get right:
   `pg_restore --clean` over the old one.
 - **Set `backup` as well.** Then Orcargo refuses to migrate when no backup was made.
 
+## Which releases an environment takes
+
+Two things can refuse a version. A rule in `orcargo.yaml`:
+
+```yaml
+    release:
+      versions: ["*.*.*"]            # takes 1.5.0, and neither 1.5.0-rc1 nor latest
+```
+
+A `*` stands for letters and digits, and for no dot, dash or underscore. With several forms, one that fits is enough:
+`["*.*.*", "*.*.*-rc*"]` takes release candidates too.
+
+And a hold, for a time in which nothing new should come, such as a stock count or a holiday:
+
+```sh
+orcargo hold "stock count until Monday" --env production             # from now on; the reason is shown to who tries
+orcargo hold --env production                                        # is there a hold, since when, by whom and why
+orcargo hold --end --env production
+orcargo hold --server "stock count until Monday" --env production    # the same from a laptop, on the server
+```
+
+- **They stop `update`, `install` and `deploy`.** Going back, restarting and backups always work. A change that runs already goes on.
+- **The server decides,** by the settings that are in force there now. A release that changes the rule changes it for the next one.
+- **In an emergency** give a reason: `orcargo deploy 1.5.1-fix1 --override "the shop is down"`, also with `update` and `install`. That one
+  release goes on, and the history keeps who did it, the reason, and what spoke against it. A hold stays for the next release. Nothing else is
+  skipped: the check, the backup and the proof of health are as before.
+- **The server needs an Orcargo that knows this,** newer than 0.9.0. Bring it along once with `deploy --program` before you use either.
+- **They stop mistakes, not a person with a shell there,** who can change the settings file itself. The name in a hold is the user of the
+  terminal; with `--server` that is the user that SSH signs in as.
+
+## Over SSH, and the history
+
 Over SSH, run updates inside `tmux` or `screen`. A lost connection stops an update halfway; `orcargo status` shows that,
 and you can run the update again or go back.
 

@@ -28,6 +28,7 @@ use orcargo::machine::{self, Local, Machine as _};
 use orcargo::panel::{Launch, Panel};
 use orcargo::people::{Moment, Name};
 use orcargo::report::{self, Outcome, Report};
+use orcargo::rules::{InForce, Reason};
 use orcargo::serve;
 use orcargo::stacks;
 use orcargo::store::{self, AccessError, Store};
@@ -41,6 +42,7 @@ use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status,
 mod command_list;
 mod drill_command;
 mod gateway_command;
+mod hold_command;
 mod logs_command;
 mod preview_command;
 mod service_command;
@@ -113,6 +115,8 @@ enum Command {
     },
     /// Make a backup now and verify that a new backup was reported
     Backup(Place),
+    /// Hold releases: no new version may change the stack until the hold ends. Without a reason it only looks
+    Hold(hold_command::Options),
     /// Restore and verify the latest catalogue backup in an isolated Docker project
     RestoreDrill(drill_command::Options),
     /// Go to another version: check, back up, migrate, start, wait until healthy
@@ -121,6 +125,8 @@ enum Command {
         version: Version,
         #[command(flatten)]
         sent: Sent,
+        #[command(flatten)]
+        emergency: Emergency,
         #[command(flatten)]
         options: Act,
     },
@@ -142,6 +148,8 @@ enum Command {
         #[command(flatten)]
         sent: Sent,
         #[command(flatten)]
+        emergency: Emergency,
+        #[command(flatten)]
         options: Act,
     },
     /// Forward a private database TCP port from the stack's Linux host
@@ -149,34 +157,7 @@ enum Command {
     #[command(hide = true)]
     TunnelEndpoint(tunnel_command::Endpoint),
     /// From a laptop: send the files of a version to the server, and update or install there
-    Deploy {
-        /// The version; its git tag must exist here
-        #[arg(required_unless_present = "follow")]
-        version: Option<Version>,
-        /// The server, as `ssh` takes it; wins over the settings file
-        #[arg(long)]
-        server: Option<String>,
-        /// This is a new server: the first start
-        #[arg(long)]
-        first: bool,
-        /// Send this orcargo too; it must be built for the server
-        #[arg(long)]
-        program: Option<PathBuf>,
-        /// Only show what this deployment would bring; nothing is sent
-        #[arg(long, conflicts_with_all = ["follow", "approve", "program", "yes"])]
-        review: bool,
-        /// The review as JSON
-        #[arg(long, requires = "review")]
-        json: bool,
-        /// Deploy only when the review still has this id
-        #[arg(long, value_name = "ID", conflicts_with = "follow")]
-        approve: Option<String>,
-        /// Only show what the server is doing, or did last
-        #[arg(long, conflicts_with_all = ["version", "first", "program"])]
-        follow: bool,
-        #[command(flatten)]
-        options: Act,
-    },
+    Deploy(DeployOptions),
     /// Look again and again, and tell a chat when a problem starts and when it is over
     Watch {
         #[command(flatten)]
@@ -336,12 +317,74 @@ struct Sent {
 }
 
 #[derive(Args)]
+struct Emergency {
+    /// Go on even when releases are held or this environment does not take the version. The reason goes into the history
+    #[arg(long = "override", value_name = "WHY")]
+    despite: Option<Reason>,
+}
+
+#[derive(Args)]
 struct Act {
     #[command(flatten)]
     place: Place,
     /// Do not ask; for scripts
     #[arg(long, short)]
     yes: bool,
+}
+
+#[derive(Args)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is an option of the command line by itself"
+)]
+struct DeployOptions {
+    /// The version; its git tag must exist here
+    #[arg(required_unless_present = "follow")]
+    version: Option<Version>,
+    /// The server, as `ssh` takes it; wins over the settings file
+    #[arg(long)]
+    server: Option<String>,
+    /// This is a new server: the first start
+    #[arg(long)]
+    first: bool,
+    /// Send this orcargo too; it must be built for the server
+    #[arg(long)]
+    program: Option<PathBuf>,
+    /// Only show what this deployment would bring; nothing is sent
+    #[arg(long, conflicts_with_all = ["follow", "approve", "program", "yes"])]
+    review: bool,
+    /// The review as JSON
+    #[arg(long, requires = "review")]
+    json: bool,
+    /// Deploy only when the review still has this id
+    #[arg(long, value_name = "ID", conflicts_with = "follow")]
+    approve: Option<String>,
+    /// Only show what the server is doing, or did last
+    #[arg(long, conflicts_with_all = ["version", "first", "program"])]
+    follow: bool,
+    #[command(flatten)]
+    emergency: Emergency,
+    #[command(flatten)]
+    options: Act,
+}
+
+impl DeployOptions {
+    fn run(&self) -> anyhow::Result<ExitCode> {
+        let address = self.server.as_deref();
+        let place = &self.options.place;
+        if let (true, Some(version)) = (self.review, &self.version) {
+            return review_release(place, address, version, self.first, self.json);
+        }
+        let plan = self.version.as_ref().map(|version| Plan {
+            version,
+            first: self.first,
+            program: self.program.as_deref(),
+            approved: self.approve.as_deref(),
+            unattended: self.options.yes,
+            despite: self.emergency.despite.as_ref(),
+        });
+        deploy(&self.options, address, self.follow, plan.as_ref())
+    }
 }
 
 /// The settings file that is meant, as a full path.
@@ -477,23 +520,35 @@ fn deployment_id(text: &str) -> Result<DeploymentId, &'static str> {
 fn change_to(
     options: &Act,
     sent: Sent,
+    emergency: &Emergency,
     act: impl Fn(&Stack, &Local, &mut Terminal, Release<'_>) -> Result<(), UpdateError>,
 ) -> anyhow::Result<ExitCode> {
     let expected = &sent.expect;
+    let despite = emergency.despite.as_ref();
     let Some(id) = sent.release else {
-        let files = None;
         return change(options, |stack, machine, terminal| {
-            act(stack, machine, terminal, Release { expected, files })
+            let release = Release {
+                expected,
+                despite,
+                ..Release::default()
+            };
+            act(stack, machine, terminal, release)
         });
     };
     let folder = std::env::current_dir().context("cannot read the current folder")?;
     let environment = options.place.env.as_deref();
     let environment = environment.context("name the environment of the release with --env")?;
     let incoming = Incoming::new(&folder, environment, id);
-    let result = change_files(&incoming, options.yes, |stack, machine, terminal| {
-        let files = Some(incoming.id());
-        act(stack, machine, terminal, Release { expected, files })
-    });
+    let act = |stack: &Stack, machine: &Local, terminal: &mut Terminal, before: &InForce| {
+        let release = Release {
+            expected,
+            files: Some(incoming.id()),
+            before: Some(before),
+            despite,
+        };
+        act(stack, machine, terminal, release)
+    };
+    let result = change_files(&incoming, options.yes, act);
     if let Err(error) = incoming.discard() {
         eprintln!("orcargo: some files that were sent stay behind: {error}");
     }
@@ -505,7 +560,7 @@ fn change_to(
 fn change_files(
     incoming: &Incoming,
     yes: bool,
-    act: impl FnOnce(&Stack, &Local, &mut Terminal) -> Result<(), UpdateError>,
+    act: impl FnOnce(&Stack, &Local, &mut Terminal, &InForce) -> Result<(), UpdateError>,
 ) -> anyhow::Result<ExitCode> {
     let stack = incoming.stack()?;
     let machine = Local::new(stack.folder.clone());
@@ -514,6 +569,8 @@ fn change_files(
         Err(LockError::TakenBack) => lock::change(&stack)?,
         result => result?,
     };
+    // Under the lock, with the files from before in their places: after `place` the release has its own there.
+    let before = config::in_force(&stack.file, &stack.environment);
     incoming.announce()?;
     let history = History::read(&stack, &machine)?;
     let unfinished = history.attempts.last().filter(|last| !last.settled());
@@ -521,7 +578,7 @@ fn change_files(
     let mut terminal = Terminal::new(yes, &machine);
     let result = incoming
         .place(&stack, unfinished)
-        .map(|()| act(&stack, &machine, &mut terminal));
+        .map(|()| act(&stack, &machine, &mut terminal, &before));
     let recovered = files::recover(&stack).context("the files from before are not all back")?;
     if recovered == Recovered::Undone {
         eprintln!("\nThe files from before are in their places again.");
@@ -1476,14 +1533,21 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Backup(place) => backup_now(&place),
+        Command::Hold(options) => options.run(),
         Command::RestoreDrill(options) => options.run(),
         Command::Update {
             version,
             sent,
+            emergency,
             options,
-        } => change_to(&options, sent, |stack, machine, terminal, release| {
-            update::update_to(stack, machine, terminal, &version, release)
-        }),
+        } => change_to(
+            &options,
+            sent,
+            &emergency,
+            |stack, machine, terminal, release| {
+                update::update_to(stack, machine, terminal, &version, release)
+            },
+        ),
         Command::Rollback {
             database,
             without_backup,
@@ -1492,35 +1556,19 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Install {
             version,
             sent,
+            emergency,
             options,
-        } => change_to(&options, sent, |stack, machine, terminal, release| {
-            update::install_of(stack, machine, terminal, &version, release)
-        }),
+        } => change_to(
+            &options,
+            sent,
+            &emergency,
+            |stack, machine, terminal, release| {
+                update::install_of(stack, machine, terminal, &version, release)
+            },
+        ),
         Command::Tunnel(options) => options.run(),
         Command::TunnelEndpoint(options) => options.run(),
-        Command::Deploy {
-            version,
-            server,
-            first,
-            program,
-            review,
-            json,
-            approve,
-            follow,
-            options,
-        } => {
-            if let (true, Some(version)) = (review, &version) {
-                return review_release(&options.place, server.as_deref(), version, first, json);
-            }
-            let plan = version.as_ref().map(|version| Plan {
-                version,
-                first,
-                program: program.as_deref(),
-                approved: approve.as_deref(),
-                unattended: options.yes,
-            });
-            deploy(&options, server.as_deref(), follow, plan.as_ref())
-        }
+        Command::Deploy(options) => options.run(),
         Command::Watch { place, once, test } => watch(&place, once, test),
         Command::Preview { command } => command.run(),
         Command::Web {

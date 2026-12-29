@@ -113,7 +113,8 @@ fn everything() -> Value {
                                "webhook": {"url_setting": "WEBHOOK_URL", "token_setting": "WEBHOOK_TOKEN"}}},
             "install": ["f"],
             "server": {"address": "shop", "folder": "/srv/shop", "tag_prefix": "v"},
-            "routes": [{"name": "shop.localhost", "service": "web", "port": 8080}]
+            "routes": [{"name": "shop.localhost", "service": "web", "port": 8080}],
+            "release": {"versions": ["*.*.*"]}
         }}
     })
 }
@@ -154,7 +155,7 @@ fn the_schema_and_the_types_know_the_same_settings() {
     let schema = schema();
     let mut found = Vec::new();
     objects(&schema, &schema, "", &mut found);
-    assert_eq!(found.len(), 14);
+    assert_eq!(found.len(), 15);
     for (at, node) in found {
         let named: BTreeSet<&str> = node["properties"]
             .as_object()

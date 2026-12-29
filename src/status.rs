@@ -43,6 +43,7 @@ pub fn run_with_names(stack: &Stack, machine: &dyn Machine, data: Option<&Path>)
     seen.findings.extend(slow(stack, machine, &settings));
     seen.findings
         .extend(gateway::certificates(stack, machine, data));
+    seen.findings.extend(on_record(stack, machine));
     Report::new(
         "status",
         &stack.name,
@@ -188,6 +189,46 @@ fn last_update(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
     } else {
         Finding::new(LABEL, Outcome::Ok, sentence)
     })
+}
+
+/// What people decided or tried, from the history: a hold on releases, and the last restore drill. `watch` does not
+/// ask for these, as nobody has to be woken up for them.
+fn on_record(stack: &Stack, machine: &dyn Machine) -> Vec<Finding> {
+    // A history that cannot be read is told by the last update.
+    let Ok(history) = History::read(stack, machine) else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    if let Some(hold) = history.hold() {
+        findings.push(Finding {
+            time: Some(hold.started),
+            ..Finding::new("hold", Outcome::Ok, hold.sentence())
+        });
+    }
+    // Without one nothing is said: a drill can have been done before they were written down.
+    if let Some(drill) = history.drills.last() {
+        let at = drill.finished.unwrap_or(drill.started);
+        let age = Length(Duration::from_secs(machine.now().saturating_sub(at)));
+        let (outcome, detail) = match drill.succeeded {
+            Some(true) => (
+                Outcome::Ok,
+                format!("a backup was put back and worked, {age} ago"),
+            ),
+            Some(false) => (
+                Outcome::Warn,
+                format!("the last one failed, {age} ago: the backup may not be usable"),
+            ),
+            None => (
+                Outcome::Unknown,
+                format!("it began {age} ago and has no known end"),
+            ),
+        };
+        findings.push(Finding {
+            time: Some(at),
+            ..Finding::new("restore drill", outcome, detail)
+        });
+    }
+    findings
 }
 
 fn services_of(stack: &Stack, machine: &dyn Machine) -> Result<Vec<Service>, String> {

@@ -7,7 +7,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::compose::{digest, repository_digests};
+use crate::config::FILE_NAME;
 use crate::deploy::{quoted, ALIVE};
+use crate::rules::Verdict;
+use crate::text::ProgramText;
 use crate::version::Version;
 
 const PART: &str = "orcargo-part ";
@@ -63,7 +66,7 @@ pub(crate) fn script(question: &Question<'_>) -> String {
     let mut script = format!(
         "docker compose version >/dev/null || exit 1\n\
          docker info >/dev/null || exit 1\n\
-         mark={mark}\nproject={project}\nfile={file}\nenv={env}\nsetting={setting}\nversion={version}\nbare={bare}\nwhich={which}\nprogram={program}\nstate={state}\n",
+         mark={mark}\nproject={project}\nfile={file}\nenv={env}\nsetting={setting}\nversion={version}\nbare={bare}\nwhich={which}\nprogram={program}\nstate={state}\nsettings={settings}\nenvironment={name}\n",
         mark = quoted(&mark(question)),
         project = quoted(project),
         file = quoted(&file),
@@ -74,6 +77,8 @@ pub(crate) fn script(question: &Question<'_>) -> String {
         which = if question.running_only { "-a" } else { "" },
         program = quoted(&path(".orcargo/orcargo")),
         state = quoted(&path(&format!(".orcargo/{}", question.environment))),
+        settings = quoted(&path(FILE_NAME)),
+        name = quoted(question.environment),
     );
     script.push_str(BEGIN);
     if !question.running_only {
@@ -138,14 +143,17 @@ esac
 "#;
 
 /// The option is asked for with `--help`, so nothing runs: a program that does not know it refuses.
-const PLAN: &str = r#"[ -x "$program" ] || program=$(command -v orcargo)
+const PLAN: &str = r#"rules=
+[ -x "$program" ] || program=$(command -v orcargo)
 if [ -n "$program" ]; then
   echo 'orcargo yes'
   if "$program" update 1 --expect app=sha256:0000000000000000000000000000000000000000000000000000000000000000 --help >/dev/null 2>&1 </dev/null
   then echo 'expect yes'; fi
   if "$program" update 1 --release 00000000000000000000000000000000 --help >/dev/null 2>&1 </dev/null
   then echo 'whole yes'; fi
+  if "$program" hold --help >/dev/null 2>&1 </dev/null; then echo 'rules yes'; rules=yes; fi
 fi
+if [ -e "$settings" ]; then echo 'settings yes'; else rules=; fi
 number=$(cat "$state/deploy/latest" 2>/dev/null)
 if [ -n "$number" ] && alive "$state/deploy/$number" "$number"; then echo 'deploy runs'; fi
 if [ ! -f "$state/lock" ]; then echo 'lock free'
@@ -153,6 +161,9 @@ elif command -v flock >/dev/null; then
   if flock -n -s "$state/lock" true; then echo 'lock free'; else echo 'lock held'; fi
 fi
 declared='--format json --no-interpolate --no-env-resolution --no-path-resolution'
+if [ -n "$rules" ]; then
+  part rules; run "$program" hold --for "$version" --file "$settings" --env "$environment" --json
+fi
 part platform; run docker version --format '{{.Server.Os}}/{{.Server.Arch}}'
 part services
 run release config --no-env-resolution --services || case $said in
@@ -296,6 +307,21 @@ impl Running {
     }
 }
 
+/// What the rules in force on a server say about a version.
+#[derive(Debug)]
+pub(crate) enum Rules {
+    /// No settings file is there yet.
+    Nothing,
+    /// The Orcargo there knows neither rules nor a hold, so none can be in force.
+    Older,
+    /// There is a settings file and no Orcargo to read it.
+    Unknown,
+    /// The Orcargo there cannot read them, and would refuse the release.
+    Unreadable,
+    /// What speaks against the version; empty when nothing does.
+    Said(Vec<ProgramText>),
+}
+
 /// What a registry gave for a name.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Registry {
@@ -353,6 +379,24 @@ impl Look {
             .lines()
             .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
             .filter(|value| !value.is_empty())
+    }
+
+    /// What the rules in force on the server say about the version.
+    pub(crate) fn rules(&self) -> Rules {
+        if self.fact("settings").is_none() {
+            return Rules::Nothing;
+        }
+        if self.fact("orcargo").is_none() {
+            return Rules::Unknown;
+        }
+        if self.fact("rules").is_none() {
+            return Rules::Older;
+        }
+        // Its exit code tells whether something was refused.
+        let verdict = self.0.get("rules").and_then(|(_, said)| json(said));
+        verdict
+            .filter(|verdict: &Verdict| verdict.format == Verdict::FORMAT)
+            .map_or(Rules::Unreadable, |verdict| Rules::Said(verdict.refusals))
     }
 
     pub(crate) fn platform(&self) -> Option<String> {

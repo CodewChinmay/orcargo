@@ -23,6 +23,7 @@ use crate::history;
 use crate::lock;
 use crate::machine::Machine;
 use crate::progress::{Artifact, ReleaseRef, Stage};
+use crate::rules::Reason;
 use crate::text::ProgramText;
 use crate::time::utc;
 use crate::update::{self, Database, Person};
@@ -81,6 +82,9 @@ pub enum ChangeOrder {
         folder: String,
         /// The id of the review that the person agreed to.
         review: String,
+        /// Why it goes on even when the rules of the environment refuse it.
+        #[serde(default, rename = "override", skip_serializing_if = "Option::is_none")]
+        despite: Option<Reason>,
     },
     /// `orcargo rollback`.
     Rollback {
@@ -189,6 +193,7 @@ impl Order {
                 address,
                 folder,
                 review,
+                despite,
             }) => {
                 let target = stack
                     .settings
@@ -210,6 +215,7 @@ impl Order {
                                 program: None,
                                 approved: Some(review),
                                 unattended: false,
+                                despite: despite.as_ref(),
                             },
                             person,
                         )

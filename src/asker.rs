@@ -133,6 +133,17 @@ pub enum Asker {
 }
 
 impl Asker {
+    /// The name to show for them.
+    #[must_use]
+    pub fn shown(&self) -> &str {
+        match self {
+            Self::Terminal { user: name } | Self::Person { name, .. } | Self::Key { name, .. } => {
+                name
+            }
+            Self::WebKey => "the key of the page",
+        }
+    }
+
     /// The one at a terminal of this machine, by the name the system has for the user; nothing when
     /// the system does not tell it.
     #[must_use]

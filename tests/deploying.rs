@@ -119,6 +119,7 @@ environments:
                 program: Some(&sent),
                 approved: None,
                 unattended: false,
+                despite: None,
             },
             person,
         )
@@ -290,6 +291,7 @@ fn deployment_sends_the_commit_reviewed_even_if_the_tag_moves_during_confirmatio
                 program: Some(&world.root.join("sent-program")),
                 approved: None,
                 unattended: false,
+                despite: None,
             },
             &mut Retag(repo),
         )

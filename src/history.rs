@@ -10,6 +10,7 @@ use crate::asker::Asker;
 use crate::config::Stack;
 use crate::machine::Machine;
 use crate::report::{heading, table, Fit, Outcome};
+use crate::rules::{LetThrough, Reason};
 use crate::text::ProgramText;
 use crate::time::utc;
 use crate::version::Version;
@@ -107,6 +108,9 @@ pub enum Event {
         /// Under which number the files of `from` are kept; absent when the change brought no files.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         files: Option<DeploymentId>,
+        /// What spoke against it, and why it went on; absent when nothing did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        let_through: Option<LetThrough>,
     },
     /// The next step can change the database.
     DatabaseTouched {
@@ -161,6 +165,76 @@ pub enum Event {
         /// Whether the restored copy worked.
         succeeded: bool,
     },
+    /// From here on no release may change the stack.
+    HoldStarted {
+        /// When.
+        time: u64,
+        /// Who holds them.
+        by: Option<Asker>,
+        /// Why.
+        reason: Reason,
+    },
+    /// Releases may change the stack again.
+    HoldEnded {
+        /// When.
+        time: u64,
+        /// Who ended it.
+        by: Option<Asker>,
+    },
+}
+
+/// A time in which no release may change the stack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hold {
+    /// When it began.
+    pub started: u64,
+    /// Why.
+    pub reason: ProgramText,
+    /// Who holds them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Asker>,
+    /// When it ended; absent while it is in force.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<u64>,
+    /// Who ended it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_by: Option<Asker>,
+}
+
+impl Hold {
+    /// ` by ann`, or nothing when that was not written down.
+    #[must_use]
+    pub fn whose(&self) -> String {
+        self.by
+            .as_ref()
+            .map(|by| format!(" by {}", by.shown()))
+            .unwrap_or_default()
+    }
+
+    /// The hold in force, as a reason that nothing goes on. It goes to everybody who sees how the stack is, so
+    /// it names nobody.
+    #[must_use]
+    pub fn sentence(&self) -> String {
+        format!(
+            "releases are held since {}: {}",
+            utc(self.started),
+            self.reason
+        )
+    }
+
+    fn told(&self) -> String {
+        let ended = self.ended.map_or_else(
+            || "in force".to_owned(),
+            |ended| {
+                let by = self
+                    .ended_by
+                    .as_ref()
+                    .map(|by| format!(" by {}", by.shown()));
+                format!("ended {}{}", utc(ended), by.unwrap_or_default())
+            },
+        );
+        format!("releases held{}, {ended}: {}", self.whose(), self.reason)
+    }
 }
 
 /// A standalone backup, independent of the state of a version change.
@@ -245,6 +319,9 @@ pub struct Attempt {
     /// Under which number the files of `from` are kept, when the change brought new ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<DeploymentId>,
+    /// What spoke against it, and why it went on all the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub let_through: Option<LetThrough>,
 }
 
 impl Attempt {
@@ -263,6 +340,14 @@ impl Attempt {
 
     /// The sentence without its moment: what happened, and what follows the moment.
     fn told(&self) -> (String, String) {
+        let (what, mut rest) = self.ended();
+        if let Some(passed) = &self.let_through {
+            rest = format!("{rest}; {}", passed.sentence());
+        }
+        (what, rest)
+    }
+
+    fn ended(&self) -> (String, String) {
         let what = match self.kind {
             Kind::Update => format!("update from {} to {}", self.from, self.to),
             Kind::Rollback => format!("back from {} to {}", self.from, self.to),
@@ -310,6 +395,9 @@ pub struct History {
     /// Restore drills, oldest first. Empty means that none was written down.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub drills: Vec<Drill>,
+    /// The times in which releases were held, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<Hold>,
 }
 
 /// The folder where this tool keeps its own files of one environment.
@@ -323,6 +411,12 @@ fn file(stack: &Stack) -> PathBuf {
 }
 
 impl History {
+    /// The hold in force.
+    #[must_use]
+    pub fn hold(&self) -> Option<&Hold> {
+        self.holds.last().filter(|hold| hold.ended.is_none())
+    }
+
     /// Reads the history; without a file it is empty.
     ///
     /// # Errors
@@ -355,6 +449,7 @@ impl History {
                     by,
                     deployment,
                     files,
+                    let_through,
                 } => {
                     history.attempts.push(Attempt {
                         kind,
@@ -370,6 +465,7 @@ impl History {
                         by,
                         deployment,
                         files,
+                        let_through,
                     });
                 }
                 Event::DatabaseTouched { time } => {
@@ -416,20 +512,42 @@ impl History {
                         last.succeeded = Some(succeeded);
                     }
                 }
+                Event::HoldStarted { time, by, reason } => {
+                    history.end_hold(time, by.as_ref());
+                    history.holds.push(Hold {
+                        started: time,
+                        reason: reason.to_string().into(),
+                        by,
+                        ended: None,
+                        ended_by: None,
+                    });
+                }
+                Event::HoldEnded { time, by } => history.end_hold(time, by.as_ref()),
             }
         }
         history
     }
 
+    fn end_hold(&mut self, time: u64, by: Option<&Asker>) {
+        if let Some(open) = self.holds.last_mut().filter(|hold| hold.ended.is_none()) {
+            open.ended = Some(time);
+            open.ended_by = by.cloned();
+        }
+    }
+
     /// The history as text for a pipe or a file, newest first.
     #[must_use]
     pub fn text(&self) -> String {
-        if self.attempts.is_empty() && self.backups.is_empty() {
+        if self.attempts.is_empty() && self.backups.is_empty() && self.holds.is_empty() {
             return "Nothing was updated yet.\n".to_owned();
         }
         self.newest_first(
             |attempt| (attempt.started, attempt.sentence()),
             |backup| (backup.started, backup.sentence()),
+            |hold| {
+                let line = format!("{}, {}", hold.told(), utc(hold.started));
+                (hold.started, line)
+            },
         )
         .into_iter()
         .map(|(_, line)| line + "\n")
@@ -456,6 +574,7 @@ impl History {
                 let what = backup.told().to_owned();
                 (backup.started, (backup.outcome(), what))
             },
+            |hold| (hold.started, (Outcome::Ok, hold.told())),
         );
         if events.is_empty() {
             text.push_str("Nothing was updated yet.\n");
@@ -476,17 +595,19 @@ impl History {
         text
     }
 
-    /// The changes and backups together, each as the caller wants it beside its moment.
+    /// The changes, backups and holds together, each as the caller wants it beside its moment.
     fn newest_first<T>(
         &self,
         attempt: impl Fn(&Attempt) -> (u64, T),
         backup: impl Fn(&Backup) -> (u64, T),
+        hold: impl Fn(&Hold) -> (u64, T),
     ) -> Vec<(u64, T)> {
         let mut events: Vec<_> = self
             .attempts
             .iter()
             .map(attempt)
             .chain(self.backups.iter().map(backup))
+            .chain(self.holds.iter().map(hold))
             .collect();
         events.sort_by_key(|(time, _)| *time);
         events.reverse();

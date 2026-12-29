@@ -346,6 +346,10 @@
         "name": "--follow"
       },
       {
+        "about": "Go on even when releases are held or this environment does not take the version. The reason goes into the history",
+        "name": "--override <why>"
+      },
+      {
         "about": "The environment in the settings file; needed when it has more than one",
         "name": "--env <env>"
       },
@@ -376,6 +380,10 @@
         "name": "<version>"
       },
       {
+        "about": "Go on even when releases are held or this environment does not take the version. The reason goes into the history",
+        "name": "--override <why>"
+      },
+      {
         "about": "The environment in the settings file; needed when it has more than one",
         "name": "--env <env>"
       },
@@ -404,6 +412,10 @@
       {
         "about": "The version, as in the tag of the image",
         "name": "<version>"
+      },
+      {
+        "about": "Go on even when releases are held or this environment does not take the version. The reason goes into the history",
+        "name": "--override <why>"
       },
       {
         "about": "The environment in the settings file; needed when it has more than one",
@@ -450,6 +462,60 @@
       {
         "about": "Do not ask; for scripts",
         "name": "--yes"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Are releases held, since when and why",
+        "run": "hold -e <environment>"
+      },
+      {
+        "about": "Let no release change the stack from now on",
+        "run": "hold \"<why>\" -e <environment>"
+      },
+      {
+        "about": "Let releases change the stack again",
+        "run": "hold --end -e <environment>"
+      },
+      {
+        "about": "From your computer: hold the releases of the server",
+        "run": "hold --server \"<why>\" -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "hold",
+    "options": [
+      {
+        "about": "Why no release may change the stack from now on; without it, only whether releases are held",
+        "name": "<reason>"
+      },
+      {
+        "about": "Let releases change the stack again",
+        "name": "--end"
+      },
+      {
+        "about": "What speaks against this version now",
+        "name": "--for <version>"
+      },
+      {
+        "about": "From a laptop: do this on the server",
+        "name": "--server"
+      },
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
       }
     ],
     "place": "stack"

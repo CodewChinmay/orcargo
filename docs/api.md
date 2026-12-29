@@ -37,7 +37,8 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
   `[{"time": "<as Docker writes it, in UTC>", "text": "..."}]`. `&lines=<number>` asks for another number, from 1 to 2000; anything
   else is refused with `400`. Fewer lines than asked means that there are no more.
 - `GET stacks/<n>/history` gives `{"attempts": [...], "next": <number or null>}`: the newest 50 changes, oldest first. When
-  `next` is a number, `?before=<next>` gives the 50 before them.
+  `next` is a number, `?before=<next>` gives the 50 before them. A change that the rules of the environment refused and somebody let
+  through has `let_through`, with the `reason` and the `refusals`.
 - `GET stacks/<n>/job` gives the newest lines that fit in 256 KiB, from the number asked for with `after=` on. `left_out` says
   how many lines before them are not in the answer. A line longer than a whole answer is cut and says so; `next` is still what to ask with `after=` for what comes later.
 
@@ -615,6 +616,8 @@ first. It changes nothing. A server that does not answer is an answer too, not a
 - `proven` belongs to a change of the version that succeeded: `true` when its health address, its health command or
   the check of a service that runs it said that it works, `false` when it only runs. `null` is not known, or another
   kind of entry.
+- `let_through` is there only for a change that the rules of the environment refused and somebody let through:
+  `{"reason": "the shop is down", "refusals": ["releases are held since …: stock count"]}`.
 - `origin` is `panel` or `terminal` of this machine, or `server` when only the server knows of it. `job` is the
   number for `workspace/job`.
 - `active` is the version that the last change left working, `null` when it does not tell. How the last attempt
@@ -684,6 +687,12 @@ Starts a job that prepares the deployment and waits for confirmation. `first` ch
 install or update. The address and folder must match the current workspace configuration. `review` is the id of the
 review that the person agreed to. The job makes the review again before its question and after the yes, and stops
 before a file is sent when the id differs. A review with a finding that is `fail` is refused with `409`.
+
+It takes an owner who gave the password in the last 10 minutes; otherwise the answer is `403` with `{"needs":"confirm"}`.
+
+When the finding `release rules` is the one that fails, the environment does not take this version now. An optional
+`override` lets it through: a reason in words, on one line of at most 300 characters. It is written into the history of
+the server, and gets past no other finding.
 
 ```json request
 { "environment": "production", "version": "1.0.0", "first": true, "address": "shop-production", "folder": "/srv/shop",

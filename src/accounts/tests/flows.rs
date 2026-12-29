@@ -960,6 +960,26 @@ fn only_an_owner_who_gave_the_password_again_may_put_a_database_back() {
 }
 
 #[test]
+fn a_deployment_from_the_page_needs_the_password_again() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let body = json!({ "environment": "production", "override": "the shop is down" }).to_string();
+    let order = || world.send("POST", "workspace/deploy", Some(&ann.token), &body);
+    world.clock.fetch_add(3600, Ordering::SeqCst);
+    let reply = order();
+    assert_eq!(
+        (reply.status, reply.json()),
+        (403, json!({ "needs": "confirm" }))
+    );
+    // Reading a review changes nothing, so it does not ask. This panel has no workspace.
+    let review = world.send("POST", "workspace/review", Some(&ann.token), &body);
+    assert_eq!(review.status, 404, "{}", review.body);
+
+    world.ok("POST", "me/confirm", &ann, &json!({ "password": PASSWORD }));
+    assert_eq!(order().status, 404);
+}
+
+#[test]
 fn an_operator_still_goes_back_with_the_database_as_it_is() {
     let world = World::empty();
     let ann = world.owner("ann");
