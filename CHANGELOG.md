@@ -17,6 +17,12 @@ break something, and says so here.
 - **Breaking:** in the panel only an owner who gave the password again can put a database back. An operator or a key gets `403`; going back
   with the database as it is stays open to them.
 
+- **Breaking:** `orcargo deploy` refuses a release that nothing can prove healthy: no `health.url`, no `health.command`, and no
+  `healthcheck` in the Compose file on a service that runs the version. Add one, or set `health.required: false`. An older Orcargo does
+  not know that setting, so bring the newer one to the server first.
+- A version that runs without such proof is now written down as "not verified" instead of as a success like any other, for `update`,
+  `install` and `rollback` too, and for apps made in the panel. `health.required: true` refuses it everywhere.
+
 **Deployments**
 
 - The files of a release change all at once or not at all. A connection that breaks, a check that finds a problem, settings that the

@@ -50,6 +50,27 @@ It looks at the server, says what it will do, and asks. Then:
 - **A failed update shows its choices.** Run those commands on the server, in `folder`; an Orcargo that came with `--program` is
   `./.orcargo/orcargo` there.
 
+## Proof that the application works
+
+Nobody watches a server during a deployment, so `deploy` wants something that tells whether the new version works, and not only that
+its container runs. One of these is enough:
+
+- `health.url`: an address that answers with a success code;
+- `health.command`: a command on the server that succeeds;
+- a `healthcheck` in the Compose file, on a service whose image has the version. That of a database does not count.
+
+Without any of them the review shows `FAIL  health proof`, and nothing is sent, also when you deploy by hand. To go without, write it
+down in `orcargo.yaml`, in the release itself:
+
+```yaml
+    health:
+      required: false
+```
+
+The deployment then goes on, and the history calls it "not verified". A check that only the image has (`HEALTHCHECK` in its Dockerfile) cannot be
+seen before the image is fetched: repeat it in the Compose file, or set `required: false`. When Docker then says that the container is
+healthy, the history says "verified" all the same.
+
 ## What a review tells
 
 ```sh
