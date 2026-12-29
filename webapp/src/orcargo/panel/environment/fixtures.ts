@@ -97,6 +97,7 @@ const entry = (one: Partial<TimelineEntry> & Pick<TimelineEntry, "kind" | "start
     to: null,
     finished: one.started + 95,
     ending: "succeeded",
+    proven: null,
     message: null,
     by: ann,
     origin: "panel",

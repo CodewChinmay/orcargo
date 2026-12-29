@@ -177,7 +177,9 @@ function backupStages(job: Followed, lines: string[], missing: number): Stage[] 
 export function attemptStages(one: Attempt): Stage[] {
   const end: Stage =
     one.ending === "succeeded"
-      ? { name: "Ended", state: "done", word: "Worked" }
+      ? one.proven === false
+        ? { name: "Ended", state: "caution", word: "Health not verified" }
+        : { name: "Ended", state: "done", word: one.proven ? "Health verified" : "Worked" }
       : one.ending === "restored"
         ? { name: "Ended", state: "done", word: `${one.from} runs again` }
         : one.ending === "failed"
@@ -197,3 +199,24 @@ export function attemptStages(one: Attempt): Stage[] {
     end,
   ];
 }
+
+const ENDINGS = {
+  succeeded: { word: "Worked", tone: "good" },
+  restored: { word: "Taken back", tone: "warn" },
+  failed: { word: "Failed", tone: "crit" },
+  open: { word: "Not finished", tone: "crit" },
+} as const;
+
+/** How a change of the version ended. One that only runs, and was not seen to work, does not count as good. */
+export function attemptEnding(one: Pick<Attempt, "ending" | "proven">) {
+  if (one.ending !== "succeeded" || typeof one.proven !== "boolean") {
+    return ENDINGS[one.ending ?? "open"];
+  }
+  return one.proven
+    ? ({ word: "Verified", tone: "good" } as const)
+    : ({ word: "Not verified", tone: "warn" } as const);
+}
+
+/** Said beside a version that runs without anything that shows it works. */
+export const NOT_VERIFIED =
+  "It runs. Nothing showed that it works: the stack has no health check for it.";

@@ -20,6 +20,7 @@ import {
   bad,
   deploymentKey,
   ENDINGS,
+  endingOf,
   entryTitle,
   type Freshness,
   freshnessOf,
@@ -525,7 +526,7 @@ function LastAttempt({
   now: number;
 }) {
   if (last) {
-    const ending = ENDINGS[last.ending];
+    const ending = endingOf(last);
     const words = `${entryTitle(last)}, ${ago(last.started, now)}`;
     return (
       <>
