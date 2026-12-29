@@ -82,6 +82,9 @@ pub enum UpdateError {
     #[error("there is no backup of the database as it is now: {0}. The database was not put back and the version is the same. \
              Fix the backup, or accept with `--without-backup` that everything newer is lost for good")]
     NoBackup(String),
+    /// Nothing could show that the new version works, and this change needs that.
+    #[error("nothing could show that the application works: {UNPROVEN}. To go without, set `health.required: false`")]
+    Unproven,
     /// It failed, and the old version runs again.
     #[error("{reason}\n\nThe database was not changed. Version {version} runs again.")]
     Restored {
@@ -94,6 +97,12 @@ pub enum UpdateError {
     #[error("{0}")]
     Failed(String),
 }
+
+/// What a stack without any proof of health can do.
+pub(crate) const UNPROVEN: &str = concat!(
+    "set `health.url` or `health.command`, ",
+    "or give a service that runs the version a `healthcheck` in the Compose file",
+);
 
 /// Why no backup can be made before a restore.
 const NO_COMMAND: &str = "no `backup.command` is set";
@@ -170,6 +179,8 @@ struct Change<'a> {
     near: bool,
     /// Under which number the files of the version to go back to are kept, when a deployment replaced them.
     files: Option<DeploymentId>,
+    /// Whether a version that only runs is not enough.
+    must_prove: bool,
 }
 
 /// What a deployment from another machine asks of a change beyond the version.
@@ -207,6 +218,7 @@ impl<'a> Change<'a> {
             before: None,
             near: false,
             files: None,
+            must_prove: false,
         })
     }
 
@@ -221,7 +233,9 @@ impl<'a> Change<'a> {
     }
 
     /// Starts an earlier version with the files it had, when a deployment replaced them.
-    fn go_back(&mut self, version: &Version) -> Result<(), String> {
+    fn go_back(&mut self, version: &Version) -> Result<bool, String> {
+        // An old version that only runs is better than none.
+        self.must_prove = false;
         let Some(id) = &self.files else {
             return self
                 .set_version(version)
@@ -303,7 +317,36 @@ impl<'a> Change<'a> {
             time: self.machine.now(),
             ending,
             message: message.to_owned(),
+            proven: None,
         })
+    }
+
+    /// The version runs. Whether something showed that it also works is written down with it.
+    fn succeed(&self, proven: bool) -> Result<(), HistoryError> {
+        self.write(&Event::Finished {
+            time: self.machine.now(),
+            ending: Ending::Succeeded,
+            message: String::new(),
+            proven: Some(proven),
+        })
+    }
+
+    /// Stops before anything is changed when this change needs a proof that nothing can give.
+    fn need_proof(&mut self, release: &Release<'_>) -> Result<(), UpdateError> {
+        let health = &self.stack.settings.health;
+        self.must_prove = health.required.unwrap_or(release.files.is_some());
+        if !self.must_prove || health.url.is_some() || health.command.is_some() {
+            return Ok(());
+        }
+        // The env file still names the version before, so that is the one the images have now.
+        let now = version::current(&self.settings, self.setting)?.to_string();
+        let project = compose::project(self.stack, self.machine)
+            .map_err(|error| UpdateError::Failed(message_of(&self.settings, &error)))?;
+        let checked = project.services.values().any(|service| {
+            let image = service.image.as_deref().unwrap_or_default();
+            service.has_healthcheck() && version::is_in(&now, image)
+        });
+        checked.then_some(()).ok_or(UpdateError::Unproven)
     }
 
     /// Writes that a change starts. Where the gateway cannot get out of the way, nothing starts.
@@ -369,7 +412,7 @@ impl<'a> Change<'a> {
     }
 
     /// Starts a version whose number is in the env file already, and waits until it is healthy.
-    fn start(&mut self, version: &Version) -> Result<(), String> {
+    fn start(&mut self, version: &Version) -> Result<bool, String> {
         let lines = &self.stack.settings.rollback.start;
         if lines.is_empty() {
             let _hold = self.make_way()?;
@@ -384,7 +427,8 @@ impl<'a> Change<'a> {
         self.wait_until_healthy(version)
     }
 
-    fn wait_until_healthy(&mut self, version: &Version) -> Result<(), String> {
+    /// Waits until everything that can be asked is good, and answers whether something showed that the version works.
+    fn wait_until_healthy(&mut self, version: &Version) -> Result<bool, String> {
         let limit = self.stack.settings.health.wait.0;
         self.person.show(&format!(
             "\nWaiting until {version} is healthy, at most {}.",
@@ -394,9 +438,17 @@ impl<'a> Change<'a> {
         let mut good_since: Option<Duration> = None;
         loop {
             let begin = self.machine.now();
-            let problem = self.problem(version);
+            let (problem, proof) = self.seen(version);
             match (&problem, good_since) {
-                (None, Some(since)) if waited.saturating_sub(since) >= STEADY => return Ok(()),
+                (None, Some(since)) if waited.saturating_sub(since) >= STEADY => {
+                    self.person.show(&match &proof {
+                        Some(proof) => format!("\nVerified that {version} works: {proof}."),
+                        None => format!(
+                            "\nNOT verified that {version} works, only that it runs: {UNPROVEN}."
+                        ),
+                    });
+                    return Ok(proof.is_some());
+                }
                 (None, None) => good_since = Some(waited),
                 (None, Some(_)) => {}
                 (Some(_), _) => good_since = None,
@@ -411,8 +463,9 @@ impl<'a> Change<'a> {
         }
     }
 
-    /// The first thing that is not good yet. What cannot be checked does not hold up an update.
-    fn problem(&self, version: &Version) -> Option<String> {
+    /// The first thing that is not good yet, and what shows that the version works. What cannot be checked holds
+    /// up only a change that needs that proof.
+    fn seen(&self, version: &Version) -> (Option<String>, Option<String>) {
         let (services, findings) = status::running(self.stack, self.machine, &self.settings);
         let service = services
             .iter()
@@ -431,9 +484,15 @@ impl<'a> Change<'a> {
         let runs = services
             .iter()
             .any(|service| service.state == "running" && service.version.contains(&version));
-        service
+        let proof = status::proof(&services, &findings, &version);
+        let problem = service
             .or(finding)
             .or_else(|| (!runs).then(|| format!("no service runs version {version}")))
+            .or_else(|| {
+                (self.must_prove && proof.is_none())
+                    .then(|| "it runs, and nothing shows that it works".to_owned())
+            });
+        (problem, proof)
     }
 
     /// The images on this machine must be the reviewed ones. One that is not is fetched once more, as no
@@ -554,6 +613,7 @@ pub fn update_to(
     }
 
     ready(&check::run(stack, machine), change.person)?;
+    change.need_proof(&release)?;
     change.person.show(&format!(
         "\n{}, {}: from {from} to {to}.",
         stack.name, stack.environment
@@ -616,10 +676,11 @@ pub fn update_to(
         .steps(&steps.migrate, to)
         .and_then(|()| change.steps(&steps.after_migrate, to))
         .and_then(|()| change.wait_until_healthy(to));
-    if let Err(reason) = result {
-        return Err(stuck(&change, &from, &reason)?);
-    }
-    change.finish(Ending::Succeeded, "")?;
+    let proven = match result {
+        Ok(proven) => proven,
+        Err(reason) => return Err(stuck(&change, &from, &reason)?),
+    };
+    change.succeed(proven)?;
     change.person.show(&format!("\n{to} runs."));
     // Only now, with the new version running: the backup of this update was made and verified
     // above, and it is the one that going back puts back, so it stays whatever was chosen.
@@ -676,6 +737,7 @@ pub fn install_of(
         }
     }
     ready(&check::run(stack, machine), change.person)?;
+    change.need_proof(&release)?;
     change.person.show(&format!(
         "\n{}, {}: first start of {version}.",
         stack.name, stack.environment
@@ -703,13 +765,16 @@ pub fn install_of(
         .and_then(|()| change.expect(release.expected))
         .and_then(|()| change.steps(steps, version))
         .and_then(|()| change.wait_until_healthy(version));
-    if let Err(reason) = result {
-        change.finish(Ending::Failed, &reason)?;
-        return Err(UpdateError::Failed(format!(
-            "{reason}\n\nThe first start did not finish. Fix the cause and run it again."
-        )));
-    }
-    change.finish(Ending::Succeeded, "")?;
+    let proven = match result {
+        Ok(proven) => proven,
+        Err(reason) => {
+            change.finish(Ending::Failed, &reason)?;
+            return Err(UpdateError::Failed(format!(
+                "{reason}\n\nThe first start did not finish. Fix the cause and run it again."
+            )));
+        }
+    };
+    change.succeed(proven)?;
     change.person.show(&format!("\n{version} runs."));
     Ok(())
 }
@@ -742,7 +807,7 @@ fn restore(
         "\n{reason}\n\nThe database was not changed. Starting {from} again."
     ));
     match change.go_back(from) {
-        Ok(()) => {
+        Ok(_) => {
             change.finish(Ending::Restored, &reason)?;
             Ok(UpdateError::Restored {
                 reason,
@@ -951,13 +1016,16 @@ pub fn rollback(
         // The steps that made the backup know how to put it back, so the files change only after them.
         .and_then(|()| change.steps(steps, &to))
         .and_then(|()| change.go_back(&to));
-    if let Err(reason) = result {
-        change.finish(Ending::Failed, &reason)?;
-        return Err(UpdateError::Failed(format!(
-            "{reason}\n\nGoing back did not finish. Fix the cause and run `orcargo rollback` again."
-        )));
-    }
-    change.finish(Ending::Succeeded, "")?;
+    let proven = match result {
+        Ok(proven) => proven,
+        Err(reason) => {
+            change.finish(Ending::Failed, &reason)?;
+            return Err(UpdateError::Failed(format!(
+                "{reason}\n\nGoing back did not finish. Fix the cause and run `orcargo rollback` again."
+            )));
+        }
+    };
+    change.succeed(proven)?;
     change.person.show(&format!("\n{to} runs."));
     Ok(())
 }

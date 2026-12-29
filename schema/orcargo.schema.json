@@ -66,6 +66,10 @@
       "properties": {
         "url": { "description": "An address that answers with a success code.", "type": "string", "pattern": "^https?://" },
         "command": { "description": "A command that succeeds while the application works.", "type": "string" },
+        "required": {
+          "description": "Whether a change of the version must prove that the application works. By default one that `deploy` sent must.",
+          "type": "boolean"
+        },
         "wait": { "description": "How long a new version may take to become healthy.", "$ref": "#/definitions/length" },
         "certificate": { "$ref": "#/definitions/certificate" }
       }

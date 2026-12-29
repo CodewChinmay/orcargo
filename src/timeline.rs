@@ -135,6 +135,8 @@ pub struct Entry {
     pub finished: Option<u64>,
     /// How it ended.
     pub ending: Ending,
+    /// Whether something showed that the version works; nothing when it failed or that is not known.
+    pub proven: Option<bool>,
     /// What went wrong, or what this machine saw go wrong.
     pub message: Option<ProgramText>,
     /// Who asked for it.
@@ -535,6 +537,7 @@ fn of_attempt(attempt: &Attempt, job: Option<&Job>, open: Ending) -> Entry {
         started: attempt.started,
         finished: attempt.finished,
         ending,
+        proven: attempt.proven,
         message: own.or(seen_here).cloned(),
         by: job
             .and_then(|job| job.by.clone())
@@ -555,6 +558,7 @@ fn of_job(job: &Job) -> Entry {
         started: job.started,
         finished: job.finished,
         ending,
+        proven: None,
         message: job.problem.clone(),
         by: job.by.clone(),
         origin: origin_of(job),
@@ -583,6 +587,7 @@ fn beside(
             Some(false) => Ending::Failed,
             None => open,
         },
+        proven: None,
         message: None,
         by,
         origin: Origin::Server,
@@ -985,7 +990,14 @@ impl Entry {
     fn write(&self, text: &mut String, color: bool) {
         let indent = "        ";
         let (outcome, ending) = match self.ending {
-            Ending::Succeeded => (Outcome::Ok, "succeeded"),
+            Ending::Succeeded => match self.proven {
+                Some(true) => (Outcome::Ok, "succeeded, and its health was verified"),
+                Some(false) => (
+                    Outcome::Unknown,
+                    "succeeded, but its health was not verified",
+                ),
+                None => (Outcome::Ok, "succeeded"),
+            },
             Ending::Restored => (Outcome::Warn, "failed, and the version before runs again"),
             Ending::Failed => (Outcome::Fail, "failed"),
             Ending::Stopped => (Outcome::Warn, "stopped before the server began"),

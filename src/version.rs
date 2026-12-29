@@ -70,6 +70,19 @@ fn split(value: &str) -> Option<(&str, &str)> {
     }
 }
 
+/// Whether the tag of an image, or a whole image name, holds this version and not only one that looks like a
+/// part of it: `17.1` does not hold `7.1`.
+pub(crate) fn is_in(version: &str, text: &str) -> bool {
+    let part = |c: char| c.is_ascii_digit() || c == '.';
+    text.match_indices(version).any(|(at, _)| {
+        let (before, rest) = text.split_at(at);
+        !before.ends_with(part)
+            && !rest
+                .strip_prefix(version)
+                .is_some_and(|after| after.starts_with(part))
+    })
+}
+
 /// The version the env file names.
 ///
 /// # Errors
@@ -127,6 +140,22 @@ pub fn with(text: &str, name: &str, version: &Version) -> Result<String, Version
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_version_in_an_image_is_not_a_part_of_another_one() {
+        for text in [
+            "7.1",
+            "shop:7.1",
+            "shop:v7.1",
+            "shop:7.1-alpine",
+            "17.1 shop:7.1",
+        ] {
+            assert!(is_in("7.1", text), "{text}");
+        }
+        for text in ["db:17.1", "db:7.10", "db:7.1.2", "db:2.7.1", ""] {
+            assert!(!is_in("7.1", text), "{text}");
+        }
+    }
 
     fn version(text: &str) -> Version {
         text.parse().unwrap()

@@ -24,14 +24,15 @@ case "$*" in
   "ps "*|"inspect "*) exit 1 ;;
   compose*" ps "*json*)
     runs=$(cat "$state/runs" 2>/dev/null)
-    [ -z "$runs" ] || printf '{"Name":"shop-app-1","Service":"app","Image":"shop:%s","State":"running"}\n' "$runs"
+    [ -z "$runs" ] || printf '{"Name":"shop-app-1","Service":"app","Image":"shop:%s","State":"running","Health":"healthy"}\n' "$runs"
     [ ! -e "$state/worker" ] || echo '{"Name":"shop-worker-1","Service":"worker","Image":"worker","State":"running"}' ;;
   "stop shop-worker-1") ;;
   "rm shop-worker-1") rm "$state/worker" ;;
   compose*"config --format json")
     if grep -q broken "$file"; then echo 'the Compose file is broken' >&2; exit 1; fi
     worker=; if grep -q three "$file"; then worker=',"worker":{"image":"worker"}'; fi
-    printf '{"name":"shop","services":{"app":{"image":"shop:%s"}%s}}\n' "$version" "$worker" ;;
+    asks=',"healthcheck":{"test":["CMD","ok"]}'; if grep -q unasked "$file"; then asks=; fi
+    printf '{"name":"shop","services":{"app":{"image":"shop:%s"%s}%s}}\n' "$version" "$asks" "$worker" ;;
   compose*" up"*)
     printf '%s' "$version" > "$state/runs"
     if grep -q three "$file"; then : > "$state/worker"; fi
@@ -197,6 +198,16 @@ fn a_release_that_cannot_begin_leaves_every_file_as_it_was() {
     world.put("repo/added", "new");
     world.tag("1.1.0");
     unchanged(&world, &world.deploy("1.1.0"), "The files from before");
+
+    // No service says how it is, and that is seen only on the server.
+    world.write_release("true", "true", "unasked");
+    world.tag("1.1.1");
+    let output = world.deploy("1.1.1");
+    unchanged(
+        &world,
+        &output,
+        "nothing could show that the application works",
+    );
 
     // A field that only a newer Orcargo knows, so the server must refuse it.
     world.write_release("true", "true", "two");

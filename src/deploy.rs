@@ -19,7 +19,7 @@ use crate::release::source::Source;
 use crate::release::{Review, Steps, Target};
 use crate::report::{Finding, Outcome};
 use crate::settings::Settings;
-use crate::update::Person;
+use crate::update::{Person, UNPROVEN};
 use crate::version::{self, Version};
 
 /// The last line of the log on the server, followed by the exit code.
@@ -174,6 +174,39 @@ pub(crate) const ALIVE: &str = r#"alive() {
   else ps -ww -p "$pid" -o args= 2>/dev/null | grep -q "$2"; fi
 }
 "#;
+
+/// The finding about what will show that the new version works.
+const PROOF: &str = "health proof";
+
+/// Whether the server will be able to tell that the new version works, and not only runs.
+fn proof_finding(
+    settings: &Environment,
+    source: Result<&Source, &'static str>,
+    overridden: bool,
+) -> Finding {
+    let new = |outcome, detail: &str| Finding::new(PROOF, outcome, detail);
+    let health = &settings.health;
+    if health.url.is_some() || health.command.is_some() {
+        return new(Outcome::Ok, "the application itself is asked");
+    }
+    let setting = settings.version_setting.as_deref().unwrap_or_default();
+    let checked = source.map(|source| source.checks_the_version(setting));
+    match (checked, health.required) {
+        (Ok(Some(true)), _) => new(Outcome::Ok, "a service with the version has a check of its own"),
+        (_, Some(false)) => new(
+            Outcome::Warn,
+            "it may only run and not work: `health.required` is false",
+        ),
+        (Ok(Some(false)), _) if !overridden => new(
+            Outcome::Fail,
+            &format!("nothing could show that the application works: {UNPROVEN}; or set `health.required: false`"),
+        ),
+        _ => new(
+            Outcome::Unknown,
+            "whether a service has a check of its own cannot be read here; the server looks before it begins",
+        ),
+    }
+}
 
 fn environment_of<'a>(config: &'a config::Config, name: &str) -> Option<&'a Environment> {
     config
@@ -471,6 +504,7 @@ impl<'a> Server<'a> {
                 Some(_) => Finding::new(WHOLE_RELEASE, Outcome::Ok, "the files change all at once"),
                 None => Finding::new(WHOLE_RELEASE, Outcome::Warn, TOO_OLD),
             },
+            proof_finding(settings, read, look.fact("override").is_some()),
             match (look.fact("deploy"), look.fact("lock")) {
                 (Some(_), _) => Finding::new("other changes", Outcome::Fail, EARLIER),
                 (None, Some("held")) => Finding::new("other changes", Outcome::Fail, HELD),
@@ -623,6 +657,11 @@ impl<'a> Server<'a> {
             if review.findings.iter().any(|finding| finding.detail == busy) {
                 return Err(DeployError::Busy(busy));
             }
+        }
+        // A person may go on past another finding, but not past a deployment that nothing can prove.
+        let proof = |finding: &&Finding| finding.label == PROOF && finding.outcome == Outcome::Fail;
+        if let Some(unproven) = review.findings.iter().find(proof) {
+            return Err(DeployError::NotReady(unproven.detail.to_string()));
         }
         match review.failure() {
             Some(wrong) if plan.unattended || plan.approved.is_some() => {
