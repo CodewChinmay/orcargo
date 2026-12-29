@@ -43,6 +43,9 @@ pub struct Finding {
     /// The moment that it is about, such as that of the last backup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<u64>,
+    /// Nothing is set that could tell. That is no question that went without an answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_check: bool,
 }
 
 impl Finding {
@@ -53,6 +56,15 @@ impl Finding {
             outcome,
             detail: detail.into().into(),
             time: None,
+            no_check: false,
+        }
+    }
+
+    /// Something that nothing is set for, so it cannot be known.
+    pub fn no_check(label: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            no_check: true,
+            ..Self::new(label, Outcome::Unknown, detail)
         }
     }
 }
