@@ -77,6 +77,8 @@ pub struct Found {
     pub services: Vec<String>,
     /// Those that open a port of the machine.
     pub with_ports: Vec<String>,
+    /// Those whose service has no `healthcheck` in the Compose file.
+    pub without_healthcheck: Vec<String>,
 }
 
 /// What [`run`] did.
@@ -114,6 +116,23 @@ impl Written {
         }
         for line in &self.left_out {
             let _: std::fmt::Result = writeln!(text, "  left out {line}");
+        }
+        let mut without: Vec<&str> = self
+            .found
+            .iter()
+            .flat_map(|found| found.without_healthcheck.iter().map(String::as_str))
+            .collect();
+        without.sort_unstable();
+        without.dedup();
+        if !without.is_empty() {
+            let _: std::fmt::Result = writeln!(
+                text,
+                "\nNo health check in the Compose file: {}. Such a service shows as `no check` in \
+                 `orcargo status`, and an update cannot tell whether it really works. A `healthcheck` \
+                 in the Compose file lets an update tell. An image may bring its own; the Compose \
+                 file does not show it.",
+                without.join(", ")
+            );
         }
         text.push_str(
             "\nA Compose file cannot tell these, so they are only commented examples in the file: the health\n\
@@ -278,6 +297,12 @@ fn look(
             .services
             .iter()
             .filter(|(_, service)| !service.ports.is_empty())
+            .map(|(name, _)| name.clone())
+            .collect(),
+        without_healthcheck: project
+            .services
+            .iter()
+            .filter(|(_, service)| !service.has_healthcheck())
             .map(|(name, _)| name.clone())
             .collect(),
         services: project.services.into_keys().collect(),
