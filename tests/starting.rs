@@ -15,10 +15,12 @@ use orcargo::machine::{Machine, Output, RunError};
 const FOLDER: &str = "/srv/shop";
 const PROJECT: &str = r#"{"name":"secretname","services":{
     "app":{"ports":[{"published":"18080"}],"environment":{"PASSWORD":"topsecret"}},
-    "db":{}}}"#;
+    "db":{"healthcheck":{"test":["CMD-SHELL","true"]}}}}"#;
 
 struct Folder {
     files: RefCell<BTreeMap<PathBuf, String>>,
+    /// What Compose answers for a file it reads.
+    project: &'static str,
     /// Compose files that Compose refuses, with its message.
     refuses: Vec<(&'static str, &'static str)>,
     commands: RefCell<Vec<String>>,
@@ -39,9 +41,15 @@ impl Folder {
             .collect();
         Self {
             files: RefCell::new(files),
+            project: PROJECT,
             refuses: Vec::new(),
             commands: RefCell::new(Vec::new()),
         }
+    }
+
+    fn answering(mut self, project: &'static str) -> Self {
+        self.project = project;
+        self
     }
 
     fn settings(&self) -> Option<String> {
@@ -73,7 +81,7 @@ impl Machine for Folder {
             },
             None => Output {
                 success: true,
-                stdout: PROJECT.to_owned(),
+                stdout: self.project.to_owned(),
                 stderr: String::new(),
             },
         })
@@ -176,6 +184,43 @@ fn writes_a_file_that_orcargo_accepts_and_copies_no_value() {
         assert!(!text.contains(secret), "{text}");
         assert!(!written.text().contains(secret), "{}", written.text());
     }
+}
+
+#[test]
+fn services_without_a_health_check_in_the_compose_file_are_named_with_why_one_helps() {
+    let folder = Folder::with(&["compose.yaml"]);
+    let written = folder.run_init().unwrap();
+    let told = written.text();
+    let line = told
+        .lines()
+        .find(|line| line.starts_with("No health check in the Compose file"))
+        .unwrap_or_else(|| panic!("no line about health checks: {told}"));
+    assert!(
+        line.starts_with("No health check in the Compose file: app."),
+        "{line}"
+    );
+    assert!(!line.contains("db"), "{line}");
+    assert!(line.contains("`healthcheck`"), "{line}");
+    assert!(line.contains("`no check`"), "{line}");
+}
+
+#[test]
+fn a_disabled_health_check_counts_as_none_and_all_checked_says_nothing() {
+    const DISABLED: &str = r#"{"name":"shop","services":{
+        "app":{"healthcheck":{"disable":true}},
+        "db":{"healthcheck":{"test":["CMD","true"]}}}}"#;
+    const ALL: &str = r#"{"name":"shop","services":{
+        "app":{"healthcheck":{"test":["CMD","true"]}}}}"#;
+    let folder = Folder::with(&["compose.yaml"]).answering(DISABLED);
+    let told = folder.run_init().unwrap().text();
+    assert!(
+        told.contains("No health check in the Compose file: app."),
+        "{told}"
+    );
+
+    let folder = Folder::with(&["compose.yaml"]).answering(ALL);
+    let told = folder.run_init().unwrap().text();
+    assert!(!told.contains("health check"), "{told}");
 }
 
 #[test]
