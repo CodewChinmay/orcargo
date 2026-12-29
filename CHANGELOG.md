@@ -34,6 +34,15 @@ break something, and says so here.
 - A panel that stops answering is noticed within seconds: the page says that it may be out of date, and its buttons go off.
 - Every time on the page is in the time of your computer, on 24 hours; point at it for UTC.
 - When Start and Restart are off after an unfinished update, the page says why.
+- On a tablet, at 200% zoom and on a phone on its side the menu is a bar at the foot, so the screen has the whole width.
+- A viewer sees how full the disk is and when the last backup was made. What is kept from a viewer reads "The details are for
+  operators." instead of "an operator can read why", also in the answers of the API.
+- A mistake in a settings file is one line in the list, such as "orcargo.yaml, line 6: unknown field"; the page of the stack shows
+  the lines around it, and the command that checks the file.
+- With the keyboard: "Skip to content" is the first stop, the open menu keeps the keyboard and the finger, and a long report can be
+  scrolled. Copy buttons are named by the words on them. No text is under 12 px, and no link or button under 24 px.
+- A screen that your role may not see has a heading and a way on. A shared panel offers no "Open Workspace", and its commands can
+  be filled in with the environments of its stacks. Only admins and owners can choose "People and sign-ins" in the activity.
 - The text of a stack in the list and of a service stays readable on a tablet and in a half-width window.
 
 **Deployments**

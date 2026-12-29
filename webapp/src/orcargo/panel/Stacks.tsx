@@ -6,12 +6,13 @@ import { api, type Stack, send } from "../api";
 import { JobWindow } from "../JobWindow";
 import s from "../page.module.css";
 import { Button, Mark, PageHead, State } from "../parts";
-import { running, type Standing, standing, wrong } from "../report";
+import { faultOf, running, type Standing, standing, wrong } from "../report";
 import { EVERY, StackView } from "../StackView";
 import { type Look, useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { AddressLink } from "./AddressLinks";
 import { BackupsKept } from "./BackupsKept";
+import { CopyCommand, shellArgument } from "./Commands";
 import type { Observations } from "./environment/observations";
 import { Field, Problem, useSending } from "./fields";
 import { go, type Route } from "./route";
@@ -414,7 +415,7 @@ function StackRow({
           {stack.name} <span className={s.quiet}>{stack.environment}</span>
         </a>
         {unusable ? (
-          <span className={`${s.quiet} ${s.why}`}>{stack.problem}</span>
+          <span className={s.quiet}>{faultOf(stack.problem ?? "").short}</span>
         ) : (
           <>
             <span className={s.quiet}>{old ? status.problem : report ? wrong(report) : null}</span>
@@ -588,6 +589,27 @@ function RemoveApp({ stack }: { stack: Stack }) {
   );
 }
 
+/** Why a stack cannot be used: one line, and behind it the lines of the settings file that it is about. */
+function Fault({ text, environment }: { text: string; environment: string }) {
+  const { short, rest } = faultOf(text);
+  return (
+    <div className={s.said}>
+      <p className={s.why}>{short}</p>
+      {rest ? (
+        <>
+          <details className={s.fault}>
+            <summary>Details</summary>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard must be able to scroll it */}
+            <pre tabIndex={0}>{rest}</pre>
+          </details>
+          <p>After a change, check the file in the folder of the stack:</p>
+          <CopyCommand command={`orcargo config -e ${shellArgument(environment)}`} />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 /** One stack, with everything that the role of the person allows. */
 export function StackPage({
   me,
@@ -652,7 +674,7 @@ export function StackPage({
         </>
       ) : stack.problem ? (
         <Callout tone="bad" title="This stack cannot be used" role="alert">
-          <span className={s.why}>{stack.problem}</span>
+          <Fault text={stack.problem} environment={stack.environment} />
         </Callout>
       ) : (
         <StackView

@@ -4,7 +4,7 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { problemOf, Refused, send } from "../api";
 import s from "../page.module.css";
-import { Button, moment, PageHead, State, When } from "../parts";
+import { Button, bytes, moment, PageHead, State, When } from "../parts";
 import { HIDDEN } from "../report";
 import { useLook } from "../useLook";
 import { atLeast } from "./session";
@@ -69,18 +69,6 @@ const WHILE_LOOKING = 4_000;
 const OTHERWISE = 30_000;
 /** How many unused images are shown before the person asks for all. */
 const FIRST = 12;
-
-/**
- * A size as a person reads it, cut and not rounded up, as `orcargo disk` prints it. What is not known is said so
- * and never shown as zero.
- */
-export function bytes(size: number | null | undefined): string {
-  if (size === null || size === undefined) return "not known";
-  if (size < 1000) return `${size} B`;
-  if (size < 1_000_000) return `${Math.floor(size / 1000)} kB`;
-  if (size < 1_000_000_000) return `${Math.floor(size / 1_000_000)} MB`;
-  return `${(Math.floor(size / 100_000_000) / 10).toFixed(1)} GB`;
-}
 
 const number = (value: number | null) => (value === null ? "not known" : String(value));
 
@@ -413,7 +401,7 @@ function Answer({ answer, old }: { answer: Looked; old: boolean }) {
 /** Why a part is not known, for who may read the words of a program. */
 function Why({ text }: { text: string | null }) {
   if (!text) return null;
-  return <p className={`${s.quiet} ${s.why}`}>{text === HIDDEN ? `Why: ${HIDDEN}.` : text}</p>;
+  return <p className={`${s.quiet} ${s.why}`}>{text}</p>;
 }
 
 /** The images that no container uses, each by itself: their sizes do not add up. */

@@ -3,11 +3,10 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { send } from "../api";
 import s from "../page.module.css";
-import { Button } from "../parts";
+import { Button, bytes } from "../parts";
 import { EVERY } from "../StackView";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
-import { bytes } from "./Disk";
 import type { Role } from "./session";
 
 /** The archives in the backup folder of a catalogue app. A number that is null could not be read. */

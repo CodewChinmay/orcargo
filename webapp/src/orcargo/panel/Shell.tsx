@@ -15,7 +15,7 @@ import { Callout } from "@/components/page/Callout";
 import { api, send } from "../api";
 import { Logo } from "../Logo";
 import s from "../page.module.css";
-import { Button } from "../parts";
+import { Button, PageHead } from "../parts";
 import { type Look, useLook } from "../useLook";
 import { Account } from "./Account";
 import { Activity } from "./Activity";
@@ -23,7 +23,7 @@ import { Addresses } from "./Addresses";
 import { Commands } from "./Commands";
 import { Disk } from "./Disk";
 import { EnvironmentPage } from "./environment/EnvironmentPage";
-import { useObservations } from "./environment/observations";
+import { useNarrow, useObservations } from "./environment/observations";
 import type { SignOut } from "./Panel";
 import { People } from "./People";
 import { Problems } from "./Problems";
@@ -36,6 +36,9 @@ import type { Workspace } from "./Workspace";
 
 /** How often the page looks at the list of stacks and at what the alerts see. */
 export const LIST_EVERY = 30_000;
+
+/** Up to this width the menu is a bar at the foot; the same number is in page.module.css. */
+const BAR = 959;
 
 const TITLES: Record<Route["screen"], string> = {
   stacks: "Stacks",
@@ -65,7 +68,9 @@ export function Shell({
   onSignOut: SignOut;
 }) {
   const route = useRoute();
-  const [menu, setMenu] = useState(false);
+  const [opened, setMenu] = useState(false);
+  // On a wide screen all of the menu is beside the screen, and nothing opens.
+  const menu = useNarrow(BAR) && opened;
   const listed = useLook(api.stacks, LIST_EVERY);
   const workspace = useLook(() => send<Workspace | null>("workspace", "GET"), LIST_EVERY);
   const watched = useLook(() => send<Watch[]>("problems", "GET"), LIST_EVERY);
@@ -145,16 +150,35 @@ export function Shell({
       // What had the keyboard is hidden now, so its button takes it back.
       document.querySelector<HTMLElement>('[aria-controls="menu"]')?.focus();
     };
+    // The screen behind it takes nothing while it is open; a press there puts it away.
+    const beside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest("nav"))) setMenu(false);
+    };
     document.addEventListener("keydown", away);
-    return () => document.removeEventListener("keydown", away);
+    document.addEventListener("pointerdown", beside);
+    return () => {
+      document.removeEventListener("keydown", away);
+      document.removeEventListener("pointerdown", beside);
+    };
   }, [menu]);
 
   let screen: ReactNode;
   if ((route.screen === "people" || route.screen === "settings") && !admin) {
     screen = (
-      <Callout title="Your role does not allow this" role="alert">
-        People and settings are for admins and owners.
-      </Callout>
+      <>
+        <PageHead title={TITLES[route.screen]} />
+        <Callout
+          title="Your role does not allow this"
+          role="alert"
+          action={
+            <a className={s.link} href="#/stacks">
+              Go to Stacks
+            </a>
+          }
+        >
+          {TITLES[route.screen]} is for admins and owners. Your role is {me.role}.
+        </Callout>
+      </>
     );
   } else if (route.screen === "stack") {
     screen = (
@@ -176,7 +200,14 @@ export function Shell({
     screen = <Disk me={me} />;
   } else if (route.screen === "commands") {
     screen = (
-      <Commands environments={workspace.seen?.value?.environments.map((one) => one.name) ?? []} />
+      <Commands
+        environments={
+          workspace.seen?.value?.environments.map((one) => one.name) ?? [
+            ...new Set(stacks.seen?.value.map((one) => one.environment)),
+          ]
+        }
+        workspace={Boolean(workspace.seen?.value)}
+      />
     );
   } else if (route.screen === "activity") {
     screen = <Activity me={me} first={news} />;
@@ -248,7 +279,7 @@ export function Shell({
           href={`#/${one}`}
           className={s.item}
           aria-current={one === here ? "page" : undefined}
-          // The name stays short; how the place stands is said after it.
+          // The name stays short, as a menu is read as a whole; how the place stands is said after it.
           aria-labelledby={`place-${one}`}
           aria-describedby={said ? `says-${one}` : undefined}
           data-alarm={(isWork(one) && alarm[one]) || undefined}
@@ -281,6 +312,10 @@ export function Shell({
 
   return (
     <div className={s.shell}>
+      {/* No link: the part of the address after # says which screen is open. */}
+      <button type="button" className={s.skip} inert={menu} onClick={() => main.current?.focus()}>
+        Skip to content
+      </button>
       <header className={s.side}>
         <p className={s.brand}>
           <Logo />
@@ -318,7 +353,7 @@ export function Shell({
           </div>
         </nav>
       </header>
-      <main ref={main} className={s.content} tabIndex={-1}>
+      <main ref={main} className={s.content} tabIndex={-1} inert={menu}>
         {screen}
       </main>
     </div>

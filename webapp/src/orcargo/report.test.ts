@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { type Finding, type Report, type Service, standing, summary, wrong } from "./report";
+import {
+  type Finding,
+  faultOf,
+  type Report,
+  type Service,
+  standing,
+  summary,
+  wrong,
+} from "./report";
 
 const service = (name: string, health: string, outcome: Service["outcome"]): Service => ({
   service: name,
@@ -20,6 +28,22 @@ const report = (services: Service[], findings: Finding[], outcome: Report["outco
 const good = service("app", "healthy", "ok");
 const unasked = service("db", "no check", "unknown");
 const noBackup: Finding = { label: "backup", outcome: "unknown", detail: "none", no_check: true };
+
+describe("what is wrong", () => {
+  it("is said of one and of many", () => {
+    const bad = (label: string): Finding => ({ label, outcome: "fail", detail: "" });
+    expect(wrong(report([], [bad("services"), bad("backup")], "fail"))).toBe(
+      "services need fixing, backup needs fixing",
+    );
+  });
+
+  it("is one line when it is not about a settings file", () => {
+    expect(faultOf("the folder is not there")).toEqual({
+      short: "the folder is not there",
+      rest: null,
+    });
+  });
+});
 
 describe("a stack where nothing is wrong", () => {
   it("runs, when all that is not known is what nothing is set for", () => {

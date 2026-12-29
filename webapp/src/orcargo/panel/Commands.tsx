@@ -126,6 +126,7 @@ const groups: { title: string; commands: Command[] }[] = [
 export function CopyCommand({ command }: { command: string }) {
   const [state, setState] = useState<"ready" | "copied" | "failed">("ready");
   const template = /<[^>]+>/.test(command);
+  const words = state === "copied" ? "Copied" : template ? "Copy template" : "Copy";
   async function copy() {
     try {
       await navigator.clipboard.writeText(command);
@@ -137,9 +138,9 @@ export function CopyCommand({ command }: { command: string }) {
   return (
     <div className={s.commandLine}>
       <code>{command}</code>
-      <Button onClick={() => void copy()} aria-label={`Copy ${command}`}>
+      <Button onClick={() => void copy()} aria-label={`${words}: ${command}`}>
         <IconCopy size={15} aria-hidden />
-        {state === "copied" ? "Copied" : template ? "Copy template" : "Copy"}
+        {words}
       </Button>
       <span role="status" className={state === "failed" ? s.quiet : s.hidden}>
         {state === "failed"
@@ -155,7 +156,15 @@ export function CopyCommand({ command }: { command: string }) {
 export const shellArgument = (value: string) =>
   /^[a-z0-9_.-]+$/i.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 
-export function Commands({ environments }: { environments: string[] }) {
+export function Commands({
+  environments,
+  workspace,
+}: {
+  /** Those of the workspace, else those of the stacks of the list. */
+  environments: string[];
+  /** Whether the panel has a workspace to open: a shared one has none. */
+  workspace: boolean;
+}) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
   const environment = environments.includes(selected) ? selected : "";
@@ -206,7 +215,9 @@ export function Commands({ environments }: { environments: string[] }) {
                     command={`orcargo ${environment ? run.replace("<environment>", () => shellArgument(environment)) : run}`.trimEnd()}
                   />
                   <p>{purpose}</p>
-                  {screen ? <a href={`#/${screen}`}>Open {panel}</a> : null}
+                  {screen && (workspace || panel !== "Workspace") ? (
+                    <a href={`#/${screen}`}>Open {panel}</a>
+                  ) : null}
                 </li>
               ))}
             </ul>

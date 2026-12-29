@@ -13,7 +13,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { type DeskTone, ToneChip } from "@/components/desk/ToneChip";
 import type { Stage, StageState } from "./flow";
 import s from "./page.module.css";
-import { OUTCOMES, type Standing } from "./report";
+import { type Finding, HIDDEN, OUTCOMES, type Standing } from "./report";
 
 const SHAPES = {
   good: IconCheck,
@@ -177,7 +177,18 @@ export function Window({
   footer?: ReactNode;
 }) {
   const box = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const label = useId();
+  // A body that scrolls and holds no control could not be read to its end with the keyboard.
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    if (!body.current || typeof ResizeObserver === "undefined") return;
+    const { current } = body;
+    // Its own size changes with its content, until it is as high as the window allows.
+    const watch = new ResizeObserver(() => setScrolls(current.scrollHeight > current.clientHeight));
+    watch.observe(current);
+    return () => watch.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const dialog = box.current;
     // The row that the window was opened from: its button may be another one when the window closes.
@@ -216,7 +227,13 @@ export function Window({
           Close
         </Button>
       </div>
-      <div className={s.windowBody}>{children}</div>
+      <div
+        ref={body}
+        className={s.windowBody}
+        {...(scrolls ? { role: "region", "aria-labelledby": label, tabIndex: 0 } : {})}
+      >
+        {children}
+      </div>
       {footer ? <div className={s.windowFoot}>{footer}</div> : null}
     </dialog>
   );
@@ -308,6 +325,40 @@ export function Sentence({ children }: { children: string }) {
       part
     ),
   );
+}
+
+/**
+ * A size as a person reads it, cut and not rounded up, as `orcargo disk` prints it. What is not known is said so
+ * and never shown as zero.
+ */
+export function bytes(size: number | null | undefined): string {
+  if (size === null || size === undefined) return "not known";
+  if (size < 1000) return `${size} B`;
+  if (size < 1_000_000) return `${Math.floor(size / 1000)} kB`;
+  if (size < 1_000_000_000) return `${Math.floor(size / 1_000_000)} MB`;
+  return `${(Math.floor(size / 100_000_000) / 10).toFixed(1)} GB`;
+}
+
+/** What a finding says. For who may only look its text is left out, and its own numbers are said instead. */
+export function Detail({
+  one,
+  say,
+}: {
+  one: Finding;
+  /** Gives the text, or null when that was said already. */
+  say: (text: string, bad: boolean) => string | null;
+}) {
+  if (one.detail === HIDDEN) {
+    if (one.disk) return `${one.disk.used_percent}% used, ${bytes(one.disk.free)} free`;
+    if (one.time !== undefined) {
+      return (
+        <>
+          The last one is from <When at={one.time} />
+        </>
+      );
+    }
+  }
+  return <Sentence>{say(one.detail, one.outcome !== "ok") ?? ""}</Sentence>;
 }
 
 /** Something to take away from the page, with a button that copies it. */

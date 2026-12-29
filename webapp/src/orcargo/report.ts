@@ -20,6 +20,10 @@ export interface Finding {
   label: string;
   outcome: Outcome;
   detail: string;
+  /** The moment it is about, such as that of the last backup. */
+  time?: number;
+  /** How full the disk is, in a finding about one. */
+  disk?: { used_percent: number; free: number };
   /** Nothing is set that could tell; left out when something is. */
   no_check?: boolean;
 }
@@ -77,7 +81,7 @@ function unset(report: Report): string | null {
 }
 
 /** What the server writes in place of the text of a program, for who may only look. */
-export const HIDDEN = "an operator can read why";
+export const HIDDEN = "The details are for operators.";
 
 /**
  * For one card: its texts, with the line in place of a hidden one only where something is not good, and only once.
@@ -89,6 +93,22 @@ export function hiddenOnce(): (text: string | null | undefined, bad: boolean) =>
     if (!bad || said) return null;
     said = true;
     return text;
+  };
+}
+
+/**
+ * Why a stack cannot be used, in one line. An error in its settings file comes with the lines around it: `rest` is
+ * all of that, to be shown with fixed letters where there is room.
+ */
+export function faultOf(text: string): { short: string; rest: string | null } {
+  const [first = "", ...more] = text.split("\n");
+  const [, file, line, what] =
+    /([^/\\]+) is not valid: error: line (\d+) column \d+: (.*?)(?:, expected one of .*)?$/.exec(
+      first,
+    ) ?? [];
+  return {
+    short: file ? `${file}, line ${line}: ${what}` : first,
+    rest: more.length > 0 ? text : null,
   };
 }
 
@@ -111,6 +131,9 @@ export function running(report: Report): string | null {
   return `${up} of ${meant.length} ${meant.length === 1 ? "service is running" : "services are running"}`;
 }
 
+/** The labels of findings that name more than one thing. */
+const MANY = new Set(["services", "settings", "backup archives", "other changes"]);
+
 /** What is not good, by name. */
 export function wrong(report: Report): string {
   if (!(report.services?.length || report.findings.length)) return "Nothing was checked.";
@@ -125,7 +148,10 @@ export function wrong(report: Report): string {
     });
   const findings = report.findings
     .filter((one) => bad(one.outcome))
-    .map((one) => `${one.label} ${one.outcome === "fail" ? "needs fixing" : "needs a look"}`);
+    .map((one) => {
+      const needs = MANY.has(one.label) ? "need" : "needs";
+      return `${one.label} ${needs} ${one.outcome === "fail" ? "fixing" : "a look"}`;
+    });
   const named = [...new Set([...services, ...findings])];
   const unknown = all(report).filter((one) => standingOf(one) === "unknown");
   const more = named.length > 3 ? [`and ${named.length - 3} more`] : [];

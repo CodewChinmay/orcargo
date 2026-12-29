@@ -25,7 +25,7 @@
   border-radius: var(--bb-r-xs);
   background: var(--bb-chip);
   font-family: var(--bb-mono);
-  font-size: 0.9em;
+  font-size: max(12px, 0.9em);
   overflow-wrap: anywhere;
 }
 
@@ -307,6 +307,18 @@ h1.brand {
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+/* High enough to be hit, without moving what is around it. */
+.stackLink {
+  display: inline-block;
+  margin-block: -3px;
+  padding-block: 3px;
+}
+.what > .alertLink {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 24px;
+}
 .stackLink .quiet {
   font-size: 14px;
   font-weight: 400;
@@ -323,6 +335,10 @@ h1.brand {
 /* The green of the base's chip is a little too light for small text on its light ground. */
 .state {
   display: inline-flex;
+}
+/* Twice, as the chip of the base has a size of its own. */
+.state.state > * {
+  font-size: 12px;
 }
 :root:not([data-mantine-color-scheme="dark"]) .state[data-tone="good"] > * {
   color: color-mix(in srgb, var(--bb-good) 82%, black);
@@ -367,7 +383,7 @@ h1.brand {
 }
 .mark {
   display: flex;
-  flex: 0 0 124px;
+  flex: 0 0 132px;
   padding-top: 1px;
 }
 .what {
@@ -1291,6 +1307,52 @@ h1.brand {
 .menuCell {
   display: none;
 }
+/* The first stop of the keyboard, seen only by who gets there. */
+.skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 30;
+  padding: 10px 16px;
+  border: 1px solid var(--bb-border-strong);
+  border-radius: var(--bb-r-ctl);
+  background: var(--bb-surface);
+  color: var(--bb-ink);
+  font: inherit;
+  font-weight: 550;
+}
+.skip:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.skip:focus {
+  outline: 2px solid var(--oc-accent);
+  outline-offset: 2px;
+}
+/* Lines of a file as they are: what points at a place in them must stand under it. */
+.fault {
+  align-self: stretch;
+}
+.fault summary {
+  min-height: 24px;
+  cursor: pointer;
+}
+.fault pre {
+  /* Its long lines scroll in it, and do not make the page wider. */
+  contain: inline-size;
+  max-height: 40vh;
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-sm);
+  background: var(--bb-surface);
+  font-size: 12.5px;
+}
 .item,
 .menuButton {
   box-sizing: border-box;
@@ -1588,16 +1650,6 @@ h1.brand {
 
 /* ── A narrow screen ─────────────────────────────────────────────────── */
 
-/* Beside the menu the buttons do not fit next to the title: how things stand is said before them. */
-@media (min-width: 720px) and (max-width: 999px) {
-  .pageHead[data-after] > .bar {
-    display: contents;
-  }
-  .pageHead[data-after] > .bar > .actions {
-    order: 1;
-    margin-top: 6px;
-  }
-}
 @media (max-width: 719px) {
   .page {
     padding: 20px 16px 48px;
@@ -1762,8 +1814,10 @@ h1.brand {
   .keyForm {
     padding: 24px 20px;
   }
-
-  /* The panel: the places of daily work stay under the thumb, the rest opens from "Menu". */
+}
+/* The panel: the places of daily work stay under the thumb, the rest opens from "Menu". A tablet and a page at 200% have
+   no room for a menu beside the screen either. Shell.tsx knows this width too. */
+@media (max-width: 959px) {
   .shell {
     flex-direction: column;
     align-items: stretch;
@@ -1824,7 +1878,7 @@ h1.brand {
   .work .itemName,
   .menuButton .itemName {
     justify-content: center;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 550;
   }
   /* Said to a screen reader still; too long to be read here. */
@@ -1843,7 +1897,7 @@ h1.brand {
     min-width: 18px;
     padding: 0 5px;
     border: 2px solid var(--bb-surface);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 16px;
   }
   /* With the rest of the menu open, that is where the person is: the place behind it does not look chosen. */
@@ -1870,6 +1924,12 @@ h1.brand {
     left: 8px;
     z-index: 19;
     display: flex;
+    /* On a wide one it opens over its button; on a low one it scrolls. */
+    box-sizing: border-box;
+    max-width: 400px;
+    max-height: calc(100dvh - 94px - env(safe-area-inset-bottom));
+    margin-left: auto;
+    overflow: auto;
     padding: 8px 8px 12px;
     border: 1px solid var(--bb-border);
     border-radius: var(--bb-r-card);

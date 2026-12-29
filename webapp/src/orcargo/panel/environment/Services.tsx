@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Card } from "@/components/page/Card";
-import { Mark, Sentence } from "../../parts";
+import { Detail, Mark } from "../../parts";
 import { hiddenOnce, type Report, standingOf } from "../../report";
 import e from "./environment.module.css";
 
@@ -81,17 +81,14 @@ export function CheckList({ report, old }: { report: Report; old?: boolean }) {
   return (
     <ul className={`${e.checks} ${old ? e.old : ""}`} aria-label="Checks">
       {findings.map((one) => {
-        const detail = said(one.detail, one.outcome !== "ok");
         return (
           <li key={`${one.label}-${one.detail}`}>
             <Mark outcome={standingOf(one)} />
             <span className={e.what}>
               <strong>{one.label}</strong>
-              {detail ? (
-                <span className={e.sub}>
-                  <Sentence>{detail}</Sentence>
-                </span>
-              ) : null}
+              <span className={e.sub}>
+                <Detail one={one} say={said} />
+              </span>
             </span>
           </li>
         );
