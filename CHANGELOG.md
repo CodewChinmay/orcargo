@@ -18,6 +18,7 @@ break something, and says so here.
   at a time or at the last update (`--since`), follows through an update (`--follow`), and reads on the server from a laptop (`--server`).
 - The panel can show the lines around each match in a log.
 - The screen **Commands** now has every command with its options. It says where to run each one, and whether it can change anything.
+- `orcargo init` names, in one line, the services whose Compose file has no `healthcheck`, and says why one helps.
 
 **Fixed:**
 
