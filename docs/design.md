@@ -203,6 +203,12 @@ A problem counts when two looks in a row see it, and is over in the same way. Du
 be sent waits in a file, so an outage of the network hides nothing; after a crash a message can come twice, never not at all.
 The bot's token goes to `curl` as input, because everyone on a machine can read the arguments of a program.
 
+**What watches a stack also makes its scheduled backups,** because the same program can then tell when one failed or never began. A backup
+is a program of its own, as an order of the page is, so it goes on when the panel stops. Each moment of the schedule starts at most one:
+the moment is written into `watch.json`, and any backup since then in the history counts. One that is more than an hour late is told and not made
+up for, as it can stop an application in the middle of the day. None begins while the last change of the version is not settled, because a
+backup command may write over the only good backup. Nothing runs the schedule when nobody watches, so `status` fails then.
+
 A server cannot report its own death. An outside check, such as Uptime Kuma on another machine, is still needed.
 
 Testing that a backup really restores is worth more than checking its age. It comes after stage 3, as a command each

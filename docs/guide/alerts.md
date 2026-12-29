@@ -37,6 +37,7 @@ WorkingDirectory=/srv/shop
 ExecStart=/usr/local/bin/orcargo watch --env production
 Restart=always
 RestartSec=10
+KillMode=process                     # a backup that runs goes on when this stops
 
 [Install]
 WantedBy=multi-user.target
@@ -52,6 +53,40 @@ of the bot or chat, needs `systemctl restart orcargo`. With another scheduler, s
 - **A good backup or certificate is looked at again after 15 minutes,** not every minute.
 - **A server cannot report its own death.** Let something on another machine look at your address too.
 - Telegram receives the names of your stack and services, and the short messages `orcargo status` shows.
+
+## Backups on a schedule
+
+What watches a stack also makes its backups, at times of the day that you set:
+
+```yaml
+    backup:
+      max_age: 26h
+      command: ./scripts/backup.sh
+      last_backup_command: ./scripts/last-backup.sh
+      schedule: ["02:30", "14:00"]   # in UTC, up to 24 a day
+    watch:
+      telegram:
+        token_setting: ALERT_BOT_TOKEN
+        chat_setting: ALERT_CHAT_ID
+```
+
+It runs the same as [`orcargo backup`](settings.md): under the lock of a change, checked, and written into the history, with
+"the schedule" as the one who asked.
+
+- **The times are in UTC,** so they do not move with summer time. `orcargo status` says when the next one is.
+- **It needs `orcargo serve` or `orcargo watch` to run all the time.** When neither does, `orcargo status` fails and says that nothing
+  makes the backups. `orcargo watch --once` from another scheduler works too, when it comes every minute.
+- **A backup begins up to an hour late,** when the machine was off or a change was running. Later than that it is missed and not made up
+  for: your backup command may stop the application, and that belongs in the night.
+- **One that failed or was missed is a problem** until a backup is made, by the schedule or by `orcargo backup`. It is not tried again
+  before its next time.
+- **While the last change of the version did not end well, none begins.** Your backup command could write over the only good backup. The alert
+  says that it waits for you.
+- **A backup on the same disk is lost with that disk.** Let your command copy it to another machine.
+- The unit above needs `KillMode=process`; the one of `orcargo service install` has it.
+- An older Orcargo refuses a settings file with `schedule`. For a server, bring the new one along with `deploy --program`.
+
+For a catalogue app made in the panel, an owner sets the times on its page: see [apps](../apps.md#backups-at-fixed-times).
 
 ## Log error alerts
 

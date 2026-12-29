@@ -86,6 +86,18 @@ series as the original image. On an approved rollback with a restore, the volume
 from the snapshot of that update. Keep the backup folder alongside the app's files when copying
 the app for recovery.
 
+## Backups at fixed times
+
+An owner can let the panel back up a catalogue app by itself: on the page of the app, under **Scheduled backups**, or with
+`POST stacks/<id>/backup-times` ([the API](api.md#post-stacksidbackup-times)). The times are in UTC, up to 24 a day; the page shows
+them in your own time as well. The password is asked again, and the choice is written into the activity.
+
+- `orcargo serve` makes them, so it must run all the time. The workspace panel makes none.
+- **The app is stopped while its backup is made,** as with **Back up now**, and started again when it ran before.
+- One that fails or is missed is shown under **Problems**, and sent to the chat of the alerts when one is set. The other
+  rules are those of [a schedule in `orcargo.yaml`](guide/alerts.md#backups-on-a-schedule).
+- Every backup is a full copy. Choose below how many stay, or the disk fills up.
+
 ## Keep only the newest backups
 
 Every backup and every update of a catalogue app writes a full archive of its data into the

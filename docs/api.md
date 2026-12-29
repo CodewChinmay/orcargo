@@ -325,7 +325,7 @@ operator, `POST addresses/<id>/look` only.
 
 Newest first, 50 at a time. `next` is what to ask for the older ones with `?before=`, or `null`. `unread` are the numbers of
 stacks whose files cannot be read. `by` says who: a person, a key and its person, the user of a terminal (with `key` when it was a [deploy key](guide/servers.md#a-key-that-may-only-change-the-version)), `{"kind":"web_key"}`,
-or `null` for somebody unknown. An entry is one of three, told apart by `source`:
+`{"kind":"schedule"}` for a backup at the times that were set, or `null` for somebody unknown. An entry is one of three, told apart by `source`:
 
 - `panel`: signing in, and changes to people, keys, the list and the chat of the alerts. `what` is a word such as `invited`; `person` is the person of
   a key, else empty. Only admins and owners get those about people. `taken_back` is the terminal shutting everybody out.
@@ -445,11 +445,26 @@ after each backup, and `null` means that all are kept.
 
 A number that is `null` could not be read: it is not known, never zero. With
 `"keep_unknown": true` the choice itself cannot be read, and nothing is removed until an owner
-chooses again. For an app whose backup command Orcargo did not write, the answer is `409`: where
+chooses again. `times` are the times of the day, in UTC, at which a backup is made by itself, and
+`next` is when the next one is; no times mean none, and `null` that the choice cannot be read. For an app whose backup command Orcargo did not write, the answer is `409`: where
 that app keeps its backups is not known. A stack that was not made in the panel answers `404`.
 
 ```json answer
-{"archives":4,"bytes":1048576,"unfinished":0,"unfinished_bytes":0,"keep":null,"least":2,"most":1000}
+{"archives":4,"bytes":1048576,"unfinished":0,"unfinished_bytes":0,"keep":null,"least":2,"most":1000,"times":[],"next":null}
+```
+
+### `POST stacks/<id>/backup-times`
+
+A freshly confirmed owner chooses at which times of the day a backup is made by itself: up to 24, in
+UTC, or an empty list for none. `serve` makes them, and follows a change within a minute. The choice
+is written into the activity as `backup_times`. It is refused as the number of backups to keep is.
+
+```json request
+{"times":["02:30"]}
+```
+
+```json answer
+{}
 ```
 
 ### `POST stacks/<id>/backups`

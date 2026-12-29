@@ -1,6 +1,10 @@
 //! `watch` against a pretend server and a pretend chat.
 
-#![allow(clippy::unwrap_used, reason = "a panic here is the failure report")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a panic here is the failure report"
+)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -9,6 +13,7 @@ use std::time::Duration;
 
 use orcargo::config::{self, Stack};
 use orcargo::machine::{Machine, Output, RunError};
+use orcargo::report::Outcome;
 use orcargo::watch::{WatchError, Watcher};
 
 const START: u64 = 1_800_000_000;
@@ -602,4 +607,196 @@ fn a_name_that_has_no_certificate_after_a_day_is_told() {
         told[0].contains("certificate shop.example.com: no certificate"),
         "{told:?}"
     );
+}
+
+const HISTORY: &str = "/srv/shop/.orcargo/production/history.jsonl";
+
+/// A stack whose backup is due 10 minutes after [`START`], at 08:10.
+fn stack_with_a_schedule() -> Stack {
+    let mut stack = stack();
+    let backup = stack.settings.backup.as_mut().unwrap();
+    backup.command = Some("./backup.sh".to_owned());
+    let times = vec!["08:10".parse().unwrap()];
+    backup.schedule = Some(times.try_into().unwrap());
+    stack
+}
+
+impl Server {
+    /// Writes a backup that begins now, and how it ended when it did.
+    fn backs_up(&self, succeeded: Option<bool>) {
+        let now = self.clock.get();
+        let begun = format!(r#"{{"event":"backup_started","time":{now},"by":null}}"#);
+        let ended = succeeded.map_or_else(String::new, |good| {
+            format!(r#"{{"event":"backup_finished","time":{now},"succeeded":{good}}}"#)
+        });
+        let text = format!("{begun}\n{ended}\n");
+        self.files.borrow_mut().insert(HISTORY.into(), text);
+    }
+
+    fn schedule_says(&self, stack: &Stack) -> (Outcome, String) {
+        let finding = orcargo::status::run(stack, self)
+            .findings
+            .into_iter()
+            .find(|finding| finding.label == "backup schedule")
+            .unwrap();
+        (finding.outcome, finding.detail.into_string())
+    }
+}
+
+#[test]
+fn a_backup_is_started_once_at_its_time_and_again_the_next_day() {
+    let (server, stack) = (Server::new(), stack_with_a_schedule());
+    let started = Cell::new(0);
+    let start = || {
+        started.set(started.get() + 1);
+        Ok(true)
+    };
+    let watcher = || Watcher::new(&stack, &server).unwrap().backing_up(&start);
+    let mut first = watcher();
+    server.stays_silent(&mut first, 9);
+    assert_eq!(started.get(), 0);
+    server.stays_silent(&mut first, 1);
+    assert_eq!(started.get(), 1);
+    // It has not written anything yet, and the program that watches starts again.
+    server.stays_silent(&mut first, 2);
+    let mut second = watcher();
+    server.stays_silent(&mut second, 2);
+    assert_eq!(started.get(), 1);
+    server.backs_up(Some(true));
+    server.stays_silent(&mut second, 60);
+    assert_eq!(server.schedule_says(&stack).0, Outcome::Ok);
+    server.clock.set(START + 86_400);
+    server.stays_silent(&mut second, 10);
+    assert_eq!(started.get(), 2);
+}
+
+#[test]
+fn a_time_that_came_before_the_first_look_at_a_new_schedule_counts() {
+    let server = Server::new();
+    // Looked at until 08:09 without a schedule, which is set before the next look.
+    let before = stack();
+    server.stays_silent(&mut Watcher::new(&before, &server).unwrap(), 9);
+    server.clock.set(server.clock.get() + 30);
+    let (stack, started) = (stack_with_a_schedule(), Cell::new(0));
+    let start = || {
+        started.set(started.get() + 1);
+        Ok(true)
+    };
+    let mut watcher = Watcher::new(&stack, &server).unwrap().backing_up(&start);
+    server.stays_silent(&mut watcher, 1);
+    assert_eq!(started.get(), 1);
+
+    // After a long time without a look, nobody knows when it was set.
+    let server = Server::new();
+    server.stays_silent(&mut Watcher::new(&before, &server).unwrap(), 1);
+    server.clock.set(START + 30 * 60);
+    let mut watcher = Watcher::new(&stack, &server).unwrap().backing_up(&start);
+    server.stays_silent(&mut watcher, 60);
+    assert_eq!(started.get(), 1);
+}
+
+#[test]
+fn a_backup_waits_for_a_change_that_runs() {
+    let (server, stack) = (Server::new(), stack_with_a_schedule());
+    let (asked, free) = (Cell::new(0), Cell::new(false));
+    let start = || {
+        asked.set(asked.get() + 1);
+        Ok(free.get())
+    };
+    let mut watcher = Watcher::new(&stack, &server).unwrap().backing_up(&start);
+    server.stays_silent(&mut watcher, 1);
+    server.updating.set(true);
+    server.stays_silent(&mut watcher, 20);
+    assert_eq!(asked.get(), 0);
+    // A change that was ordered and does not hold the stack yet.
+    server.updating.set(false);
+    server.stays_silent(&mut watcher, 2);
+    assert_eq!(asked.get(), 2);
+    free.set(true);
+    server.stays_silent(&mut watcher, 5);
+    assert_eq!(asked.get(), 3);
+}
+
+#[test]
+fn a_backup_that_failed_or_was_missed_is_told_until_one_is_made() {
+    let (server, stack) = (Server::new(), stack_with_a_schedule());
+    let start = || Err(std::io::ErrorKind::OutOfMemory.into());
+    let mut watcher = Watcher::new(&stack, &server).unwrap().backing_up(&start);
+    server.stays_silent(&mut watcher, 60);
+    let told = server.look(&mut watcher, 20);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].contains("🔴 backup schedule: the one of 2027-01-15 08:10:00+00 was missed"),
+        "{told:?}"
+    );
+    assert_eq!(server.schedule_says(&stack).0, Outcome::Fail);
+    server.backs_up(Some(true));
+    let told = server.look(&mut watcher, 5);
+    assert!(told[0].contains("🟢 backup schedule: over"), "{told:?}");
+    server.backs_up(Some(false));
+    let told = server.look(&mut watcher, 5);
+    assert!(
+        told[0].contains("🔴 backup schedule: the one that began"),
+        "{told:?}"
+    );
+    assert!(told[0].contains("failed"), "{told:?}");
+}
+
+#[test]
+fn a_schedule_that_nobody_follows_is_no_good_news() {
+    let (server, mut stack) = (Server::new(), stack_with_a_schedule());
+    let (outcome, why) = server.schedule_says(&stack);
+    assert_eq!(outcome, Outcome::Fail);
+    assert!(why.contains("nothing makes these backups now"), "{why}");
+    let mut watcher = Watcher::new(&stack, &server).unwrap();
+    server.stays_silent(&mut watcher, 1);
+    assert_eq!(server.schedule_says(&stack).0, Outcome::Ok);
+    // Other times, which the program that watches has not read.
+    let times = vec!["22:00".parse().unwrap()];
+    stack.settings.backup.as_mut().unwrap().schedule = Some(times.try_into().unwrap());
+    let (outcome, why) = server.schedule_says(&stack);
+    assert_eq!(outcome, Outcome::Warn);
+    assert!(why.contains("not followed yet"), "{why}");
+    server.clock.set(START + 3_600);
+    assert_eq!(server.schedule_says(&stack).0, Outcome::Fail);
+}
+
+#[test]
+fn a_schedule_is_only_taken_with_a_command_and_somebody_who_watches() {
+    let load = |backup: &str, watch: &str| {
+        let text = format!(
+            "version: 1\nname: shop\nenvironments:\n  production:\n    compose_file: c.yaml\n    env_file: .env\n    backup: {{max_age: 26h, last_backup_command: ./last.sh, {backup}}}\n{watch}"
+        );
+        let config = config::parse(&text, Path::new("orcargo.yaml"));
+        config.and_then(|config| {
+            let (name, environment) = config.environments().next().unwrap();
+            environment.verify(name)
+        })
+    };
+    let watch = "    watch: {telegram: {token_setting: BOT, chat_setting: CHAT}}\n";
+    let command = "command: ./backup.sh";
+    // With and without quotes.
+    load(&format!("{command}, schedule: ['02:30', \"14:00\"]"), watch).unwrap();
+    load(&format!("{command}, schedule: [02:30]"), watch).unwrap();
+    for (backup, watch, why) in [
+        (
+            "schedule: ['02:30']".to_owned(),
+            watch,
+            "`backup.command` is missing",
+        ),
+        (
+            format!("{command}, schedule: ['02:30']"),
+            "",
+            "`watch` is missing",
+        ),
+        (
+            format!("{command}, schedule: ['2:30']"),
+            watch,
+            "not a time of the day",
+        ),
+        (format!("{command}, schedule: []"), watch, "1 to 24 times"),
+    ] {
+        let error = load(&backup, watch).unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+    }
 }

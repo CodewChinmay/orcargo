@@ -1639,6 +1639,18 @@ h1.brand {
 }
 /* Who needs an image: a word in a shape, then the sentence. */
 .verdict,
+/* The box of a time, what it is here, and taking it away: one line, also on a phone. */
+.timeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 140px) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.timeRow > .quiet {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
 .keptNow {
   display: flex;
   flex-wrap: wrap;

@@ -84,6 +84,7 @@ const TABLE: &[Line] = &[
     line("POST", "stacks/*/remove", From(Owner, false)),
     line("GET", "stacks/*/backups", From(Viewer, true)),
     line("POST", "stacks/*/backups", From(Owner, false)),
+    line("POST", "stacks/*/backup-times", From(Owner, false)),
     line("GET", "alerts", From(Viewer, true)),
     line("POST", "alerts", From(Owner, false)),
     line("DELETE", "alerts", From(Owner, false)),

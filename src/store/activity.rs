@@ -91,6 +91,8 @@ what! {
     AppVariable = "app_variable",
     /// How many backup archives an app keeps was chosen.
     BackupsKept = "backups_kept",
+    /// When backups of an app are made by themselves was chosen.
+    BackupTimes = "backup_times",
     /// An address was added.
     AddressAdded = "address_added",
     /// An added address was taken away.
@@ -144,6 +146,7 @@ fn cleaned(by: &Asker) -> Asker {
             key: key.as_deref().map(plain),
         },
         Asker::WebKey => Asker::WebKey,
+        Asker::Schedule => Asker::Schedule,
         Asker::Person { id, name } => Asker::Person {
             id: *id,
             name: plain(name),

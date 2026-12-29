@@ -164,7 +164,7 @@ enum Command {
     DeployKey(deploy_key_command::Options),
     #[command(hide = true)]
     DeployKeyAnswer(deploy_key_command::Answer),
-    /// Look again and again, and tell a chat when a problem starts and when it is over
+    /// Look again and again, tell a chat when a problem starts and ends, and make the backups that are due
     Watch {
         #[command(flatten)]
         place: Place,
@@ -698,7 +698,9 @@ fn deployed(result: Result<(), DeployError>) -> anyhow::Result<ExitCode> {
 
 fn watch(place: &Place, once: bool, test: bool) -> anyhow::Result<ExitCode> {
     let (stack, machine) = open(place)?;
-    let mut watcher = Watcher::new(&stack, &machine)?;
+    let launch = launcher(false)?;
+    let back_up = || job::scheduled_backup(&stack, &machine, &launch);
+    let mut watcher = Watcher::new(&stack, &machine)?.backing_up(&back_up);
     if let Ok(data) = store::data_folder_here() {
         watcher = watcher.names_in(data);
     }

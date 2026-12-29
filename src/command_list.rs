@@ -39,7 +39,7 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "config", group: "inspect", place: "project", changes: false, examples: &[] },
     Entry { name: "export", group: "inspect", place: "stack", changes: false, examples: &[] },
     Entry { name: "plan", group: "inspect", place: "stack", changes: false, examples: &[] },
-    Entry { name: "watch", group: "inspect", place: "stack", changes: false, examples: &[("watch -e <environment>", ""),("watch --once -e <environment>", "Look one time and tell the chat what changed"),] },
+    Entry { name: "watch", group: "inspect", place: "stack", changes: true, examples: &[("watch -e <environment>", ""),("watch --once -e <environment>", "Look one time and tell the chat what changed"),] },
     Entry { name: "deploy", group: "release", place: "project", changes: true, examples: &[("deploy <version> -e <environment>", ""),("deploy <version> --review -e <environment>", "Only show what this deployment would bring; nothing is sent"),("deploy --follow -e <environment>", "Read the output of the last deployment on the server"),("deploy <version> --version-only -e <environment>", "With a key from orcargo deploy-key: change the version, and send no file"),] },
     Entry { name: "deploy-key", group: "release", place: "stack", changes: false, examples: &[] },
     Entry { name: "install", group: "release", place: "stack", changes: true, examples: &[] },

@@ -3,6 +3,20 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
+## Unreleased
+
+**New:**
+
+- `backup.schedule` in `orcargo.yaml` makes backups by themselves, at times of the day in UTC. `orcargo serve` or `orcargo watch` runs them, and
+  tells when one failed or was missed. `orcargo status` says when the next one is, and fails when nothing runs them.
+- In the panel, an owner sets such times for a catalogue app under **Scheduled backups**.
+
+**Before you upgrade:**
+
+- An older Orcargo refuses a settings file with `backup.schedule`, so a server needs this version first.
+- With your own unit for `orcargo watch`, add `KillMode=process`, or a restart of the unit ends a backup that runs.
+- `by` in `history --json` and in the API can have the new `kind` `schedule`.
+
 ## [0.11.0] - 2026-12-29
 
 An SSH key for a CI that can change the version, and nothing else.

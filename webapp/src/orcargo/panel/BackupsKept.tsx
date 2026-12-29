@@ -7,6 +7,7 @@ import { Button, bytes } from "../parts";
 import { EVERY } from "../StackView";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
+import { BackupTimes } from "./BackupTimes";
 import type { Role } from "./session";
 
 /** The archives in the backup folder of a catalogue app. A number that is null could not be read. */
@@ -22,6 +23,10 @@ export interface Kept {
   keep_unknown?: boolean;
   least: number;
   most: number;
+  /** When backups are made by themselves, in UTC; empty for never, null when the choice cannot be read. */
+  times: string[] | null;
+  /** The moment of the next one. */
+  next: number | null;
 }
 
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
@@ -67,88 +72,91 @@ export function BackupsKept({
   }
   const owner = role === "owner";
   return (
-    <Card title="Backups kept">
-      <div className={s.form}>
-        <p>
-          <strong>
-            {kept.archives === null
-              ? "How many backups there are could not be read."
-              : kept.archives === 0
-                ? "There is no backup in the folder of this app yet."
-                : `${many(kept.archives, "backup", "backups")}, ${
-                    kept.bytes === null
-                      ? "of a size that could not be read"
-                      : `${bytes(kept.bytes)} together`
-                  }.`}
-          </strong>{" "}
-          <span className={s.quiet}>
-            Every backup and every update writes one full copy of the app's data into its{" "}
-            <code>backups</code> folder, on this machine.
-          </span>
-        </p>
-        {kept.unfinished === null ? (
-          <p className={s.quiet}>Whether a backup left unfinished files could not be read.</p>
-        ) : kept.unfinished > 0 ? (
-          <p className={s.quiet}>
-            Besides those, {many(kept.unfinished, "file", "files")} of{" "}
-            {kept.unfinished_bytes === null
-              ? "a size that could not be read"
-              : bytes(kept.unfinished_bytes)}{" "}
-            from a backup that did not finish. Orcargo never removes those: look at them in the
-            folder yourself.
-          </p>
-        ) : null}
-        {kept.keep_unknown ? (
-          <Callout tone="warn" title="What is kept cannot be read" role="status">
-            The choice that was written down cannot be read, so nothing is removed.{" "}
-            {owner ? "Choose again to set it." : "An owner can choose again."}
-          </Callout>
-        ) : (
-          <p className={s.keptNow}>
+    <>
+      <BackupTimes number={number} name={name} role={role} kept={kept} onSaved={look.again} />
+      <Card title="Backups kept">
+        <div className={s.form}>
+          <p>
             <strong>
-              {kept.keep === null ? "All are kept." : `The newest ${kept.keep} stay.`}
-            </strong>
-            <span>
-              {kept.keep === null
-                ? "No number was chosen, so nothing removes a backup and the folder grows."
-                : `After each backup that succeeds, older ones are removed for good. The backup needed to go back to the previous version always stays, so there can be ${kept.keep + 1}.`}
+              {kept.archives === null
+                ? "How many backups there are could not be read."
+                : kept.archives === 0
+                  ? "There is no backup in the folder of this app yet."
+                  : `${many(kept.archives, "backup", "backups")}, ${
+                      kept.bytes === null
+                        ? "of a size that could not be read"
+                        : `${bytes(kept.bytes)} together`
+                    }.`}
+            </strong>{" "}
+            <span className={s.quiet}>
+              Every backup and every update writes one full copy of the app's data into its{" "}
+              <code>backups</code> folder, on this machine.
             </span>
           </p>
-        )}
-        {saved ? (
-          <p className={s.quiet} role="status">
-            Saved. Nothing was removed by this: that happens after the next backup that succeeds.
-          </p>
+          {kept.unfinished === null ? (
+            <p className={s.quiet}>Whether a backup left unfinished files could not be read.</p>
+          ) : kept.unfinished > 0 ? (
+            <p className={s.quiet}>
+              Besides those, {many(kept.unfinished, "file", "files")} of{" "}
+              {kept.unfinished_bytes === null
+                ? "a size that could not be read"
+                : bytes(kept.unfinished_bytes)}{" "}
+              from a backup that did not finish. Orcargo never removes those: look at them in the
+              folder yourself.
+            </p>
+          ) : null}
+          {kept.keep_unknown ? (
+            <Callout tone="warn" title="What is kept cannot be read" role="status">
+              The choice that was written down cannot be read, so nothing is removed.{" "}
+              {owner ? "Choose again to set it." : "An owner can choose again."}
+            </Callout>
+          ) : (
+            <p className={s.keptNow}>
+              <strong>
+                {kept.keep === null ? "All are kept." : `The newest ${kept.keep} stay.`}
+              </strong>
+              <span>
+                {kept.keep === null
+                  ? "No number was chosen, so nothing removes a backup and the folder grows."
+                  : `After each backup that succeeds, older ones are removed for good. The backup needed to go back to the previous version always stays, so there can be ${kept.keep + 1}.`}
+              </span>
+            </p>
+          )}
+          {saved ? (
+            <p className={s.quiet} role="status">
+              Saved. Nothing was removed by this: that happens after the next backup that succeeds.
+            </p>
+          ) : null}
+          {look.problem ? (
+            <p className={s.quiet} role="alert">
+              This may be out of date. {look.problem}
+            </p>
+          ) : null}
+          {owner ? (
+            <div className={s.actions}>
+              <Button onClick={() => setOpen(true)}>
+                {kept.keep_unknown ? "Choose again…" : "Change…"}
+              </Button>
+            </div>
+          ) : (
+            <p className={s.quiet}>Only an owner can change what is kept.</p>
+          )}
+        </div>
+        {open ? (
+          <Choose
+            number={number}
+            name={name}
+            kept={kept}
+            onClose={() => setOpen(false)}
+            onSaved={() => {
+              setOpen(false);
+              setSaved(true);
+              look.again();
+            }}
+          />
         ) : null}
-        {look.problem ? (
-          <p className={s.quiet} role="alert">
-            This may be out of date. {look.problem}
-          </p>
-        ) : null}
-        {owner ? (
-          <div className={s.actions}>
-            <Button onClick={() => setOpen(true)}>
-              {kept.keep_unknown ? "Choose again…" : "Change…"}
-            </Button>
-          </div>
-        ) : (
-          <p className={s.quiet}>Only an owner can change what is kept.</p>
-        )}
-      </div>
-      {open ? (
-        <Choose
-          number={number}
-          name={name}
-          kept={kept}
-          onClose={() => setOpen(false)}
-          onSaved={() => {
-            setOpen(false);
-            setSaved(true);
-            look.again();
-          }}
-        />
-      ) : null}
-    </Card>
+      </Card>
+    </>
   );
 }
 

@@ -14,6 +14,7 @@ use crate::report::{Finding, Outcome, Report, Service};
 use crate::settings::Settings;
 use crate::units::Length;
 use crate::version;
+use crate::watch;
 
 /// The label of a finding about all services together: they could not be read, or there are none.
 pub const SERVICES: &str = "services";
@@ -43,6 +44,7 @@ pub fn run_with_names(stack: &Stack, machine: &dyn Machine, data: Option<&Path>)
     seen.findings.extend(slow(stack, machine, &settings));
     seen.findings
         .extend(gateway::certificates(stack, machine, data));
+    seen.findings.extend(watch::schedule(stack, machine));
     seen.findings.extend(on_record(stack, machine));
     Report::new(
         "status",

@@ -39,6 +39,8 @@ const INTERRUPTED: &str = "it stopped in the middle; look at the state of the st
 
 /// How the title of a deployment begins; its version follows.
 const DEPLOY: &str = "Deploy ";
+/// The title of a backup that nobody ordered.
+const SCHEDULED: &str = "Scheduled backup";
 
 /// What a page can start. There is no free command among it.
 #[derive(Debug, Serialize, Deserialize)]
@@ -266,6 +268,8 @@ pub enum Origin {
     Panel,
     /// In a terminal.
     Terminal,
+    /// By the times that were set for backups.
+    Schedule,
 }
 
 /// One line of the file. An older Orcargo skips the lines and fields that it does not know.
@@ -403,6 +407,26 @@ impl Job {
     #[must_use]
     pub fn deploys(&self) -> Option<Version> {
         self.title.strip_prefix(DEPLOY)?.parse().ok()
+    }
+}
+
+/// What is counted together when old changes are forgotten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    Deployment,
+    ScheduledBackup,
+    Change,
+}
+
+impl Sort {
+    fn of(title: &str) -> Self {
+        if title.starts_with(DEPLOY) {
+            Self::Deployment
+        } else if title == SCHEDULED {
+            Self::ScheduledBackup
+        } else {
+            Self::Change
+        }
     }
 }
 
@@ -604,20 +628,20 @@ impl Jobs {
             },
         )?;
         file.sync_all()?;
-        self.forget(&self.too_old(title.starts_with(DEPLOY), numbers)?)?;
+        self.forget(&self.too_old(Sort::of(title), numbers)?)?;
         Ok((number, file))
     }
 
-    /// The changes to forget before another one. Deployments are counted by themselves, so many of
-    /// them take no other change away.
-    fn too_old(&self, deployment: bool, numbers: BTreeSet<u64>) -> io::Result<BTreeSet<u64>> {
+    /// The changes to forget before another one. Each sort is counted by itself, so many deployments or
+    /// scheduled backups take no other change away.
+    fn too_old(&self, sort: Sort, numbers: BTreeSet<u64>) -> io::Result<BTreeSet<u64>> {
         // Fewer files than are kept of one kind need no look.
         if numbers.len() < KEPT {
             return Ok(BTreeSet::new());
         }
         let mut same = Vec::new();
         for number in numbers {
-            if self.deploys(number)? == deployment {
+            if self.sort(number)? == sort {
                 same.push(number);
             }
         }
@@ -625,14 +649,14 @@ impl Jobs {
         Ok(same.into_iter().take(old).collect())
     }
 
-    /// Whether the first line of a file says that it is a deployment.
-    fn deploys(&self, number: u64) -> io::Result<bool> {
+    /// What the first line of a file says that it is.
+    fn sort(&self, number: u64) -> io::Result<Sort> {
         let mut line = String::new();
         io::BufReader::new(File::open(self.file(number))?).read_line(&mut line)?;
-        Ok(matches!(
-            serde_json::from_str(&line),
-            Ok(Event::Started { title, .. }) if title.starts_with(DEPLOY)
-        ))
+        Ok(match serde_json::from_str(&line) {
+            Ok(Event::Started { title, .. }) => Sort::of(&title),
+            _ => Sort::Change,
+        })
     }
 
     fn forget(&self, numbers: &BTreeSet<u64>) -> io::Result<()> {
@@ -692,6 +716,40 @@ pub fn fail(file: &File, now: u64, problem: &str) -> io::Result<()> {
             problem: Some(problem.to_owned()),
         },
     )
+}
+
+/// Starts the program that carries out an order, in JSON, for a stack: with the number of the change and
+/// the file it must hold and write. It must not wait for it.
+pub type Launch = Box<dyn Fn(&Stack, u64, &str, File) -> io::Result<()> + Send + Sync>;
+
+/// Starts a backup that nobody ordered, as a program of its own. The answer is whether it was started: not
+/// while another change of the stack runs.
+///
+/// # Errors
+/// Why it could not be started.
+pub fn scheduled_backup(stack: &Stack, machine: &dyn Machine, launch: &Launch) -> io::Result<bool> {
+    let jobs = Jobs::of(stack);
+    if jobs.read(jobs.last()?)?.running {
+        return Ok(false);
+    }
+    let order = serde_json::to_string(&Order::Change(ChangeOrder::Backup {}))?;
+    let begun = jobs.begin(
+        SCHEDULED,
+        machine.now(),
+        Some(&Asker::Schedule),
+        Origin::Schedule,
+    );
+    let (number, file) = match begun {
+        // Somebody on a page was faster.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+        begun => begun?,
+    };
+    let ours = file.try_clone()?;
+    if let Err(error) = launch(stack, number, &order, file) {
+        fail(&ours, machine.now(), &format!("cannot start it: {error}"))?;
+        return Err(error);
+    }
+    Ok(true)
 }
 
 /// Does what was ordered, and writes it into the file that [`Jobs::begin`] gave.
@@ -1003,6 +1061,12 @@ mod tests {
         }
         assert_eq!(jobs.numbers().unwrap().len(), 2 * KEPT);
         assert_eq!(jobs.recent(200, Job::is_of_stack).unwrap().len(), KEPT);
+        // Nor do the backups of a schedule, which can be many a day.
+        for _ in 0..=KEPT {
+            let backup = jobs.begin(SCHEDULED, 400, Some(&Asker::Schedule), Origin::Schedule);
+            fail(&backup.unwrap().1, 401, "no").unwrap();
+        }
+        assert_eq!(jobs.numbers().unwrap().len(), 3 * KEPT);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

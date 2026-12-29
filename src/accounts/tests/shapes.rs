@@ -282,6 +282,9 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
     let path = format!("stacks/{}/backups", database["number"]);
     page.of("GET stacks/<id>/backups", &path, &ann, &json!(null));
     page.of("POST stacks/<id>/backups", &path, &ann, &json!({"keep": 3}));
+    let path = format!("stacks/{}/backup-times", database["number"]);
+    let times = json!({"times": ["02:30"]});
+    page.of("POST stacks/<id>/backup-times", &path, &ann, &times);
     page.of("GET workspace", "workspace", &ann, &json!(null));
     // Workspace actions require a workspace panel and an SSH target. This is a shared panel.
     for (method, pattern, ..) in ADDRESSES {
@@ -297,6 +300,7 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
             method == axum::http::Method::DELETE
                 || pattern.ends_with("/variables")
                 || pattern.ends_with("/backups")
+                || pattern.ends_with("/backup-times")
                 || !(pattern.starts_with("stacks") || *pattern == "problems")
         })
         .map(|(method, pattern, ..)| format!("{method} {}", pattern.replace('*', "<id>")))

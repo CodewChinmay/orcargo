@@ -65,7 +65,7 @@ impl Asker {
         match self {
             Self::Person { id, .. } => Some(*id),
             Self::Key { person_id, .. } => Some(*person_id),
-            Self::Terminal { .. } | Self::WebKey => None,
+            Self::Terminal { .. } | Self::WebKey | Self::Schedule => None,
         }
     }
 }
@@ -134,6 +134,8 @@ pub enum Asker {
         /// The name of that person.
         person: String,
     },
+    /// Nobody: the times that were set for backups.
+    Schedule,
 }
 
 impl Asker {
@@ -148,6 +150,7 @@ impl Asker {
             | Self::Person { name, .. }
             | Self::Key { name, .. } => name,
             Self::WebKey => "the key of the page",
+            Self::Schedule => "the schedule",
         }
     }
 
@@ -201,6 +204,7 @@ impl Asker {
             Self::Key { id, .. } => {
                 matches!(began, Some(Self::Key { id: other, .. }) if other == id)
             }
+            Self::Schedule => false,
             Self::Terminal { .. } | Self::WebKey | Self::Person { .. } => true,
         }
     }

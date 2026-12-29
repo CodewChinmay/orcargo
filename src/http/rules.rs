@@ -108,6 +108,7 @@ pub(crate) enum Endpoint {
     RemoveApp(Number),
     BackupsKept(Number),
     KeepBackups(Number),
+    ScheduleBackups(Number),
     Alerts,
     SetAlerts,
     RemoveAlerts,
@@ -274,6 +275,12 @@ pub(crate) const ADDRESSES: &[Address] = &[
         "stacks/*/backups",
         person(Role::Owner),
         |id| Endpoint::KeepBackups(Number(id)),
+    ),
+    (
+        Method::POST,
+        "stacks/*/backup-times",
+        person(Role::Owner),
+        |id| Endpoint::ScheduleBackups(Number(id)),
     ),
     (Method::GET, "alerts", SEE, |_| Endpoint::Alerts),
     (Method::POST, "alerts", person(Role::Owner), |_| {

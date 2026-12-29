@@ -24,6 +24,7 @@ use crate::people::{
     SessionId,
 };
 use crate::retention;
+use crate::schedule::{self, Times};
 use crate::store::{
     AccessError, Change, Confirmed, KeyInfo, LinkLook, PasswordChange, Person, SessionInfo,
     SessionStart, SignIn, SignedIn, Stopped,
@@ -151,6 +152,13 @@ struct RemoveApp {
 struct KeepBackups {
     #[serde(deserialize_with = "Option::deserialize")]
     keep: Option<u16>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScheduleBackups {
+    /// Empty for none.
+    times: Vec<schedule::At>,
 }
 
 /// An address that takes nothing.
@@ -328,6 +336,9 @@ pub(crate) fn answer<M: Machine + Sync>(
         }
         (Some(accounts), Endpoint::BackupsKept(number)) => backups(accounts, number, None),
         (Some(accounts), Endpoint::KeepBackups(number)) => backups(accounts, number, Some(request)),
+        (Some(accounts), Endpoint::ScheduleBackups(number)) => {
+            schedule_backups(accounts, number, request)
+        }
         (
             Some(accounts),
             Endpoint::Alerts | Endpoint::SetAlerts | Endpoint::RemoveAlerts | Endpoint::TestAlerts,
@@ -505,6 +516,30 @@ fn backups(
     };
     accounts
         .with(|store| retention::choose(store, &machine, number, by, accounts.now(), keep))
+        .map_err(kept_refusal)?;
+    text(&Done {})
+}
+
+/// The choice of an owner of when backups of a catalogue app are made by themselves.
+fn schedule_backups(
+    accounts: &Accounts,
+    number: crate::store::Number,
+    request: &Request<'_>,
+) -> Answer {
+    let by = session(request.caller)?;
+    // Before the body is read, as above.
+    accounts.change(|change, now| change.may_edit_app(by, now))?;
+    let ScheduleBackups { times } = read(request.body)?;
+    let times = if times.is_empty() {
+        None
+    } else {
+        Some(Times::try_from(times).map_err(|error| bad(&error))?)
+    };
+    let machine = Local::new(accounts.data.clone());
+    accounts
+        .with(|store| {
+            retention::choose_times(store, &machine, number, by, accounts.now(), times.as_ref())
+        })
         .map_err(kept_refusal)?;
     text(&Done {})
 }
