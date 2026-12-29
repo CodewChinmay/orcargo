@@ -27,14 +27,15 @@ use crate::store::Number;
 use crate::text::{self, ProgramText};
 use crate::{act, backup, check, compose, disk, status, version, watch};
 
+mod log_lines;
 mod workspace;
+
+use log_lines::LogLines;
 
 /// Pages that ask at the same time get one look: it runs Docker and the commands of the stack.
 const FRESH: Duration = Duration::from_secs(5);
 /// How many of the last changes the page lists.
 const SHOWN: usize = 20;
-/// The lines of a log that the page shows.
-const LOG_LINES: u32 = 500;
 /// The most requests about one stack that are in work at a time. A stack whose programs hang then
 /// keeps only so many of the server's places, and the others stay free for the rest.
 const MOST_PER_STACK: usize = 8;
@@ -95,6 +96,10 @@ fn failed(message: impl Into<String>) -> Refusal {
     refuse(StatusCode::BAD_GATEWAY, message)
 }
 
+/// What somebody without the role for more reads when something went wrong on this side. A stranger at the
+/// door reads it too, so it does not name a role.
+const REFUSED: &str = "Orcargo cannot answer now. Whoever runs it on the machine can find out why.";
+
 /// The one place that keeps the text of programs from a viewer: what `make` answers holds none.
 pub(crate) fn shown_to<T>(
     role: Role,
@@ -103,7 +108,7 @@ pub(crate) fn shown_to<T>(
     text::shown_to(role, make).map_err(|mut refusal| {
         // What went wrong on this side can hold what a program said.
         if role < Role::Operator && refusal.status.is_server_error() {
-            text::HIDDEN.clone_into(&mut refusal.message);
+            REFUSED.clone_into(&mut refusal.message);
         }
         refusal
     })
@@ -889,12 +894,14 @@ impl<M: Machine + Sync> Ready<M> {
 
     fn logs(&self, query: &str) -> Answer {
         let name = value(query, "name").ok_or_else(unknown)?;
+        let wanted = LogLines::parse(value(query, "lines"))
+            .map_err(|sentence| refuse(StatusCode::BAD_REQUEST, sentence))?;
         if !self.containers()?.iter().any(|one| one.name == name) {
             return Err(unknown());
         }
         // Without the env file there is nothing to compare with, so nothing could be hidden.
         let settings = probe::settings(&self.stack, &self.machine).map_err(failed)?;
-        let lines = compose::logs(&self.machine, name, LOG_LINES)
+        let lines = compose::logs(&self.machine, name, wanted.get())
             .map_err(|error| failed(message_of(&settings, &error)))?;
         let lines: Vec<_> = lines
             .iter()

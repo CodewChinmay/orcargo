@@ -2,7 +2,7 @@ import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import s from "../page.module.css";
 import { Button, moment, PageHead, Sentence, State, When } from "../parts";
-import { hiddenOnce } from "../report";
+import { faultOf, hiddenOnce } from "../report";
 import type { Look } from "../useLook";
 import type { Me, Watch } from "./types";
 
@@ -80,7 +80,8 @@ export function Problems({ me, look }: { me: Me; look: Look<Watch[]> }) {
         .map((one) => {
           const { word, tone } = state(one);
           const say = hiddenOnce();
-          const why = say(one.why, one.watch !== "on");
+          const kept = say(one.why, one.watch !== "on");
+          const why = kept && faultOf(kept).short;
           return (
             <Card
               key={one.number}

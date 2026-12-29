@@ -26,6 +26,11 @@ break something, and says so here.
 - Ctrl-C during `update`, `install` and `rollback` no longer ends Orcargo without a word. The step that runs is stopped, the end is written
   into the history, and Orcargo says how things stand: before the database could change the old version starts again, after that you
   get the same choices as after a failure. A third Ctrl-C ends it at once.
+- In a terminal, `--help` and the reports of `status`, `check`, `config`, `history`, `stacks` and `disk` fit its width, and long names
+  of stacks and containers are shortened in the middle. What goes into a pipe or a file, and `--json`, is not fitted.
+- In a terminal, `history` and the check before `update` and `install` look like the other reports.
+- The help says that exit code 1 also covers a change that its check stopped before anything was changed.
+- Wording: "1 service", "1 second", "1 entry", and the heading "only its own" of `disk` stands apart from "size".
 
 **The panel**
 
@@ -34,6 +39,18 @@ break something, and says so here.
 - A panel that stops answering is noticed within seconds: the page says that it may be out of date, and its buttons go off.
 - Every time on the page is in the time of your computer, on 24 hours; point at it for UTC.
 - When Start and Restart are off after an unfinished update, the page says why.
+- The log of a service can be paused, shown with or without wrapped lines, copied as it is filtered, and read further back, 500 lines
+  at a time up to 2000. A line of another day shows its date.
+- After a reload of the form of a one-time link, the page says to open the link again instead of looking as if the link were gone.
+- On a tablet, at 200% zoom and on a phone on its side the menu is a bar at the foot, so the screen has the whole width.
+- A viewer sees how full the disk is and when the last backup was made. What is kept from a viewer reads "The details are for
+  operators." instead of "an operator can read why", also in the answers of the API.
+- A mistake in a settings file is one line in the list, such as "orcargo.yaml, line 6: unknown field"; the page of the stack shows
+  the lines around it, and the command that checks the file.
+- With the keyboard: "Skip to content" is the first stop, the open menu keeps the keyboard and the finger, and a long report can be
+  scrolled. Copy buttons are named by the words on them. No text is under 12 px, and no link or button under 24 px.
+- A screen that your role may not see has a heading and a way on. A shared panel offers no "Open Workspace", and its commands can
+  be filled in with the environments of its stacks. Only admins and owners can choose "People and sign-ins" in the activity.
 - The text of a stack in the list and of a service stays readable on a tablet and in a half-width window.
 
 **Deployments**

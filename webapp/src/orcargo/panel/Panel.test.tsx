@@ -440,6 +440,101 @@ describe("a link", () => {
   });
 });
 
+describe("a form of a link that was left before it was sent", () => {
+  const AGAIN = "Open your link again";
+  beforeEach(() => sessionStorage.clear());
+
+  /** What the browser does on a reload: the page starts anew, in the same tab. */
+  const reload = () => {
+    cleanup();
+    forgetArrival();
+    render(<Root />);
+  };
+  const open = async (hash: string) => {
+    history.replaceState(null, "", `/${hash}`);
+    takeCode();
+    render(<Root />);
+    await screen.findByLabelText("Password");
+  };
+  const send = (button: string) => {
+    type("Password", "a long password");
+    type("Password, once more", "a long password");
+    click(button);
+  };
+
+  it("says to open the first account's link again, and keeps no code", async () => {
+    server["GET hello"] = { mode: "people", setup: true };
+    server["POST link/look"] = { kind: "first_owner", name: null, role: "owner" };
+    await open("#setup=s3cret");
+    reload();
+    await screen.findByText(AGAIN);
+    screen.getByRole("heading", { name: "Nobody has an account yet" });
+    expect(JSON.stringify([{ ...sessionStorage }, { ...localStorage }])).not.toContain("s3cret");
+  });
+
+  it("says nothing of a link to who never had one", async () => {
+    server["GET hello"] = { mode: "people", setup: true };
+    render(<Root />);
+    await screen.findByRole("heading", { name: "Nobody has an account yet" });
+    expect(screen.queryByText(AGAIN)).toBeNull();
+  });
+
+  it("says it at sign-in after an invitation or a reset", async () => {
+    server["POST link/look"] = { kind: "invitation", name: "vic", role: "viewer" };
+    await open("#link=xyz");
+    reload();
+    await screen.findByRole("button", { name: "Sign in" });
+    screen.getByText(AGAIN);
+  });
+
+  it("does not say it of the first link once there is an account", async () => {
+    server["POST link/look"] = { kind: "first_owner", name: null, role: "owner" };
+    await open("#setup=abc");
+    reload();
+    await screen.findByRole("button", { name: "Sign in" });
+    expect(screen.queryByText(AGAIN)).toBeNull();
+  });
+
+  it("forgets it once the form was sent", async () => {
+    server["POST link/look"] = { kind: "invitation", name: "vic", role: "viewer" };
+    server["POST link"] = { token: "s2", device: "d2" };
+    server["GET me"] = me("viewer");
+    await open("#link=xyz");
+    send("Save and sign in");
+    await screen.findByRole("navigation", { name: "Menu" });
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("forgets it when the link turns out bad", async () => {
+    server["POST link/look"] = refused(410, "this link does not work any more");
+    history.replaceState(null, "", "/#link=old");
+    takeCode();
+    render(<Root />);
+    await screen.findByRole("heading", { name: "This link does not work" });
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("keeps it when the program refused the form, so the link is unused", async () => {
+    server["POST link/look"] = { kind: "invitation", name: "vic", role: "viewer" };
+    server["POST link"] = refused(400, "that password is too common");
+    await open("#link=xyz");
+    send("Save and sign in");
+    await screen.findByText("That password is too common.");
+    expect(sessionStorage.length).toBe(1);
+  });
+
+  it("forgets it when no answer came back, because the link may be used", async () => {
+    server["POST link/look"] = { kind: "invitation", name: "vic", role: "viewer" };
+    server["POST link"] = () => {
+      throw new TypeError("no answer");
+    };
+    await open("#link=xyz");
+    send("Save and sign in");
+    await waitFor(() => expect(sent("POST link")).not.toHaveLength(0));
+    expect(sessionStorage.length).toBe(0);
+  });
+});
+
 describe("the menu and the roles", () => {
   it.each([
     ["viewer", false],
@@ -470,6 +565,45 @@ describe("the menu and the roles", () => {
     await signedIn("operator", "#/people");
     await screen.findByText("Your role does not allow this");
     expect(sent("GET people")).toEqual([]);
+    expect(screen.getByRole("heading", { name: "People", level: 1 })).toBeTruthy();
+    expect(screen.getByText(/Your role is operator/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Go to Stacks" }).getAttribute("href")).toBe(
+      "#/stacks",
+    );
+  });
+
+  it("keeps the keyboard and the finger in the menu while it lies over the screen", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    await signedIn("viewer", "#/stacks");
+    const main = screen.getByRole("main", { hidden: true });
+    expect(main.hasAttribute("inert")).toBe(false);
+    click("Menu");
+    expect(main.hasAttribute("inert")).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(main.hasAttribute("inert")).toBe(false);
+  });
+
+  it("starts with a way past the menu", async () => {
+    await signedIn("viewer", "#/stacks");
+    expect(document.querySelector("button, a")?.textContent).toBe("Skip to content");
+    click("Skip to content");
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  it("offers the environments of the list and no workspace where there is none", async () => {
+    server["GET workspace"] = null;
+    await signedIn("viewer", "#/commands");
+    fireEvent.change(await screen.findByRole("combobox", { name: "Environment" }), {
+      target: { value: "dev" },
+    });
+    expect(screen.getByText("orcargo status -e dev")).toBeTruthy();
+    expect(button("Copy: orcargo status -e dev")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Open Workspace" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Open Stacks" }).length).toBeGreaterThan(0);
   });
 
   it("gives a viewer no button that changes a stack, and no logs", async () => {
@@ -1038,7 +1172,7 @@ describe("problems and activity", () => {
       next: null,
       unread: [],
     };
-    await signedIn("viewer", "#/activity");
+    await signedIn("admin", "#/activity");
     await screen.findByText(/^2 times, last at/);
     expect(screen.getAllByText(/gave a wrong password/)).toHaveLength(1);
     click("Changes of stacks");
@@ -1048,6 +1182,14 @@ describe("problems and activity", () => {
     click("People and sign-ins");
     expect(screen.queryByText("Start everything")).toBeNull();
     expect(button("People and sign-ins").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("offers no choice of kinds to who gets no entries about people", async () => {
+    server["GET activity"] = { entries: [job], next: null, unread: [] };
+    await signedIn("operator", "#/activity");
+    await screen.findByText("Start everything");
+    none("People and sign-ins");
+    none("Changes of stacks");
   });
 
   it("says in the menu whether a change runs now", async () => {
@@ -1586,7 +1728,7 @@ describe("what uses the disk", () => {
   });
 
   it("gives a viewer the last look without a button, and no name of an image", async () => {
-    const hidden = "an operator can read why";
+    const hidden = "The details are for operators.";
     server["GET disk"] = looked(
       {},
       {
@@ -1603,7 +1745,7 @@ describe("what uses the disk", () => {
     await signedIn("viewer", "#/disk");
     expect(await screen.findAllByText("An image whose name an operator can read")).toHaveLength(3);
     expect(screen.getByText("An image without a name")).toBeTruthy();
-    expect(screen.getByText(/Why: an operator can read why/)).toBeTruthy();
+    expect(screen.getByText("The details are for operators.")).toBeTruthy();
     expect(screen.getByText(/An operator can take a new look/)).toBeTruthy();
     none(/Look/);
     expect(sent("POST disk/look")).toEqual([]);
@@ -2006,7 +2148,7 @@ describe("the backups that are kept", () => {
 });
 
 describe("the list and the page of a stack", () => {
-  const HIDDEN = "an operator can read why";
+  const HIDDEN = "The details are for operators.";
   const service = (name: string, state: string, outcome: string) => ({
     ...REPORT.services[0],
     service: name,
@@ -2051,6 +2193,45 @@ describe("the list and the page of a stack", () => {
     await signedIn("viewer", "#/stacks/3");
     await screen.findByText("disk");
     expect(screen.getAllByText(HIDDEN)).toHaveLength(1);
+  });
+
+  it("gives a viewer the numbers of Orcargo itself", async () => {
+    server["GET stacks/3/status"] = {
+      ...REPORT,
+      findings: [
+        {
+          label: "disk",
+          outcome: "ok",
+          detail: HIDDEN,
+          disk: { used_percent: 62, free: 375_850_000_000 },
+        },
+        { label: "backup", outcome: "ok", detail: HIDDEN, time: 1_800_000_000 },
+      ],
+    };
+    await signedIn("viewer", "#/stacks/3");
+    await screen.findByText("62% used, 375.8 GB free");
+    expect(screen.getByText(/^The last one is from/)).toBeTruthy();
+    expect(screen.queryByText(HIDDEN)).toBeNull();
+    expect(document.title).toBe("shop, dev · Orcargo");
+  });
+
+  it("says in one line what is wrong in a settings file, and keeps its lines for the stack", async () => {
+    const problem = [
+      "/srv/shop/orcargo.yaml is not valid: error: line 6 column 5: unknown field `helth`, expected one of `check`",
+      " --> <input>:6:5",
+      "6 |     helth: 3",
+      "  |     ^ unknown field `helth`",
+    ].join("\n");
+    server["GET stacks"] = [{ ...STACK, problem }];
+    await signedIn("operator", "#/stacks");
+    await screen.findByText("orcargo.yaml, line 6: unknown field `helth`");
+    expect(screen.queryByText(/<input>/)).toBeNull();
+    act(() => {
+      location.hash = "#/stacks/3";
+    });
+    await screen.findByText("Details");
+    expect(screen.getByText(/<input>/).tagName).toBe("PRE");
+    expect(screen.getByText("orcargo config -e dev")).toBeTruthy();
   });
 
   it("shows an update of the page once, with who did it, and the reason only above", async () => {
@@ -2298,7 +2479,7 @@ describe("addresses", () => {
     address("d.localhost", { state: "name_free", from: "settings_file", id: undefined }),
     address("e.localhost", { state: "no_service" }),
     address("f.localhost", { state: "not_answering" }),
-    address("g.localhost", { state: "not_reachable", detail: "an operator can read why" }),
+    address("g.localhost", { state: "not_reachable", detail: "The details are for operators." }),
     address("h.localhost", { state: "waiting" }),
     address("i.localhost", { state: "refused" }),
     address("j.localhost", { state: "too_many" }),
@@ -2504,7 +2685,10 @@ describe("addresses", () => {
       record: [{ type: "A", name: "e.example.com" }],
     }),
     secure("f.example.com", { state: "waits_for_certificate" }),
-    secure("g.example.com", { state: "certificate_failed", detail: "an operator can read why" }),
+    secure("g.example.com", {
+      state: "certificate_failed",
+      detail: "The details are for operators.",
+    }),
   ];
 
   it("say how each public name stands, what to do, and which records to make", async () => {
@@ -2532,7 +2716,7 @@ describe("addresses", () => {
     // Without an address of its own to give, there is nothing to copy, and the page says which is meant.
     expect(fields("e.example.com", "Value")).toEqual([]);
     expect(row("e.example.com").getByText(/the public address of this machine/)).toBeTruthy();
-    expect(row("g.example.com").getByText("an operator can read why")).toBeTruthy();
+    expect(row("g.example.com").getByText("The details are for operators.")).toBeTruthy();
     // What only a terminal can do is offered to who may add names.
     expect(screen.queryByLabelText("If it does lead here, run")).toBeNull();
   });

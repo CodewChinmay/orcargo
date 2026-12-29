@@ -68,6 +68,12 @@ their documentation, never code. We read them; we did not run them.
 Every reading command also has `--json`, and exits with code 1 when something must be fixed. The web page and Metaphor
 use those same answers, so there is one source of truth.
 
+In a terminal, `status`, `check`, `config`, `history`, `stacks`, `disk` and `--help` fit its width: a long name of
+a stack or a container is shortened in the middle, and what does not fit goes on under itself; words are never left out. A table that has no room
+for columns puts each row's details under its first name. A pipe or a file gets plain lines that no width changes, as
+programs read them. A terminal that does not say its width is not fitted to. What a change says while it runs is not
+wrapped.
+
 The README shows an example. Orcargo always says what it could **not** check: "unknown" is never shown as "healthy".
 
 ## The settings file
@@ -304,7 +310,7 @@ work: one page for the stacks of a machine, where a person sees a problem and do
 | A person wants to | The page | Proven by |
 |---|---|---|
 | see what is wrong | Services, machine, application; what is old or was not checked never looks good | `App.test.tsx`, `tests/panel.rs` |
-| find out why | The log of a service, followed and filtered | `a_log_is_in_order_and_without_secrets` |
+| find out why | The log of a service: followed or paused, filtered, copied, up to 2000 lines | `a_log_is_in_order_and_without_secrets` |
 | get it working | Start, stop, restart; nothing starts while an update is unfinished | `nothing_starts_by_hand_while_an_update_is_unfinished` |
 | bring a new version | The same code as `orcargo update`, line by line, with its question | `an_update_asks_first_and_only_the_right_answer_counts` |
 | get out of a failed update | Go back, and choose what happens to the database | A walk on a throwaway stack |
@@ -406,7 +412,7 @@ go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-bac
 - **`SIGTERM` and `SIGINT` end it.** A change is a program of its own in its own process group and goes on. A message that was not
   sent waits in its file.
 - **Text of programs has a type of its own** (`ProgramText`). One place decides for an answer whether it is written or replaced by
-  "an operator can read why", which is what a viewer gets.
+  "The details are for operators.", which is what a viewer gets.
 - **A change writes down who asked,** in the first line of its job file and in the history; an answer, who gave it. A key for
   programs answers only the questions of its own changes.
 

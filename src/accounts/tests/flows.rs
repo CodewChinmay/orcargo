@@ -549,7 +549,7 @@ fn who_may_only_look_reads_no_text_of_programs_about_the_gateway() {
     .unwrap();
     let seen = world.ok("GET", "addresses", &viewer, &Value::Null);
     assert_eq!(seen["gateway"]["state"], "missing");
-    assert_eq!(seen["gateway"]["refused"], "an operator can read why");
+    assert_eq!(seen["gateway"]["refused"], "The details are for operators.");
     // The look is shared; what each reads of it is not.
     let seen = world.ok("GET", "addresses", &owner, &Value::Null);
     assert_eq!(seen["gateway"]["refused"], "marker of caddy");

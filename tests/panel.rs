@@ -17,7 +17,7 @@ use orcargo::config::{self, Stack};
 use orcargo::job;
 use orcargo::machine::{Machine, Output, RunError};
 use orcargo::panel::{Ask, Launch, Panel, Refusal};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 #[derive(Default)]
 struct Docker {
@@ -31,6 +31,8 @@ struct Docker {
     panics: AtomicBool,
     /// The steps of the settings file work.
     steps_work: AtomicBool,
+    /// Every time a log was asked for.
+    read_logs: Mutex<Vec<String>>,
 }
 
 impl Docker {
@@ -73,11 +75,18 @@ impl Machine for Shared {
         }
         if line.starts_with("docker stats") {
             assert!(line.ends_with("{{json .}} shop-app-1"), "{line}");
+            if self.0.refuses.load(Ordering::Relaxed) {
+                return Ok(Output {
+                    stderr: "no such thing as topsecret1".to_owned(),
+                    ..Output::default()
+                });
+            }
             return Ok(good(
                 r#"{"Name":"shop-app-1","CPUPerc":"0.07%","MemUsage":"21MiB / 7.6GiB","PIDs":"3"}"#,
             ));
         }
         if line.starts_with("docker logs") {
+            self.0.read_logs.lock().unwrap().push(line);
             return Ok(Output {
                 success: true,
                 stdout: "2026-12-25T10:00:01.000000000Z first\n2026-12-25T10:00:03.000000000Z key is topsecret1\n".to_owned(),
@@ -303,6 +312,26 @@ fn a_log_is_in_order_and_without_secrets() {
             let refused = page(&format!("stacks/0/logs?name={other}"), None).unwrap_err();
             assert_eq!(refused.status, StatusCode::NOT_FOUND, "{other}");
         }
+    });
+}
+
+#[test]
+fn a_log_gives_as_many_lines_as_asked_within_a_bound() {
+    let docker = Arc::<Docker>::default();
+    with_page("log-lines", &docker, |page| {
+        for more in ["", "&lines=1000", "&lines=2000"] {
+            page(&format!("stacks/0/logs?name=shop-app-1{more}"), None).unwrap();
+        }
+        for wrong in ["0", "2001", "-1", "+500", "all", "", "99999999999999999999"] {
+            let path = format!("stacks/0/logs?name=shop-app-1&lines={wrong}");
+            let refused = page(&path, None).unwrap_err();
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{wrong}");
+            assert_eq!(refused.message, "lines is a number from 1 to 2000");
+        }
+        let asked: Vec<String> = ["500", "1000", "2000"]
+            .map(|lines| format!("docker logs --timestamps --tail {lines} shop-app-1"))
+            .into();
+        assert_eq!(*docker.read_logs.lock().unwrap(), asked);
     });
 }
 
@@ -610,11 +639,24 @@ fn a_viewer_gets_no_text_of_programs() {
         assert!(!seen.contains(&why), "{path}: {seen}");
     }
     let seen = secret_of(&viewer(), "stacks/0/history");
-    assert!(seen.contains("an operator can read why"), "{seen}");
+    assert!(seen.contains("The details are for operators."), "{seen}");
     assert!(seen.contains("\"ending\":"), "how it ended stays: {seen}");
+    // What Orcargo counted itself is no text of a program.
+    let status = ask_as(&viewer(), &panel, "stacks/0/status", None).unwrap();
+    let mut findings = status["findings"].as_array().unwrap().iter();
+    let disk = findings.find(|one| one["label"] == "disk").unwrap();
+    assert_eq!(disk["detail"], "The details are for operators.");
+    assert_eq!(
+        disk["disk"],
+        json!({ "used_percent": 41, "free": 59 * 1024 })
+    );
     // An error on this side can hold what Docker said.
     docker.refuses.store(true, Ordering::Relaxed);
-    assert!(!secret_of(&viewer(), "stacks/0/usage").contains("topsecret1"));
+    let refused = secret_of(&viewer(), "stacks/0/usage");
+    assert!(
+        refused.starts_with("Orcargo cannot answer now."),
+        "{refused}"
+    );
     // Somebody else who may read it still does, also right after a viewer looked.
     assert!(secret_of(&web(), "stacks/0/history").contains(&why));
     drop(std::fs::remove_dir_all(stack("viewer").folder));

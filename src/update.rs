@@ -151,6 +151,10 @@ impl std::str::FromStr for Expected {
 pub trait Person {
     /// Shows a line.
     fn show(&mut self, line: &str);
+    /// Shows what a check found, before a change.
+    fn report(&mut self, report: &Report) {
+        self.show(report.text().trim_end());
+    }
     /// Asks to go on.
     fn agrees(&mut self, question: &str) -> bool;
     /// Who asks for the change, to be written into the history; nothing when that is not known.
@@ -817,7 +821,7 @@ fn existing(stack: &Stack, machine: &dyn Machine) -> Result<Option<String>, Stri
 }
 
 fn ready(report: &Report, person: &mut dyn Person) -> Result<(), UpdateError> {
-    person.show(report.text().trim_end());
+    person.report(report);
     if report.outcome == Outcome::Fail {
         return Err(UpdateError::NotReady);
     }

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::config::Stack;
 use crate::machine::Machine;
-use crate::report::{Finding, Outcome};
+use crate::report::{DiskUse, Finding, Outcome};
 use crate::settings::Settings;
 use crate::units::Bytes;
 
@@ -89,7 +89,13 @@ pub fn disk(
     if docker.is_none() {
         detail.push_str(" (the disk of this folder; Docker's own disk is not visible from here)");
     }
-    Finding::new(LABEL, outcome, detail)
+    Finding {
+        disk: Some(DiskUse {
+            used_percent: used,
+            free: free.0,
+        }),
+        ..Finding::new(LABEL, outcome, detail)
+    }
 }
 
 /// How full the disk under a folder is.

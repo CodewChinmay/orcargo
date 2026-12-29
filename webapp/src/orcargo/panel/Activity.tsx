@@ -71,7 +71,8 @@ export function Activity({ me, first }: { me: Me; first: Look<ActivityPage> }) {
           What happened to {unread === 1 ? "one stack" : `${unread} stacks`} cannot be read now.
         </Callout>
       ) : null}
-      {entries.length > 0 ? (
+      {/* Who is no admin gets no entries about people, so there is nothing to choose. */}
+      {entries.length > 0 && atLeast(me.role, "admin") ? (
         <fieldset className={s.filter}>
           <legend className={s.hidden}>Show</legend>
           {KINDS.map(([one, words]) => (

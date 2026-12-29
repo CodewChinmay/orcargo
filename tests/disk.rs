@@ -394,7 +394,7 @@ fn a_stack_that_cannot_say_what_it_needs_is_named_and_its_message_is_not_shown()
 fn a_viewer_reads_the_numbers_and_no_name_of_an_image() {
     let page = Page::new("viewer");
     page.look();
-    let hidden = "an operator can read why";
+    let hidden = "The details are for operators.";
     let answer = page.ask_as(Role::Viewer, "GET", "disk").unwrap()["answer"].clone();
     let text = answer.to_string();
     for name in ["shop:", "elsewhere", "mail", "sha256"] {

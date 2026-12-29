@@ -22,7 +22,7 @@ import { AddressLink } from "./panel/AddressLinks";
 import { ago } from "./panel/environment/model";
 import type { Address } from "./panel/states";
 import { who } from "./panel/who";
-import { Button, Flow, Mark, moment, Sentence, State, When, Window } from "./parts";
+import { Button, Detail, Flow, Mark, moment, Sentence, State, When, Window } from "./parts";
 import {
   hiddenOnce,
   type Report,
@@ -168,7 +168,7 @@ export function StackView({
               : null;
 
   useEffect(() => {
-    document.title = `${old ? "(?) " : report?.outcome === "fail" ? "(!) " : ""}${stack.name} ${stack.environment}`;
+    document.title = `${old ? "(?) " : report?.outcome === "fail" ? "(!) " : ""}${stack.managed ? stack.name : `${stack.name}, ${stack.environment}`} · Orcargo`;
   }, [old, report, stack]);
 
   const begin = async (order: Order) => {
@@ -581,7 +581,13 @@ function BackupCard({
             </strong>{" "}
             <span className={s.quiet}>
               {last.by ? `Asked for by ${who(last.by)}. ` : ""}
-              It took {took < 90 ? `${took} s` : `${Math.round(took / 60)} min`}.
+              It took{" "}
+              {took < 1
+                ? "less than a second"
+                : took < 90
+                  ? `${took} s`
+                  : `${Math.round(took / 60)} min`}
+              .
             </span>
           </p>
         ) : last === null && stack.can_backup ? (
@@ -747,11 +753,7 @@ function Findings({ report, told, diskAt }: { report: Report; told?: string; dis
           <span className={s.what}>
             <span className={s.name}>{one.label}</span>
             <span className={s.quiet}>
-              {one.label === told ? (
-                "See the notice above."
-              ) : (
-                <Sentence>{say(one.detail, one.outcome !== "ok") ?? ""}</Sentence>
-              )}
+              {one.label === told ? "See the notice above." : <Detail one={one} say={say} />}
             </span>
             {one.label === "disk" && diskAt ? (
               <a className={s.alertLink} href={diskAt}>

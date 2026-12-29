@@ -185,6 +185,13 @@ fn a_good_stack_is_good() {
 }
 
 #[test]
+fn one_service_is_counted_as_one() {
+    let one = vec![("config --format json", good(r#"{"services":{"app":{}}}"#))];
+    let report = check::run(&stack(), &machine(one, &running()));
+    assert_eq!(finding(&report, "compose file").1, "valid, 1 service");
+}
+
+#[test]
 fn status_tells_every_bad_state_apart_from_good() {
     for (state, health, code, expected) in [
         ("running", "", 0, Outcome::Unknown),

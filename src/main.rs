@@ -9,7 +9,7 @@ use std::process::{ExitCode, Stdio};
 use std::sync::Arc;
 
 use anyhow::{bail, Context as _};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand, ValueEnum};
 use orcargo::accounts::Accounts;
 use orcargo::addresses::{AddressBook, Addresses};
 use orcargo::asker::Asker;
@@ -27,7 +27,7 @@ use orcargo::lock::LockError;
 use orcargo::machine::{self, Local, Machine as _};
 use orcargo::panel::{Launch, Panel};
 use orcargo::people::{Moment, Name};
-use orcargo::report::{Outcome, Report};
+use orcargo::report::{self, Outcome, Report};
 use orcargo::serve;
 use orcargo::stacks;
 use orcargo::store::{self, AccessError, Store};
@@ -46,8 +46,9 @@ mod workspace_command;
 
 /// Checks, shows and updates Docker Compose stacks.
 ///
-/// Exit code: 0 when all is well, 1 when something must be fixed or a change failed, 2 when it could
-/// not run or nothing was changed.
+/// Exit code: 0 when all is well; 1 when something must be fixed or a change failed, also when the
+/// check before a change found something and nothing was changed; 2 when it could not run, or did not
+/// begin a change for another reason.
 #[derive(Parser)]
 #[command(version)]
 #[command(
@@ -382,6 +383,10 @@ impl Person for Terminal {
         drop(writeln!(std::io::stdout(), "{line}"));
     }
 
+    fn report(&mut self, report: &Report) {
+        self.show(as_shown(report).trim_end());
+    }
+
     fn changes(&mut self) {
         if self.interrupts.is_some() {
             return;
@@ -690,7 +695,7 @@ fn web(
             Panel::new(stacks, launcher(false)?)
         }
         Shown::List(list) => {
-            print(&stacks::text(&list))?;
+            print(&stacks::terminal_text(&list, terminal_width()))?;
             let machine = |stack: &Stack| Local::new(stack.folder.clone());
             Panel::listed(list, &machine, launcher(true)?)
                 .with_addresses(addresses(store::data_folder_here()?))
@@ -1157,7 +1162,7 @@ fn list_stacks(action: Option<ListAction>, json: bool) -> anyhow::Result<ExitCod
             if json {
                 print(&(stacks::json(&list)? + "\n"))?;
             } else {
-                print(&stacks::text(&list))?;
+                print(&stacks::terminal_text(&list, terminal_width()))?;
             }
             let broken = list.iter().any(|listed| listed.stack.is_none());
             return Ok(ExitCode::from(u8::from(broken)));
@@ -1280,12 +1285,26 @@ fn check_one(options: &Look) -> anyhow::Result<ExitCode> {
 fn show(report: &Report, json: bool) -> anyhow::Result<ExitCode> {
     if json {
         print(&(serde_json::to_string_pretty(report)? + "\n"))?;
-    } else if std::io::stdout().is_terminal() {
-        print(&report.terminal_text(in_color()))?;
     } else {
-        print(&report.text())?;
+        print(&as_shown(report))?;
     }
     Ok(ExitCode::from(u8::from(report.outcome == Outcome::Fail)))
+}
+
+/// The report as this program writes it here: a table in a terminal, plain lines into a pipe.
+fn as_shown(report: &Report) -> String {
+    if std::io::stdout().is_terminal() {
+        report.terminal_text(in_color(), terminal_width())
+    } else {
+        report.text()
+    }
+}
+
+/// The columns of the terminal that the output goes to; nothing when it is no terminal, or one that
+/// does not say.
+fn terminal_width() -> Option<usize> {
+    let size = rustix::termios::tcgetwinsize(std::io::stdout()).ok()?;
+    Some(usize::from(size.ws_col)).filter(|width| *width > 0)
 }
 
 /// Whether the output is a terminal that shows colours and nobody asked for none.
@@ -1301,6 +1320,13 @@ fn show_history(options: &Look) -> anyhow::Result<ExitCode> {
     let history = History::read(&stack, &machine)?;
     if options.json {
         print(&(serde_json::to_string_pretty(&history)? + "\n"))?;
+    } else if std::io::stdout().is_terminal() {
+        print(&history.terminal_text(
+            &stack.name,
+            &stack.environment,
+            in_color(),
+            terminal_width(),
+        ))?;
     } else {
         print(&history.text())?;
     }
@@ -1377,7 +1403,7 @@ fn show_disk(json: bool) -> anyhow::Result<ExitCode> {
     if json {
         print(&(usage.json()? + "\n"))?;
     } else {
-        print(&usage.text())?;
+        print(&usage.terminal_text(terminal_width()))?;
         if list.is_empty() {
             print("No stack is in the list here, so no image is marked as needed by one.\n")?;
         }
@@ -1529,8 +1555,35 @@ fn said_once(error: &anyhow::Error) -> String {
         })
 }
 
+/// The command line, whose help fits `width` columns. Without a width no line of it is wrapped, so a
+/// pipe or a file gets the same text whatever the terminal beside it is.
+fn command_line(width: Option<usize>) -> clap::Command {
+    // Zero is clap's word for no limit.
+    let mut command = Cli::command().term_width(width.unwrap_or(0));
+    let Some(width) = width else {
+        return command;
+    };
+    command.build();
+    fit_usage(command, width)
+}
+
+/// clap wraps all of its help but the line that says how a command is used.
+fn fit_usage(mut command: clap::Command, width: usize) -> clap::Command {
+    const HEAD: &str = "Usage: ";
+    let usage = command.render_usage().to_string();
+    if usage.chars().count() > width {
+        let rest = usage.trim_start_matches(HEAD);
+        let lines = report::wrap(rest, width.saturating_sub(HEAD.len()));
+        let indent = " ".repeat(HEAD.len());
+        command = command.override_usage(lines.join(&format!("\n{indent}")));
+    }
+    command.mut_subcommands(|sub| fit_usage(sub, width))
+}
+
 fn main() -> ExitCode {
-    Cli::parse()
+    let matches = command_line(terminal_width()).get_matches();
+    Cli::from_arg_matches(&matches)
+        .unwrap_or_else(|error| error.exit())
         .command
         .map_or_else(|| workspace_command::run(false), run)
         .unwrap_or_else(|error| {
@@ -1553,6 +1606,21 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         assert_eq!(with_environment(&folder), (folder.as_path(), None));
         std::fs::remove_dir(&folder).unwrap();
+    }
+
+    #[test]
+    fn no_line_of_the_help_is_wider_than_the_terminal() {
+        fn look(command: &mut clap::Command) {
+            for help in [command.render_help(), command.render_long_help()] {
+                for line in help.to_string().lines() {
+                    assert!(line.chars().count() <= 80, "{}: {line}", command.get_name());
+                }
+            }
+            command.get_subcommands_mut().for_each(look);
+        }
+        let mut command = command_line(Some(80));
+        command.build();
+        look(&mut command);
     }
 
     #[test]

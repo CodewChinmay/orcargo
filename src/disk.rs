@@ -19,6 +19,7 @@ use crate::config::Stack;
 use crate::history::History;
 use crate::machine::Machine;
 use crate::probe::{self, message_of};
+use crate::report::fit;
 use crate::settings::Settings;
 use crate::store::Number;
 use crate::text::ProgramText;
@@ -621,7 +622,18 @@ impl Image {
 }
 
 impl Usage {
-    /// The look as text for a terminal.
+    /// The look as text for a terminal of `width` columns. Names of images stay whole and go on in the
+    /// next line, as a person copies them to remove an image.
+    #[must_use]
+    pub fn terminal_text(&self, width: Option<usize>) -> String {
+        let text = self.text();
+        match width {
+            Some(width) => fit::hang(&text, width),
+            None => text,
+        }
+    }
+
+    /// The look as text for a pipe or a file.
     #[must_use]
     pub fn text(&self) -> String {
         let mut text = String::new();
@@ -641,11 +653,15 @@ impl Usage {
                 why.as_deref().unwrap_or_default()
             ),
         };
+        let took = match self.took {
+            0 => "less than a second".to_owned(),
+            1 => "1 second".to_owned(),
+            seconds => format!("{seconds} seconds"),
+        };
         let _ = writeln!(
             text,
-            "\nDocker, as it was at {} (measured in {} seconds)",
-            utc(self.looked),
-            self.took
+            "\nDocker, as it was at {} (measured in {took})",
+            utc(self.looked)
         );
         match (&self.docker, &self.docker_problem) {
             (Some(docker), _) => {
@@ -697,7 +713,7 @@ impl Usage {
             (Some(images), _) => {
                 let _ = writeln!(
                     text,
-                    "\nImages that no container uses, the largest first ({}):\n  {:>12}{:>12}  image",
+                    "\nImages that no container uses, the largest first ({}):\n  {:>12}{:>14}  image",
                     images.len(),
                     "size",
                     "only its own"
@@ -711,7 +727,7 @@ impl Usage {
                     };
                     let _ = writeln!(
                         text,
-                        "  {:>12}{:>12}  {name}\n  {:24}  {}",
+                        "  {:>12}{:>14}  {name}\n  {:26}  {}",
                         human(image.size),
                         human(image.unique),
                         "",
@@ -1141,5 +1157,50 @@ not json
         assert!(text.contains("without a name, 0123456789ab"), "{text}");
         assert!(text.contains("not of a stack in the list"), "{text}");
         assert!(!text.to_lowercase().contains("safe"), "{text}");
+        assert!(
+            text.contains("        size  only its own  image\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_name_of_an_image_stays_whole_in_a_narrow_terminal() {
+        let name = format!("registry.example.com/{}:1.0", "shop-".repeat(16));
+        let text = Usage {
+            unused_images: Some(vec![Image {
+                id: "sha256:aa".into(),
+                names: vec![name.as_str().into()],
+                size: Some(1_000),
+                unique: None,
+                stacks: Vec::new(),
+            }]),
+            ..usage(1_800_000_000)
+        }
+        .terminal_text(Some(80));
+        assert!(text.lines().all(|line| line.len() <= 80), "{text}");
+        let joined: String = text.split_whitespace().collect();
+        assert!(joined.contains(&name), "{text}");
+    }
+
+    #[test]
+    fn a_look_that_took_no_time_or_one_second_is_said_in_words() {
+        let said = |took| {
+            Usage {
+                took,
+                ..usage(1_800_000_000)
+            }
+            .text()
+        };
+        assert!(
+            said(0).contains("(measured in less than a second)"),
+            "{}",
+            said(0)
+        );
+        assert!(said(1).contains("(measured in 1 second)"), "{}", said(1));
+        assert!(
+            said(17).contains("(measured in 17 seconds)"),
+            "{}",
+            said(17)
+        );
     }
 }
