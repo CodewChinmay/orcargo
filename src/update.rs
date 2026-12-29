@@ -530,9 +530,9 @@ impl<'a> Change<'a> {
             .find(|finding| finding.outcome > Outcome::Unknown)
             .map(|finding| format!("{}: {}", finding.label, finding.detail));
         let version = version.to_string();
-        let runs = services
-            .iter()
-            .any(|service| service.state == "running" && service.version.contains(&version));
+        let runs = services.iter().any(|service| {
+            service.state == "running" && version::is_in(&version, &service.version)
+        });
         let proof = status::proof(&services, &findings, &version);
         let problem = service
             .or(finding)
