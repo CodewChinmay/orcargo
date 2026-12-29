@@ -388,6 +388,44 @@ fn a_running_deploy_is_not_disturbed() {
 }
 
 #[test]
+fn a_terminal_uses_ssh_as_carefully_as_the_panel() {
+    let world = World::new("ssh-options");
+    let ssh = world.root.join("bin/ssh");
+    let real = std::fs::read_to_string(&ssh).unwrap();
+    let asked = world.root.join("asked");
+    let (first, rest) = real.split_once('\n').unwrap();
+    std::fs::write(
+        &ssh,
+        format!(
+            "{first}\nprintf '%s\\n' \"$*\" >> '{}'\n{rest}",
+            asked.display()
+        ),
+    )
+    .unwrap();
+    world.deploy("1.0", true, &mut someone(true)).unwrap();
+    let asked = std::fs::read_to_string(asked).unwrap();
+    let calls: Vec<_> = asked
+        .lines()
+        .filter(|line| line.starts_with("-o "))
+        .collect();
+    assert!(calls.len() > 1, "{asked}");
+    for call in calls {
+        for option in [
+            "StrictHostKeyChecking=ask",
+            "ForwardAgent=no",
+            "ForwardX11=no",
+            "ClearAllForwardings=yes",
+            "ControlMaster=no",
+            "ControlPath=none",
+        ] {
+            assert!(call.contains(option), "{option}: {call}");
+        }
+        // A person at a terminal may still type the password of a key.
+        assert!(!call.contains("BatchMode"), "{call}");
+    }
+}
+
+#[test]
 fn an_address_cannot_be_an_option_of_ssh() {
     let world = World::new("address");
     let stack = world.stack();

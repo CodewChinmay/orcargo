@@ -36,6 +36,9 @@ It looks at the server, says what it will do, and asks. Then:
 - **Give every environment its own `folder`.** Two in one folder would replace each other's files.
 - **Prepare the server first:** Docker, SSH with a key, the firewall, DNS, and `docker login` for a private registry. The user needs
   to write in `folder` and to use Docker. Images come from your registry; Orcargo does not build or send them.
+- **The server must be known to SSH.** In a terminal, `ssh` shows the key of a new server and asks; compare it before you say yes. A
+  script and the panel refuse such a server, also when your SSH settings would accept it, so connect once by hand or put its key into
+  `known_hosts` first. Orcargo forwards no agent, display or port, and does not share a connection that is open already.
 - **`--program` sends Orcargo itself,** to `.orcargo/` on the server. It must be built for the server; without it, the server needs
   `orcargo` on its `PATH`. **An Orcargo of 0.7.0 or older there cannot take a release as a whole:** `deploy` then stops before
   it sends anything, and `--program` once brings a newer one. Take it from the [releases](https://github.com/faridlab/orcargo/releases) and unpack it; `--program` wants the

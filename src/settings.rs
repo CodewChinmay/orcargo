@@ -1,6 +1,9 @@
 //! The env file of a stack: which settings are there, never what they hold.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+
+use data_encoding::{Encoding, BASE64, BASE64URL, HEXLOWER, HEXUPPER, HEXUPPER_PERMISSIVE};
 
 use crate::version::Version;
 
@@ -8,6 +11,9 @@ pub(crate) const REDACT: &str = "# orcargo redact ";
 
 /// Values shorter than this are not hidden: hiding `1` or `on` would make every message unreadable.
 const SHORTEST_HIDDEN: usize = 4;
+
+/// Encoded pieces shorter than this are not hidden: they would be found in words by chance.
+const SHORTEST_ENCODED: usize = 6;
 
 /// The settings of an env file. The values never leave this type.
 #[derive(Default)]
@@ -17,6 +23,8 @@ pub struct Settings(
     Option<String>,
     /// Secrets explicitly marked by the managed app, including values still in old container logs.
     Vec<String>,
+    /// What [`Self::hide`] replaces, found at the first use: a log asks for it at every line.
+    OnceLock<Vec<String>>,
 );
 
 impl std::fmt::Debug for Settings {
@@ -66,7 +74,7 @@ impl Settings {
             let value = value(rest.trim_start(), &mut lines);
             settings.insert(name.trim_end().to_owned(), value);
         }
-        Self(settings, None, secrets)
+        Self(settings, None, secrets, OnceLock::new())
     }
 
     /// Names the setting that holds the version. A bare version there is no secret, so messages keep
@@ -74,6 +82,7 @@ impl Settings {
     #[must_use]
     pub(crate) fn with_version_in(mut self, name: Option<&str>) -> Self {
         self.1 = name.map(ToOwned::to_owned);
+        self.3 = OnceLock::new();
         self
     }
 
@@ -107,10 +116,24 @@ impl Settings {
 
     /// Replaces the values of the settings in a text, so messages of other programs can be shown.
     /// A plain word such as `redis` stays, unless the name of its setting sounds secret: hiding every
-    /// `redis` and `file` makes a message about a failure useless.
+    /// `redis` and `file` makes a message about a failure useless. A value is also found in base64, as
+    /// part of an address, and inside JSON.
     #[must_use]
     pub fn hide(&self, text: &str) -> String {
-        let mut values: Vec<String> = self
+        let values = self.3.get_or_init(|| self.hidden());
+        values.iter().fold(text.to_owned(), |text, value| {
+            if text.contains(value.as_str()) {
+                text.replace(value.as_str(), "[hidden]")
+            } else {
+                text
+            }
+        })
+    }
+
+    /// Every text that must not be shown, the longest first, so a value inside another one leaves nothing of
+    /// the longer one behind.
+    fn hidden(&self) -> Vec<String> {
+        let mut values: BTreeSet<String> = self
             .0
             .iter()
             .filter(|(name, value)| {
@@ -118,7 +141,7 @@ impl Settings {
                 !version && (sounds_secret(name) || !is_plain_word(value))
             })
             .flat_map(|(_, value)| [value.clone(), without_escapes(value)])
-            .chain(self.0.values().filter_map(|value| password_in(value)))
+            .chain(self.0.values().flat_map(|value| passwords_in(value)))
             .flat_map(|value| {
                 let lines: Vec<_> = value.lines().map(|line| line.trim().to_owned()).collect();
                 lines
@@ -131,12 +154,60 @@ impl Settings {
                 .flat_map(|value| [value.clone(), without_escapes(value)])
                 .filter(|value| !value.is_empty()),
         );
-        // Longest first, so a value inside another one leaves nothing of the longer one behind.
-        values.sort_unstable_by_key(|value| std::cmp::Reverse(value.len()));
-        values.iter().fold(text.to_owned(), |text, value| {
-            text.replace(value.as_str(), "[hidden]")
-        })
+        let encoded: Vec<_> = values.iter().flat_map(|value| encoded(value)).collect();
+        values.extend(encoded);
+        let mut values: Vec<_> = values.into_iter().collect();
+        values.sort_by_key(|value| std::cmp::Reverse(value.len()));
+        values
     }
+}
+
+/// The forms in which programs write a value when they do not write it as it is.
+fn encoded(value: &str) -> Vec<String> {
+    let mut forms = Vec::new();
+    for base64 in [&BASE64, &BASE64URL] {
+        let whole = base64.encode(value.as_bytes());
+        forms.push(whole.trim_end_matches('=').to_owned());
+        forms.push(whole);
+        // Inside a longer text, such as `user:password`, a value begins at one of three places of a group.
+        // Only the letters that hold nothing of its neighbours are the same everywhere.
+        for before in 0..3 {
+            let mut bytes = vec![0; before];
+            bytes.extend(value.as_bytes());
+            let letters = base64.encode(&bytes);
+            let own = (before * 8).div_ceil(6)..bytes.len() * 8 / 6;
+            forms.extend(letters.get(own).map(ToOwned::to_owned));
+        }
+    }
+    // Programs differ in the signs that they leave as they are in an address.
+    for kept in ["-_.~", "-_.~/", "-_.~!'()*", "-_.~!'()*;/?:@&=+$,#"] {
+        for codes in [&HEXUPPER, &HEXLOWER] {
+            let form = in_address(value, kept, codes);
+            forms.push(form.replace("%20", "+"));
+            forms.push(form);
+        }
+    }
+    // Text always becomes JSON; without an answer there is no such form to hide.
+    if let Ok(json) = serde_json::to_string(value) {
+        forms.push(json.trim_matches('"').to_owned());
+    }
+    forms.retain(|form| form.len() >= SHORTEST_ENCODED && form != value);
+    forms
+}
+
+/// The value as a part of an address: letters, digits and the signs of `kept` stay, the rest is `%` and a code.
+fn in_address(value: &str, kept: &str, codes: &Encoding) -> String {
+    let mut text = String::new();
+    for byte in value.bytes() {
+        let c = char::from(byte);
+        if c.is_ascii_alphanumeric() || (c.is_ascii() && kept.contains(c)) {
+            text.push(c);
+        } else {
+            text.push('%');
+            text.push_str(&codes.encode(&[byte]));
+        }
+    }
+    text
 }
 
 /// One value, without its quotes. A quoted value may go on over several lines.
@@ -179,12 +250,37 @@ fn without_escapes(value: &str) -> String {
     clean
 }
 
-/// The password inside an address such as `postgres://shop:password@db/shop`; programs also show it alone.
-fn password_in(value: &str) -> Option<String> {
-    let (_, rest) = value.split_once("://")?;
-    let (user, _) = rest.rsplit_once('@')?;
-    let (_, password) = user.split_once(':')?;
-    Some(password.to_owned())
+/// The password inside an address such as `postgres://shop:password@db/shop`, as it stands there and as the
+/// program uses it; programs also show it alone.
+fn passwords_in(value: &str) -> Vec<String> {
+    let password = || {
+        let (_, rest) = value.split_once("://")?;
+        let (user, _) = rest.rsplit_once('@')?;
+        Some(user.split_once(':')?.1)
+    };
+    password().map_or_else(Vec::new, |password| {
+        vec![password.to_owned(), without_codes(password)]
+    })
+}
+
+/// A part of an address with its codes such as `%40` read. What is no code stays as it is.
+fn without_codes(text: &str) -> String {
+    let mut bytes = Vec::new();
+    let mut rest = text.as_bytes();
+    while let Some((first, after)) = rest.split_first() {
+        let code = (*first == b'%')
+            .then(|| after.split_at_checked(2))
+            .flatten()
+            .and_then(|(code, after)| Some((HEXUPPER_PERMISSIVE.decode(code).ok()?, after)));
+        if let Some((byte, after)) = code {
+            bytes.extend(byte);
+            rest = after;
+        } else {
+            bytes.push(*first);
+            rest = after;
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn sounds_secret(name: &str) -> bool {
@@ -285,6 +381,51 @@ mod tests {
             settings.hide("pa\"ss99, horse, battery, shop at db"),
             "[hidden], [hidden], [hidden], shop at db"
         );
+    }
+
+    #[test]
+    fn hides_a_secret_that_a_program_wrote_in_another_form() {
+        let settings = Settings::parse(
+            "API_KEY=s3cr3t/with+signs é\nURL=postgres://shop:p%40ss%2Fw0rd@db/shop\nQUOTED_KEY='a\"b\"c-d'",
+        );
+        for text in [
+            // base64: alone, without padding, for an address, and as `user:password` of a header.
+            "czNjcjN0L3dpdGgrc2lnbnMgw6k=",
+            "czNjcjN0L3dpdGgrc2lnbnMgw6k",
+            "czNjcjN0L3dpdGgrc2lnbnMgw6k%3D",
+            // In an address, by programs that leave different signs as they are.
+            "s3cr3t%2Fwith%2Bsigns%20%C3%A9",
+            "s3cr3t%2fwith%2bsigns%20%c3%a9",
+            "s3cr3t/with%2Bsigns%20%C3%A9",
+            "s3cr3t%2Fwith%2Bsigns+%C3%A9",
+            // What the address of the database holds, as the program uses it.
+            "p@ss/w0rd",
+            "p%40ss%2Fw0rd",
+            // Inside JSON.
+            r#"a\"b\"c-d"#,
+        ] {
+            let shown = settings.hide(&format!("<{text}>"));
+            assert!(shown.starts_with("<[hidden]"), "{text}: {shown}");
+            assert!(shown.len() <= "<[hidden]%3D>".len(), "{text}: {shown}");
+        }
+        assert_eq!(settings.hide("signs with a secret"), "signs with a secret");
+    }
+
+    #[test]
+    fn hides_a_password_inside_an_encoded_header() {
+        let settings = Settings::parse("DB_PASSWORD=correct-horse-battery");
+        for user in ["a", "ab", "abc", "shop"] {
+            let header = data_encoding::BASE64
+                .encode(format!("{user}:correct-horse-battery:and more").as_bytes());
+            let shown = settings.hide(&header);
+            assert!(shown.contains("[hidden]"), "{user}: {shown}");
+            // Around it at most the letters stay that also hold a part of its neighbours.
+            let others = format!("{user}::and more").len().div_ceil(3) * 4;
+            assert!(
+                shown.len() <= "[hidden]".len() + others + 4,
+                "{user}: {shown}"
+            );
+        }
     }
 
     #[test]

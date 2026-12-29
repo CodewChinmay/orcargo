@@ -304,6 +304,25 @@ fn an_address_must_answer_with_success() {
 }
 
 #[test]
+fn a_login_inside_the_address_is_never_shown() {
+    let mut stack = stack();
+    stack.settings.health.url =
+        Some("https://probe:horse@shop.example.com/up?token=battery".to_owned());
+    for answer in [
+        good("200"),
+        good("503"),
+        bad("curl: (3) bad address https://probe:horse@shop.example.com/up?token=battery"),
+        bad("curl: (6) could not resolve probe:horse"),
+    ] {
+        let report = status::run(&stack, &machine(vec![("curl", answer)], &running()));
+        let (_, detail) = finding(&report, "address");
+        assert!(detail.contains("shop.example.com/up"), "{detail}");
+        let all = report.text() + &serde_json::to_string(&report).unwrap();
+        assert!(!all.contains("horse") && !all.contains("battery"), "{all}");
+    }
+}
+
+#[test]
 fn a_port_of_another_program_is_reported_and_our_own_is_not() {
     let mut taken = machine(vec![], &[]);
     taken.ports = vec![8080];

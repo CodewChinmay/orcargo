@@ -758,6 +758,21 @@ fn a_retry_remembers_the_last_good_version_and_the_touched_database() {
 }
 
 #[test]
+fn a_version_that_only_ends_like_the_new_one_is_not_the_new_one() {
+    let server = Server::new();
+    "11.1".clone_into(&mut server.running.borrow_mut());
+    let mut stack = stack();
+    let steps = stack.settings.update.as_mut().unwrap();
+    steps.before_migrate = vec!["backup".to_owned()];
+    steps.after_migrate = vec!["other".to_owned()];
+    let error = update::update(&stack, &server, &mut yes(), &"1.1".parse().unwrap()).unwrap_err();
+    assert!(
+        error.to_string().contains("no service runs version 1.1"),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_retry_after_a_failed_migration_accepts_the_first_backup() {
     let server = Server::new();
     *server.breaks.borrow_mut() = "migrate";
