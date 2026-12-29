@@ -29,6 +29,7 @@ The logs of all services in one place, here or on a server, and more care with s
 - An update to `1.1` was taken as running while the stack still ran `11.1`, or another version that contains the new number.
 - A secret of the env file is hidden also in base64, as in the header of a request, as part of an address, and inside JSON.
 - A login or a token inside `health.url` is no longer shown in reports, `--json`, the panel and alerts.
+- On a phone or tablet, the menu closed again when it was opened at the moment the page appeared.
 
 ## [0.8.0] - 2026-12-29
 

@@ -133,7 +133,8 @@ export function Shell({
         ? `environment ${route.name} ${route.job ?? ""}`
         : route.screen;
   useEffect(() => {
-    setMenu(false);
+    // Not at the first one: somebody may have opened the menu before this ran.
+    if (!first.current) setMenu(false);
     if (at !== "stack" && at !== "environment") document.title = `${TITLES[at]} · Orcargo`;
     if (!first.current || entered) main.current?.focus();
     first.current = false;
