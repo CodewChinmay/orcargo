@@ -857,10 +857,13 @@ impl Timeline {
             Told::TooOld(why) => return nothing(Source::TooOld, Some(why)),
         };
         let newer = (unread > 0).then(|| {
-            format!(
-                "{unread} entries of the server's history were written by a newer Orcargo and are \
-                 not shown"
-            )
+            let entries = if unread == 1 {
+                "entry of the server's history was"
+            } else {
+                "entries of the server's history were"
+            };
+            let are = if unread == 1 { "is" } else { "are" };
+            format!("{unread} {entries} written by a newer Orcargo and {are} not shown")
         });
         let known = Known {
             stack,
@@ -931,11 +934,12 @@ impl Timeline {
         }
         let more = self.entries.len().saturating_sub(SHOWN);
         if more > 0 {
-            paragraph(
-                &mut text,
-                "  ",
-                &format!("{more} older entries are not shown; --json has them all."),
-            );
+            let entries = if more == 1 {
+                "entry is not shown; --json has it too"
+            } else {
+                "entries are not shown; --json has them all"
+            };
+            paragraph(&mut text, "  ", &format!("{more} older {entries}."));
         }
         if self.entries.is_empty() {
             text.push_str("  No deployment is written down.\n");

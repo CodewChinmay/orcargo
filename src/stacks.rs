@@ -10,6 +10,7 @@ use thiserror::Error;
 use crate::asker::Asker;
 use crate::config::{self, ConfigError, Stack};
 use crate::people::Moment;
+use crate::report::fit;
 use crate::store::{Entry, Number, Store, StoreError, What};
 use crate::trust::{self, TrustError};
 
@@ -299,6 +300,58 @@ pub fn text(all: &[Listed]) -> String {
         text.push('\n');
     }
     text
+}
+
+/// The list for a terminal of `width` columns: long names lose their middle, and a folder or a
+/// reason that does not fit goes on under itself.
+#[must_use]
+pub fn terminal_text(all: &[Listed], width: Option<usize>) -> String {
+    let Some(width) = width else {
+        return text(all);
+    };
+    let plain = text(all);
+    if plain.lines().all(|line| fit::columns(line) <= width) {
+        return plain;
+    }
+    let widest = |of: fn(&Listed) -> &str| {
+        let longest = all.iter().map(|stack| fit::columns(of(stack))).max();
+        longest.unwrap_or(0).min((width / 4).max(12))
+    };
+    let name = widest(|stack| &stack.name);
+    let environment = widest(|stack| &stack.environment);
+    let padded = |text: &str, columns: usize| {
+        let text = fit::shorten(text, columns);
+        let padding = " ".repeat(columns.saturating_sub(fit::columns(&text)));
+        text + &padding
+    };
+    let mut fitted = String::new();
+    for stack in all {
+        let mut start = format!(
+            "{:>3}  {}  {}  ",
+            stack.number.0,
+            padded(&stack.name, name),
+            padded(&stack.environment, environment),
+        );
+        let mut indent = fit::columns(&start);
+        // Too little room beside the names: the folder goes under them.
+        if width.saturating_sub(indent) < 24 {
+            start = format!("{}\n     ", start.trim_end());
+            indent = 5;
+        }
+        let folder = stack.folder.display().to_string();
+        let folder = fit::wrap(&folder, width.saturating_sub(indent));
+        // Writing to a string cannot fail.
+        let _ = writeln!(
+            fitted,
+            "{start}{}",
+            folder.join(&format!("\n{}", " ".repeat(indent)))
+        );
+        if let Some(why) = stack.state.sentence() {
+            let why = fit::wrap(why, width.saturating_sub(11));
+            let _ = writeln!(fitted, "     FAIL  {}", why.join("\n           "));
+        }
+    }
+    fitted
 }
 
 #[derive(Serialize)]

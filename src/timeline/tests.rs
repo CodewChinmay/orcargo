@@ -499,7 +499,11 @@ fn the_answer_of_each_age_of_server_is_told_apart() {
     let newer = r#"{"attempts":[{"kind":"teleport"}],"moons":[1]}"#;
     let timeline = of(answered(newer, ""), &[]);
     assert_eq!(timeline.server, Source::Read);
-    assert!(timeline.reason.as_deref().unwrap().contains("1 entries"));
+    assert!(timeline
+        .reason
+        .as_deref()
+        .unwrap()
+        .contains("1 entry of the server's history was"));
     assert!(timeline.recovery.is_none());
     assert_eq!(timeline.exit_code(), 2);
 

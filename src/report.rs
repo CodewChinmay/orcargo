@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::text::ProgramText;
 
+pub(crate) mod fit;
+
+/// The lines of a text in at most `width` columns; a line that fits stays as it is.
+#[must_use]
+pub fn wrap(text: &str, width: usize) -> Vec<String> {
+    fit::wrap(text, width)
+}
+
 /// How one thing stands. The order is from best to worst.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -151,19 +159,20 @@ impl Report {
         }
     }
 
-    /// The report as text for a terminal.
+    /// The report as text for a pipe or a file, which programs may read.
     #[must_use]
     pub fn text(&self) -> String {
-        self.render(false, false)
+        self.render(false, false, None)
     }
 
-    /// An interactive report with labelled sections and optional colour.
+    /// An interactive report with labelled sections and optional colour. With the `width` of the
+    /// terminal, no line is longer than that.
     #[must_use]
-    pub fn terminal_text(&self, color: bool) -> String {
-        self.render(true, color)
+    pub fn terminal_text(&self, color: bool, width: Option<usize>) -> String {
+        self.render(true, color, width)
     }
 
-    fn render(&self, terminal: bool, color: bool) -> String {
+    fn render(&self, terminal: bool, color: bool, width: Option<usize>) -> String {
         let mut rows: Vec<Vec<&str>> = Vec::new();
         let ports: Vec<_> = if terminal {
             self.services
@@ -218,16 +227,13 @@ impl Report {
         let mut text = String::new();
         if terminal {
             let command = format!("orcargo {}", self.command);
-            let target = if title.is_empty() {
-                String::new()
-            } else {
-                format!("  ·  {title}")
-            };
-            let _ = writeln!(text, "{}{target}\n", paint(&command, "1", color));
+            text = heading(&command, &self.name, &self.environment, color, width);
         } else if !title.is_empty() {
             text = format!("{title}\n\n");
         }
-        text.push_str(&table(&rows, color));
+        // Service, container and version; in the other table, what was looked at.
+        let fit = |names| width.map(|width| Fit { width, names });
+        text.push_str(&table(&rows, color, fit(&[1, 2, 3])));
         if !rows.is_empty() {
             text.push('\n');
         }
@@ -239,7 +245,7 @@ impl Report {
         if terminal && !rows.is_empty() {
             rows.insert(0, vec!["", "Check", "Details"]);
         }
-        text.push_str(&table(&rows, color));
+        text.push_str(&table(&rows, color, fit(&[1])));
         text.push('\n');
         text.push_str(&self.summary());
         text.push('\n');
@@ -279,35 +285,145 @@ impl Report {
     }
 }
 
-/// Lines the columns up; the last column keeps its own width.
-fn table(rows: &[Vec<&str>], color: bool) -> String {
+/// The first lines of a report in a terminal: the command, and what it looked at.
+pub(crate) fn heading(
+    command: &str,
+    name: &str,
+    environment: &str,
+    color: bool,
+    width: Option<usize>,
+) -> String {
+    let (mut name, mut environment) = (name.to_owned(), environment.to_owned());
+    let mut between = "  ·  ";
+    if let Some(width) = width {
+        environment = fit::shorten(&environment, width / 3);
+        let beside = fit::columns(&environment) + 2;
+        let mut taken = fit::columns(command) + fit::columns(between) + beside;
+        // Too narrow for one line: what was looked at goes under the command.
+        if width.saturating_sub(taken) < 8 && fit::columns(&name) + taken > width {
+            between = "\n  ";
+            taken = 2 + beside;
+        }
+        name = fit::shorten(&name, width.saturating_sub(taken));
+    }
+    let title = format!("{name}  {environment}");
+    let title = title.trim();
+    let target = if title.is_empty() {
+        String::new()
+    } else {
+        format!("{between}{title}")
+    };
+    format!("{}{target}\n\n", paint(command, "1", color))
+}
+
+/// How a table is made to fit a terminal.
+#[derive(Clone, Copy)]
+pub(crate) struct Fit<'a> {
+    /// The columns of the terminal.
+    pub width: usize,
+    /// Which columns of the table are names, which may be shortened in the middle.
+    pub names: &'a [usize],
+}
+
+fn styled(mark: &str, width: usize, color: bool) -> String {
+    let style = match mark.trim() {
+        "ok" => "32",
+        "FAIL" => "1;31",
+        "warn" => "33",
+        "?" => "2",
+        _ => "",
+    };
+    paint(&format!("{mark:<width$}"), style, color).into_owned()
+}
+
+/// Lines the columns up; the last column keeps its own width, or wraps under itself to fit.
+pub(crate) fn table(rows: &[Vec<&str>], color: bool, fit: Option<Fit<'_>>) -> String {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let widths: Vec<usize> = (0..columns)
+    // What a program reads is lined up by characters, as it always was.
+    let measure = |cell: &str| match fit {
+        Some(_) => fit::columns(cell),
+        None => cell.chars().count(),
+    };
+    let mut widths: Vec<usize> = (0..columns)
         .map(|column| {
             rows.iter()
                 .filter_map(|row| row.get(column))
-                .map(|cell| cell.chars().count())
+                .map(|cell| measure(cell))
                 .max()
                 .unwrap_or(0)
         })
         .collect();
+    if let Some(fit) = fit {
+        let Some(narrowed) = fit::narrow(widths, fit.names, fit.width) else {
+            return stacked(rows, color, fit);
+        };
+        widths = narrowed;
+    }
     let mut text = String::new();
     for row in rows {
         let mut line = String::from("  ");
-        for (position, (cell, width)) in row.iter().zip(&widths).enumerate() {
-            // Writing to a String cannot fail.
-            let padded = format!("{cell:<width$}");
-            let style = match cell.trim() {
-                "ok" => "32",
-                "FAIL" => "1;31",
-                "warn" => "33",
-                "?" => "2",
-                _ => "",
+        for (position, (cell, &width)) in row.iter().zip(&widths).enumerate() {
+            let cell = match fit {
+                Some(fit) if position + 1 == columns => {
+                    let indent = 2 + widths.iter().take(position).map(|w| w + 2).sum::<usize>();
+                    let lines = fit::wrap(cell, fit.width.saturating_sub(indent));
+                    lines.join(&format!("\n{}", " ".repeat(indent))).into()
+                }
+                Some(fit) if fit.names.contains(&position) => fit::shorten(cell, width).into(),
+                _ => std::borrow::Cow::Borrowed(*cell),
             };
-            let _ = write!(line, "{}  ", paint(&padded, style, color && position == 0));
+            let padding = " ".repeat(width.saturating_sub(measure(&cell)));
+            if position == 0 {
+                line.push_str(&styled(&cell, width, color));
+            } else {
+                line.push_str(&cell);
+                line.push_str(&padding);
+            }
+            line.push_str("  ");
         }
         text.push_str(line.trim_end());
         text.push('\n');
+    }
+    text
+}
+
+/// A table for a terminal that is too narrow for columns: each row has its mark and first name on a
+/// line, and the rest under it. A first row without a mark holds the names of the columns.
+fn stacked(rows: &[Vec<&str>], color: bool, fit: Fit<'_>) -> String {
+    const INDENT: &str = "        ";
+    let Fit { width, names } = fit;
+    let header = rows.first().filter(|row| row.first() == Some(&""));
+    let room = width.saturating_sub(INDENT.len());
+    let mut text = String::new();
+    for row in rows.iter().skip(usize::from(header.is_some())) {
+        let [mark, first, rest @ ..] = row.as_slice() else {
+            continue;
+        };
+        let first = fit::shorten(first, room);
+        // Writing to a String cannot fail.
+        let _ = writeln!(text, "  {}  {first}", styled(mark, 4, color));
+        let rest = match (rest, header) {
+            ([only], _) => (*only).to_owned(),
+            (_, header) => rest
+                .iter()
+                .enumerate()
+                .filter(|(_, cell)| !cell.is_empty())
+                .map(|(position, cell)| {
+                    let head = header.and_then(|row| row.get(position + 2));
+                    let head = head.unwrap_or(&"").to_lowercase();
+                    let cell = if names.contains(&(position + 2)) {
+                        fit::shorten(cell, room.saturating_sub(head.len() + 2))
+                    } else {
+                        (*cell).to_owned()
+                    };
+                    format!("{head} {cell}")
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        for line in fit::wrap(&rest, room) {
+            let _ = writeln!(text, "{INDENT}{line}");
+        }
     }
     text
 }
@@ -328,7 +444,7 @@ mod tests {
     fn terminal_report_labels_columns_and_keeps_uncertainty_visible() {
         let report = Report::new("status", "shop", "dev", Vec::new(), Vec::new());
         assert!(report
-            .terminal_text(false)
+            .terminal_text(false, None)
             .contains("orcargo status  ·  shop  dev"));
         assert!(report.text().contains("Nothing was checked."));
         let service = Service {
@@ -343,10 +459,56 @@ mod tests {
         };
         let report = Report::new("status", "shop", "dev", vec![service], Vec::new());
         for word in ["Service", "Container", "Ports", "8080", "shop-web-1"] {
-            assert!(report.terminal_text(false).contains(word));
+            assert!(report.terminal_text(false, None).contains(word));
         }
-        assert!(report.terminal_text(true).contains("\x1b[32m"));
+        assert!(report.terminal_text(true, None).contains("\x1b[32m"));
         assert!(!report.text().contains('\x1b'));
+    }
+
+    #[test]
+    fn a_report_in_a_terminal_fits_it_and_keeps_what_is_wrong() {
+        let long = "n".repeat(90);
+        let service = Service {
+            service: long.clone(),
+            container: format!("{long}-1"),
+            version: "1.2".to_owned(),
+            state: "restarting".to_owned(),
+            health: "unhealthy".to_owned(),
+            since: "Up 3 days".to_owned(),
+            ports: vec![8080, 8443],
+            outcome: Outcome::Fail,
+        };
+        let why = "the migration step stopped; run `orcargo rollback --database keep` to start \
+                   the version before, or see /var/lib/shop/logs/of/the/migration/that/stopped.log \
+                   店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店店";
+        let findings = vec![
+            Finding::new("last update", Outcome::Fail, why),
+            Finding::new(long.clone(), Outcome::Warn, "short"),
+        ];
+        let report = Report::new("status", &long, "production", vec![service], findings);
+        for width in [30, 60, 80, 120, 200] {
+            let text = report.terminal_text(false, Some(width));
+            for line in text.lines() {
+                assert!(fit::columns(line) <= width, "{width}: {line}\n{text}");
+            }
+            let joined: String = text.split_whitespace().collect();
+            for said in ["restarting", "unhealthy", "rollback", "8443", "stopped.log"] {
+                assert!(joined.contains(said), "{width} lost {said}\n{text}");
+            }
+        }
+        // What a program reads is not fitted to anything.
+        assert!(report.text().contains(why));
+        assert!(report.text().contains(&format!("{long}-1")));
+    }
+
+    #[test]
+    fn a_report_that_fits_is_the_same_at_any_width() {
+        let findings = vec![Finding::new("disk", Outcome::Ok, "41% used")];
+        let report = Report::new("status", "shop", "dev", Vec::new(), findings);
+        assert_eq!(
+            report.terminal_text(false, Some(80)),
+            report.terminal_text(false, None)
+        );
     }
 
     #[test]

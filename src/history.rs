@@ -9,6 +9,7 @@ use thiserror::Error;
 use crate::asker::Asker;
 use crate::config::Stack;
 use crate::machine::Machine;
+use crate::report::{heading, table, Fit, Outcome};
 use crate::text::ProgramText;
 use crate::time::utc;
 use crate::version::Version;
@@ -176,13 +177,24 @@ pub struct Backup {
 }
 
 impl Backup {
+    fn told(&self) -> &'static str {
+        match self.succeeded {
+            Some(true) => "backup succeeded",
+            Some(false) => "backup failed",
+            None => "backup was interrupted or still runs",
+        }
+    }
+
     fn sentence(&self) -> String {
-        let result = match self.succeeded {
-            Some(true) => "succeeded",
-            Some(false) => "failed",
-            None => "was interrupted or still runs",
-        };
-        format!("backup {result}, {}", utc(self.started))
+        format!("{}, {}", self.told(), utc(self.started))
+    }
+
+    fn outcome(&self) -> Outcome {
+        match self.succeeded {
+            Some(true) => Outcome::Ok,
+            Some(false) => Outcome::Fail,
+            None => Outcome::Warn,
+        }
     }
 }
 
@@ -245,26 +257,44 @@ impl Attempt {
     /// The change in one sentence.
     #[must_use]
     pub fn sentence(&self) -> String {
+        let (what, rest) = self.told();
+        format!("{what}, {}{rest}", utc(self.started))
+    }
+
+    /// The sentence without its moment: what happened, and what follows the moment.
+    fn told(&self) -> (String, String) {
         let what = match self.kind {
             Kind::Update => format!("update from {} to {}", self.from, self.to),
             Kind::Rollback => format!("back from {} to {}", self.from, self.to),
             Kind::Install => format!("first start of {}", self.to),
         };
-        let when = utc(self.started);
         match self.ending {
-            Some(Ending::Succeeded) => match self.proven {
-                Some(true) => format!("{what}, {when}; its health was verified"),
-                Some(false) => format!("{what}, {when}; its health was not verified"),
-                None => format!("{what}, {when}"),
-            },
-            Some(Ending::Restored) => {
-                format!(
-                    "{what} failed, {when}; {} runs again: {}",
-                    self.from, self.message
-                )
+            Some(Ending::Succeeded) => {
+                let health = match self.proven {
+                    Some(true) => "; its health was verified",
+                    Some(false) => "; its health was not verified",
+                    None => "",
+                };
+                (what, health.to_owned())
             }
-            Some(Ending::Failed) => format!("{what} failed, {when}: {}", self.message),
-            None => format!("{what} was interrupted, or still runs, {when}"),
+            Some(Ending::Restored) => (
+                format!("{what} failed"),
+                format!("; {} runs again: {}", self.from, self.message),
+            ),
+            Some(Ending::Failed) => (format!("{what} failed"), format!(": {}", self.message)),
+            None => (
+                format!("{what} was interrupted, or still runs"),
+                String::new(),
+            ),
+        }
+    }
+
+    fn outcome(&self) -> Outcome {
+        match self.ending {
+            Some(Ending::Succeeded) if self.proven == Some(false) => Outcome::Unknown,
+            Some(Ending::Succeeded) => Outcome::Ok,
+            Some(Ending::Failed) => Outcome::Fail,
+            Some(Ending::Restored) | None => Outcome::Warn,
         }
     }
 }
@@ -391,28 +421,76 @@ impl History {
         history
     }
 
-    /// The history as text for a terminal, newest first.
+    /// The history as text for a pipe or a file, newest first.
     #[must_use]
     pub fn text(&self) -> String {
         if self.attempts.is_empty() && self.backups.is_empty() {
             return "Nothing was updated yet.\n".to_owned();
         }
+        self.newest_first(
+            |attempt| (attempt.started, attempt.sentence()),
+            |backup| (backup.started, backup.sentence()),
+        )
+        .into_iter()
+        .map(|(_, line)| line + "\n")
+        .collect()
+    }
+
+    /// The history as a table for a terminal, newest first, with the head of every report.
+    #[must_use]
+    pub fn terminal_text(
+        &self,
+        name: &str,
+        environment: &str,
+        color: bool,
+        width: Option<usize>,
+    ) -> String {
+        let mut text = heading("orcargo history", name, environment, color, width);
+        let events = self.newest_first(
+            |attempt| {
+                let (what, rest) = attempt.told();
+                let what = format!("{what}{rest}");
+                (attempt.started, (attempt.outcome(), what))
+            },
+            |backup| {
+                let what = backup.told().to_owned();
+                (backup.started, (backup.outcome(), what))
+            },
+        );
+        if events.is_empty() {
+            text.push_str("Nothing was updated yet.\n");
+            return text;
+        }
+        let events: Vec<_> = events
+            .into_iter()
+            .map(|(time, (outcome, what))| (outcome, utc(time), what))
+            .collect();
+        let mut rows = vec![vec!["", "When", "What happened"]];
+        rows.extend(
+            events
+                .iter()
+                .map(|(outcome, when, what)| vec![outcome.mark(), when.as_str(), what.as_str()]),
+        );
+        let fit = width.map(|width| Fit { width, names: &[] });
+        text.push_str(&table(&rows, color, fit));
+        text
+    }
+
+    /// The changes and backups together, each as the caller wants it beside its moment.
+    fn newest_first<T>(
+        &self,
+        attempt: impl Fn(&Attempt) -> (u64, T),
+        backup: impl Fn(&Backup) -> (u64, T),
+    ) -> Vec<(u64, T)> {
         let mut events: Vec<_> = self
             .attempts
             .iter()
-            .map(|attempt| (attempt.started, attempt.sentence()))
-            .chain(
-                self.backups
-                    .iter()
-                    .map(|backup| (backup.started, backup.sentence())),
-            )
+            .map(attempt)
+            .chain(self.backups.iter().map(backup))
             .collect();
         events.sort_by_key(|(time, _)| *time);
+        events.reverse();
         events
-            .into_iter()
-            .rev()
-            .map(|(_, line)| line + "\n")
-            .collect()
     }
 }
 
@@ -460,6 +538,34 @@ mod tests {
             (1, None)
         );
         assert_eq!(History::parse(START).drills, Vec::new());
+    }
+
+    #[test]
+    fn in_a_terminal_it_is_a_report_like_the_others_and_a_pipe_reads_it_as_before() {
+        let failed = r#"{"event":"finished","time":120,"ending":"failed","message":"the step stopped with a long explanation of what to do next"}"#;
+        let history = History::parse(&format!("{START}\n{failed}\n"));
+        assert_eq!(
+            history.text(),
+            "update from 1.0 to 1.1 failed, 1970-01-01 00:01:40+00: \
+             the step stopped with a long explanation of what to do next\n"
+        );
+        let text = history.terminal_text("shop", "dev", false, Some(60));
+        assert!(
+            text.starts_with("orcargo history  ·  shop  dev\n\n"),
+            "{text}"
+        );
+        assert!(text.contains("When"), "{text}");
+        assert!(
+            text.contains("  FAIL  1970-01-01 00:01:40+00  update"),
+            "{text}"
+        );
+        assert!(
+            text.lines().all(|line| line.chars().count() <= 60),
+            "{text}"
+        );
+        assert!(history
+            .terminal_text("shop", "dev", true, None)
+            .contains("\x1b[1;31m"));
     }
 
     #[test]

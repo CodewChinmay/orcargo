@@ -90,6 +90,7 @@ impl std::fmt::Display for Length {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let seconds = self.0.as_secs();
         let (number, unit) = match seconds {
+            1 => (1, "second"),
             0..=119 => (seconds, "seconds"),
             120..=7_199 => (seconds / 60, "minutes"),
             7_200..=172_799 => (seconds / 3_600, "hours"),
@@ -137,6 +138,13 @@ mod tests {
             schema["definitions"]["length"]["pattern"],
             pattern(&TIME_UNITS)
         );
+    }
+
+    #[test]
+    fn one_second_is_not_seconds() {
+        let written = |text: &str| text.parse::<Length>().unwrap().to_string();
+        assert_eq!(written("1s"), "1 second");
+        assert_eq!(written("90s"), "90 seconds");
     }
 
     #[test]
