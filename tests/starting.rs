@@ -21,6 +21,8 @@ struct Folder {
     files: RefCell<BTreeMap<PathBuf, String>>,
     /// What Compose answers for a file it reads.
     project: &'static str,
+    /// Per-file Compose answers, overriding `project`.
+    answers: Vec<(&'static str, &'static str)>,
     /// Compose files that Compose refuses, with its message.
     refuses: Vec<(&'static str, &'static str)>,
     commands: RefCell<Vec<String>>,
@@ -42,6 +44,7 @@ impl Folder {
         Self {
             files: RefCell::new(files),
             project: PROJECT,
+            answers: Vec::new(),
             refuses: Vec::new(),
             commands: RefCell::new(Vec::new()),
         }
@@ -49,6 +52,11 @@ impl Folder {
 
     fn answering(mut self, project: &'static str) -> Self {
         self.project = project;
+        self
+    }
+
+    fn answering_for(mut self, file: &'static str, project: &'static str) -> Self {
+        self.answers.push((file, project));
         self
     }
 
@@ -73,6 +81,11 @@ impl Machine for Folder {
             .refuses
             .iter()
             .find(|(file, _)| line.contains(&format!("{FOLDER}/{file} ")));
+        let project = self
+            .answers
+            .iter()
+            .find(|(file, _)| line.contains(&format!("{FOLDER}/{file} ")))
+            .map_or(self.project, |(_, answer)| *answer);
         Ok(match refused {
             Some((_, message)) => Output {
                 success: false,
@@ -81,7 +94,7 @@ impl Machine for Folder {
             },
             None => Output {
                 success: true,
-                stdout: self.project.to_owned(),
+                stdout: project.to_owned(),
                 stderr: String::new(),
             },
         })
@@ -220,6 +233,48 @@ fn a_disabled_health_check_counts_as_none_and_all_checked_says_nothing() {
 
     let folder = Folder::with(&["compose.yaml"]).answering(ALL);
     let told = folder.run_init().unwrap().text();
+    assert!(!told.contains("health check"), "{told}");
+}
+
+#[test]
+fn multiple_environments_name_which_environment_lacks_a_health_check() {
+    const DEV: &str = r#"{"name":"shop","services":{"db":{}}}"#;
+    const ALL: &str = r#"{"name":"shop","services":{
+        "db":{"healthcheck":{"test":["CMD","true"]}}}}"#;
+
+    let folder = Folder::with(&["compose.yaml", "compose.dev.yaml"])
+        .answering_for("compose.yaml", PROJECT)
+        .answering_for("compose.dev.yaml", DEV);
+    let told = folder.run_init().unwrap().text();
+    let lines: Vec<&str> = told
+        .lines()
+        .filter(|line| line.starts_with("No health check in the Compose file"))
+        .collect();
+    let [line] = lines.as_slice() else {
+        panic!("expected one health check line: {told}");
+    };
+    assert!(
+        line.starts_with("No health check in the Compose file: default: app; dev: db."),
+        "{line}"
+    );
+    assert_eq!(told.matches("`healthcheck`").count(), 1, "{told}");
+
+    let only_dev = Folder::with(&["compose.yaml", "compose.dev.yaml"])
+        .answering_for("compose.yaml", ALL)
+        .answering_for("compose.dev.yaml", DEV);
+    let told = only_dev.run_init().unwrap().text();
+    let line = told
+        .lines()
+        .find(|line| line.starts_with("No health check in the Compose file"))
+        .unwrap_or_else(|| panic!("no line about health checks: {told}"));
+    assert!(
+        line.starts_with("No health check in the Compose file: dev: db."),
+        "{line}"
+    );
+    assert!(!line.contains("default:"), "{line}");
+
+    let none_missing = Folder::with(&["compose.yaml", "compose.dev.yaml"]).answering(ALL);
+    let told = none_missing.run_init().unwrap().text();
     assert!(!told.contains("health check"), "{told}");
 }
 

@@ -117,21 +117,13 @@ impl Written {
         for line in &self.left_out {
             let _: std::fmt::Result = writeln!(text, "  left out {line}");
         }
-        let mut without: Vec<&str> = self
-            .found
-            .iter()
-            .flat_map(|found| found.without_healthcheck.iter().map(String::as_str))
-            .collect();
-        without.sort_unstable();
-        without.dedup();
-        if !without.is_empty() {
+        if let Some(without) = without_healthcheck_summary(&self.found) {
             let _: std::fmt::Result = writeln!(
                 text,
-                "\nNo health check in the Compose file: {}. Such a service shows as `no check` in \
+                "\nNo health check in the Compose file: {without}. Such a service shows as `no check` in \
                  `orcargo status`, and an update cannot tell whether it really works. A `healthcheck` \
                  in the Compose file lets an update tell. An image may bring its own; the Compose \
-                 file does not show it.",
-                without.join(", ")
+                 file does not show it."
             );
         }
         text.push_str(
@@ -146,6 +138,29 @@ impl Written {
         text.push_str(".\n");
         text
     }
+}
+
+fn sorted_names(names: &[String]) -> Vec<&str> {
+    let mut list: Vec<&str> = names.iter().map(String::as_str).collect();
+    list.sort_unstable();
+    list.dedup();
+    list
+}
+
+/// Lists the services without a `healthcheck`, naming the environment when there is more than one.
+fn without_healthcheck_summary(found: &[Found]) -> Option<String> {
+    if let [only] = found {
+        let names = sorted_names(&only.without_healthcheck);
+        return (!names.is_empty()).then(|| names.join(", "));
+    }
+    let parts: Vec<String> = found
+        .iter()
+        .filter_map(|one| {
+            let names = sorted_names(&one.without_healthcheck);
+            (!names.is_empty()).then(|| format!("{}: {}", one.environment, names.join(", ")))
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// Writes `orcargo.yaml` in `folder`, which must be a full path.
