@@ -87,6 +87,23 @@ describe("the log window", () => {
     expect(today).toBe("10:00:08");
   });
 
+  it("shows the lines around a match when asked, and copies them the same way", async () => {
+    lines = many(20).map((one, n) => (n === 5 || n === 15 ? { ...one, text: `Error ${n}` } : one));
+    open();
+    await screen.findByText("Error 5");
+    expect(screen.queryByLabelText("With 3 lines around each")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Only lines with"), { target: { value: "error" } });
+    expect(screen.queryByText("line 4")).toBeNull();
+    fireEvent.click(screen.getByLabelText("With 3 lines around each"));
+    expect(screen.getByText("line 2")).toBeTruthy();
+    expect(screen.queryByText("line 1")).toBeNull();
+    expect(screen.queryByText("line 10")).toBeNull();
+    click("Copy what is shown");
+    await screen.findByText("Copied 14 lines.");
+    const texts = copied[0]?.split("\n").map((one) => one.replace(/^\S+ /, ""));
+    expect(texts?.slice(5, 9)).toEqual(["line 7", "line 8", "--", "line 12"]);
+  });
+
   it("wraps long lines until it is told not to", async () => {
     open();
     const text = await screen.findByText("all good");

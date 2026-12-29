@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AROUND, nearby } from "../../nearby";
 import s from "../../page.module.css";
 import { Button } from "../../parts";
 import e from "./environment.module.css";
@@ -20,6 +21,7 @@ export function LogPane({
   const [words, setWords] = useState("");
   const [follow, setFollow] = useState(true);
   const [wrap, setWrap] = useState(true);
+  const [around, setAround] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const box = useRef<HTMLElement>(null);
   const all = useMemo(
@@ -32,7 +34,12 @@ export function LogPane({
     [lines, missing],
   );
   const wanted = words.trim().toLowerCase();
-  const shown = wanted ? all.filter((one) => one.text.toLowerCase().includes(wanted)) : all;
+  const shown = nearby(
+    all,
+    (one) => one.text.toLowerCase().includes(wanted),
+    wanted && around ? AROUND : 0,
+  );
+  const found = shown.filter((one) => one.found).length;
   const empty = all.length === 1 && all[0]?.text === "";
 
   // After new lines: stays at the end only while the person follows.
@@ -43,7 +50,9 @@ export function LogPane({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(shown.map((one) => one.text).join("\n"));
+      await navigator.clipboard.writeText(
+        shown.map(({ line, apart }) => (apart ? "--\n" : "") + line.text).join("\n"),
+      );
       setCopied(`Copied ${shown.length} ${shown.length === 1 ? "line" : "lines"}.`);
     } catch {
       setCopied("The browser did not allow it. Select the lines to copy them.");
@@ -65,11 +74,16 @@ export function LogPane({
         <Button aria-pressed={wrap} onClick={() => setWrap((was) => !was)}>
           Wrap lines
         </Button>
+        {wanted ? (
+          <Button aria-pressed={around} onClick={() => setAround((was) => !was)}>
+            With {AROUND} lines around each
+          </Button>
+        ) : null}
         <Button onClick={() => void copy()}>{wanted ? "Copy these lines" : "Copy all"}</Button>
       </div>
       <p className={s.quiet} role="status">
         {wanted
-          ? `${shown.length} of ${all.length} lines contain these words.`
+          ? `${found} of ${all.length} lines contain these words.`
           : running && !follow
             ? "Paused: new lines arrive below, the view stays where it is."
             : ""}{" "}
@@ -89,8 +103,8 @@ export function LogPane({
           </p>
         ) : (
           <ol>
-            {shown.map((one) => (
-              <li key={one.number} data-number={one.number}>
+            {shown.map(({ line: one, apart }) => (
+              <li key={one.number} data-number={one.number} data-apart={apart || undefined}>
                 <span>{wanted ? <Found text={one.text} wanted={wanted} /> : one.text}</span>
               </li>
             ))}

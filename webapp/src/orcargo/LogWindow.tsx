@@ -2,6 +2,7 @@ import { IconPlayerPause } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { api, type LogLine } from "./api";
+import { AROUND, nearby } from "./nearby";
 import s from "./page.module.css";
 import { Button, Lines, State, When, Window } from "./parts";
 import { useLook } from "./useLook";
@@ -35,11 +36,14 @@ export function LogWindow({
   );
   const [words, setWords] = useState("");
   const [wrap, setWrap] = useState(true);
+  const [around, setAround] = useState(false);
   const [copied, setCopied] = useState("");
   const look = seen?.value;
   const sought = words.trim().toLowerCase();
-  const shown = keyed(look?.lines ?? []).filter(([, line]) =>
-    line.text.toLowerCase().includes(sought),
+  const shown = nearby(
+    keyed(look?.lines ?? []),
+    ([, line]) => line.text.toLowerCase().includes(sought),
+    sought && around ? AROUND : 0,
   );
 
   const more = () => {
@@ -50,7 +54,9 @@ export function LogWindow({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(
-        shown.map(([, line]) => `${line.time} ${line.text}`).join("\n"),
+        shown
+          .map(({ line: [, line], apart }) => `${apart ? "--\n" : ""}${line.time} ${line.text}`)
+          .join("\n"),
       );
       setCopied(`Copied ${shown.length} ${shown.length === 1 ? "line" : "lines"}.`);
     } catch {
@@ -82,6 +88,19 @@ export function LogWindow({
           <input type="checkbox" checked={wrap} onChange={() => setWrap(!wrap)} />
           Wrap long lines
         </label>
+        {sought ? (
+          <label className={s.check}>
+            <input
+              type="checkbox"
+              checked={around}
+              onChange={() => {
+                setAround(!around);
+                setCopied("");
+              }}
+            />
+            With {AROUND} lines around each
+          </label>
+        ) : null}
         <span className={s.actions} role="status">
           {paused ? (
             <>
@@ -110,8 +129,14 @@ export function LogWindow({
         />
       ) : null}
       <Lines label={`Log of ${name}`}>
-        {shown.map(([key, line]) => (
-          <div key={key} className={s.line} data-long={!wrap || undefined}>
+        {shown.map(({ line: [key, line], found, apart }) => (
+          <div
+            key={key}
+            className={s.line}
+            data-long={!wrap || undefined}
+            data-apart={apart || undefined}
+            data-found={(sought && around && found) || undefined}
+          >
             <Time written={line.time} />
             <span>{line.text}</span>
           </div>
@@ -149,7 +174,7 @@ function Older({
     return (
       <p className={s.quiet}>
         The page shows at most the last {MOST} lines. For older ones run{" "}
-        <code>docker logs {name}</code> on the machine.
+        <code>orcargo logs --lines 10000</code> on the machine.
       </p>
     );
   }

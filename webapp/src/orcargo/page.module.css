@@ -1156,6 +1156,15 @@ h1.brand {
   font-size: 12.5px;
   line-height: 1.65;
 }
+/* Something was left out between this line and the one above it. */
+.line[data-apart] {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--bb-border);
+}
+.line[data-found] span {
+  font-weight: 650;
+}
 .line time {
   flex: none;
   color: var(--bb-text);
@@ -2033,6 +2042,18 @@ h1.brand {
 }
 .commandGroup p {
   margin: 4px 0;
+  color: var(--bb-text);
+}
+.commandGroup li > div + div {
+  margin-top: 10px;
+}
+.commandOptions {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 0;
+}
+.commandOptions dd {
+  margin: 2px 0 0;
   color: var(--bb-text);
 }
 .commandLine,

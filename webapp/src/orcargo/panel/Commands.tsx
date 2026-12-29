@@ -2,126 +2,55 @@ import { IconCopy, IconSearch } from "@tabler/icons-react";
 import { useState } from "react";
 import s from "../page.module.css";
 import { Button, PageHead } from "../parts";
+import list from "./commands.json";
 
-type Command = { run: string; purpose: string; panel?: string; screen?: string };
-const groups: { title: string; commands: Command[] }[] = [
-  {
-    title: "Inspect",
-    commands: [
-      {
-        run: "status -e <environment>",
-        purpose: "Inspect service versions, health and backup age.",
-        panel: "Stacks",
-        screen: "stacks",
-      },
-      {
-        run: "check -e <environment>",
-        purpose: "Check Compose, required settings and host readiness.",
-        panel: "Stacks",
-        screen: "stacks",
-      },
-      {
-        run: "history -e <environment>",
-        purpose: "Read version changes and recorded backup outcomes.",
-        panel: "Activity",
-        screen: "activity",
-      },
-      {
-        run: "disk",
-        purpose: "Measure Docker disk usage and identify unused images.",
-        panel: "Disk",
-        screen: "disk",
-      },
-      { run: "config -e <environment>", purpose: "Validate Orcargo settings without Docker." },
-      {
-        run: "export -e <environment>",
-        purpose: "Print the declared images, ports, mounts and setting names.",
-      },
-      {
-        run: "plan <manifest> -e <environment>",
-        purpose: "Compare declarations with a saved manifest.",
-      },
-      {
-        run: "watch --once -e <environment>",
-        purpose: "Check the stack and send configured alerts when its state changes.",
-        panel: "Problems",
-        screen: "problems",
-      },
-    ],
-  },
-  {
-    title: "Release and recovery",
-    commands: [
-      {
-        run: "deploy <version> -e <environment>",
-        purpose: "Ship a tagged release to the environment's configured server.",
-        panel: "Workspace",
-        screen: "stacks",
-      },
-      {
-        run: "deploy --follow -e <environment>",
-        purpose: "Read the latest deployment output from the server.",
-        panel: "Workspace",
-        screen: "stacks",
-      },
-      {
-        run: "install <version> -e <environment>",
-        purpose: "Install a release on the machine that will run it.",
-      },
-      {
-        run: "update <version> -e <environment>",
-        purpose: "Run a checked update on the machine that runs the stack.",
-      },
-      {
-        run: "rollback -e <environment>",
-        purpose: "Review the previous version and the database recovery options.",
-      },
-      {
-        run: "backup -e <environment>",
-        purpose: "Run the configured backup and verify its timestamp.",
-      },
-      {
-        run: "restore-drill --help",
-        purpose: "Review how to verify a catalogue backup in an isolated Docker project.",
-      },
-      { run: "preview --help", purpose: "See how to manage pull request previews." },
-    ],
-  },
-  {
-    title: "Workspace and administration",
-    commands: [
-      {
-        run: "",
-        purpose: "Open the current workspace panel.",
-        panel: "Workspace",
-        screen: "stacks",
-      },
-      {
-        run: "setup",
-        purpose: "Configure the workspace panel or register another local environment.",
-      },
-      { run: "init", purpose: "Write an initial Orcargo settings file from Compose." },
-      {
-        run: "stacks",
-        purpose: "List the stacks registered on this machine.",
-        panel: "Stacks",
-        screen: "stacks",
-      },
-      { run: "serve", purpose: "Run the shared panel and its configured watches." },
-      { run: "web", purpose: "Open a temporary stack panel." },
-      {
-        run: "gateway --help",
-        purpose: "Review gateway and domain configuration options.",
-        panel: "Addresses",
-        screen: "addresses",
-      },
-      { run: "service --help", purpose: "Review operating-system service installation options." },
-      { run: "tunnel --help", purpose: "Review how to open a private database connection." },
-      { run: "setup-link", purpose: "Issue a one-time link for the first shared panel account." },
-      { run: "reset-password <username>", purpose: "Issue a one-time password reset link." },
-    ],
-  },
-];
+type Command = {
+  name: string;
+  group: string;
+  place: string;
+  /** Whether it can change anything. */
+  changes: boolean;
+  examples: { run: string; about: string }[];
+  options: { name: string; about: string }[];
+};
+
+/** Made from the command line itself; a test of the program holds the two together. */
+const all: Command[] = list;
+
+const GROUPS: Record<string, string> = {
+  inspect: "Inspect",
+  release: "Release and recovery",
+  manage: "Workspace and administration",
+  names: "Addresses",
+};
+
+/** Where a command is run. */
+const PLACES: Record<string, string> = {
+  stack: "Run it on the machine of the stack",
+  project: "Run it in the project, on your computer",
+  panel: "Run it on the machine of the panel",
+};
+
+/** The screens that do the same as a command, by its name. */
+const SCREENS: Record<string, { panel: string; screen: string }> = {
+  "": { panel: "Workspace", screen: "stacks" },
+  status: { panel: "Stacks", screen: "stacks" },
+  check: { panel: "Stacks", screen: "stacks" },
+  history: { panel: "Activity", screen: "activity" },
+  disk: { panel: "Disk", screen: "disk" },
+  watch: { panel: "Problems", screen: "problems" },
+  deploy: { panel: "Workspace", screen: "stacks" },
+  stacks: { panel: "Stacks", screen: "stacks" },
+  "gateway status": { panel: "Addresses", screen: "addresses" },
+};
+
+/** A sentence of the command line, with what stands between backticks as code. */
+function Words({ children }: { children: string }) {
+  return children.split("`").map((part, place) =>
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one sentence keep their places
+    place % 2 === 1 ? <code key={place}>{part}</code> : part,
+  );
+}
 
 export function CopyCommand({ command }: { command: string }) {
   const [state, setState] = useState<"ready" | "copied" | "failed">("ready");
@@ -169,14 +98,22 @@ export function Commands({
   const [selected, setSelected] = useState("");
   const environment = environments.includes(selected) ? selected : "";
   const terms = query.toLowerCase().trim().split(/\s+/);
-  const matches = groups.map((group) => ({
-    ...group,
-    commands: group.commands.filter(({ run, purpose }) =>
-      terms.every((term) =>
-        `orcargo ${run} ${purpose} ${group.title}`.toLowerCase().includes(term),
-      ),
-    ),
+  const matches = Object.entries(GROUPS).map(([group, title]) => ({
+    title,
+    commands: all.filter((one) => {
+      const words = [
+        title,
+        PLACES[one.place],
+        ...one.examples.flatMap(({ run, about }) => [`orcargo ${run}`, about]),
+        ...one.options.flatMap(({ name, about }) => [name, about]),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return one.group === group && terms.every((term) => words.includes(term));
+    }),
   }));
+  const filled = (run: string) =>
+    `orcargo ${environment ? run.replace("<environment>", () => shellArgument(environment)) : run}`.trimEnd();
   return (
     <>
       <PageHead title="Commands" />
@@ -209,17 +146,48 @@ export function Commands({
           <section className={s.commandGroup} key={title} aria-label={title}>
             <h2>{title}</h2>
             <ul>
-              {commands.map(({ run, purpose, panel, screen }) => (
-                <li key={run}>
-                  <CopyCommand
-                    command={`orcargo ${environment ? run.replace("<environment>", () => shellArgument(environment)) : run}`.trimEnd()}
-                  />
-                  <p>{purpose}</p>
-                  {screen && (workspace || panel !== "Workspace") ? (
-                    <a href={`#/${screen}`}>Open {panel}</a>
-                  ) : null}
-                </li>
-              ))}
+              {commands.map(({ name, place, changes, examples, options }) => {
+                const link = SCREENS[name];
+                return (
+                  <li key={name}>
+                    {examples.map(({ run, about }) => (
+                      <div key={run}>
+                        <CopyCommand command={filled(run)} />
+                        <p>
+                          <Words>{about}</Words>
+                        </p>
+                      </div>
+                    ))}
+                    <p className={s.quiet}>
+                      {PLACES[place]}
+                      {place === "stack" && options.some((option) => option.name === "--server")
+                        ? ", or with --server on your computer"
+                        : ""}
+                      . {changes ? "It can make changes." : "It changes nothing."}
+                    </p>
+                    {link && (workspace || link.panel !== "Workspace") ? (
+                      <a href={`#/${link.screen}`}>Open {link.panel}</a>
+                    ) : null}
+                    {options.length > 0 ? (
+                      <details className={s.more}>
+                        <summary>Options of {`orcargo ${name}`}</summary>
+                        <dl className={s.commandOptions}>
+                          {options.map((option) => (
+                            <div key={option.name}>
+                              <dt>
+                                <code>{option.name}</code>
+                              </dt>
+                              <dd>
+                                <Words>{option.about}</Words>
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </details>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ))}
