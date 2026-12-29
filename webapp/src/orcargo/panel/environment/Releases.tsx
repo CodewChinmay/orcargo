@@ -6,7 +6,7 @@ import s from "../../page.module.css";
 import { Button, Mark, moment, Sentence, State, When } from "../../parts";
 import {} from "../../report";
 import { useLook } from "../../useLook";
-import { Problem, useSending } from "../fields";
+import { Field, Problem, useSending } from "../fields";
 import { environmentPath, go } from "../route";
 import { who } from "../who";
 import type { Environment, Review, Timeline, TimelineEntry } from "./contract";
@@ -19,11 +19,13 @@ import {
   endingOf,
   entryTitle,
   fieldsOf,
+  refusedBy,
   reviewDifferences,
   shortDigest,
   shortId,
   shortRevision,
   span,
+  toFixIn,
   unchecked,
 } from "./model";
 import type { Observation } from "./observations";
@@ -94,6 +96,16 @@ export function AttemptList({
                 <span>
                   <State tone={database.tone}>{database.word}</State>
                 </span>
+              ) : null}
+              {one.let_through ? (
+                <>
+                  <span className={e.message}>
+                    <State tone="warn">Let through</State> {one.let_through.reason}
+                  </span>
+                  <span className={s.quiet}>
+                    Against it: <Sentence>{one.let_through.refusals.join("; ")}</Sentence>
+                  </span>
+                </>
               ) : null}
               {one.message ? (
                 <span className={e.message}>
@@ -276,30 +288,33 @@ export function Releases({
             running ? "A deployment is running. This one can start when it has ended." : null
           }
           starting={starting}
-          onStart={starting.submit(async () => {
-            const again = await ask();
-            if (again.id !== review.value.id) {
-              const differences = reviewDifferences(review.value, again);
-              setChanged(
-                differences.length > 0
-                  ? differences
-                  : ["Something that was reviewed changed. This page cannot name it."],
-              );
-              keepReview(again);
-              return;
-            }
-            setChanged(null);
-            const { id } = await send<{ id: number }>("workspace/deploy", "POST", {
-              environment: name,
-              version: again.version,
-              first: again.first,
-              address: again.address,
-              folder: again.folder,
-              review: again.id,
-            });
-            onChange();
-            go(environmentPath(name, "deploy", id));
-          })}
+          onStart={(reason) =>
+            starting.submit(async () => {
+              const again = await ask();
+              if (again.id !== review.value.id) {
+                const differences = reviewDifferences(review.value, again);
+                setChanged(
+                  differences.length > 0
+                    ? differences
+                    : ["Something that was reviewed changed. This page cannot name it."],
+                );
+                keepReview(again);
+                return;
+              }
+              setChanged(null);
+              const { id } = await send<{ id: number }>("workspace/deploy", "POST", {
+                environment: name,
+                version: again.version,
+                first: again.first,
+                address: again.address,
+                folder: again.folder,
+                review: again.id,
+                ...(reason === null ? {} : { override: reason }),
+              });
+              onChange();
+              go(environmentPath(name, "deploy", id));
+            })()
+          }
         />
       ) : null}
       <Card
@@ -381,10 +396,12 @@ function ReviewSurface({
   changed: string[] | null;
   blocked: string | null;
   starting: ReturnType<typeof useSending>;
-  onStart: () => void;
+  /** Starts it; with a reason when the rules of the environment refuse it. */
+  onStart: (reason: string | null) => void;
 }) {
   const doubts = unchecked(review);
-  const toFix = review.findings.filter((one) => one.outcome === "fail");
+  const refused = refusedBy(review);
+  const toFix = toFixIn(review);
   const toSee = review.findings.filter((one) => one.outcome === "warn");
   const unfit = review.images.filter((one) => one.platform_ok === false);
   const changes = review.changes;
@@ -404,6 +421,7 @@ function ReviewSurface({
   }, [changed]);
   const bound = BOUND[review.bound];
   const [accepted, setAccepted] = useState(false);
+  const [reason, setReason] = useState("");
   const stop =
     blocked ??
     (toFix.length > 0
@@ -412,7 +430,9 @@ function ReviewSurface({
         ? "An image does not fit the platform of the server."
         : review.bound === "not_bound" && !accepted
           ? "Tick the box above to go on without it."
-          : null);
+          : refused !== null && reason.trim() === ""
+            ? "Write why this release goes on, or wait until the environment takes it."
+            : null);
   return (
     <section className={e.review} aria-labelledby="review">
       <header className={e.reviewHead}>
@@ -674,13 +694,32 @@ function ReviewSurface({
             </label>
           ) : null}
         </div>
+        {refused !== null ? (
+          <div className={e.bound} data-tone="crit">
+            <State tone="crit">Not taken now</State>
+            <p>
+              <Sentence>{refused}</Sentence>
+            </p>
+            <Field
+              label="Why it goes on all the same"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              maxLength={300}
+              hint="Only for an emergency. Your name and this reason stay in the history."
+            />
+          </div>
+        ) : null}
         <p className={s.quiet}>
           Orcargo reads the review once more. When it is still this one, the deployment starts and
           asks you to approve review <code title={review.id}>{shortId(review.id)}</code> before a
           file is sent.
         </p>
         <div className={s.actions}>
-          <Button tone="main" disabled={starting.held || stop !== null} onClick={onStart}>
+          <Button
+            tone="main"
+            disabled={starting.held || stop !== null}
+            onClick={() => onStart(refused === null ? null : reason.trim())}
+          >
             {starting.sending
               ? "Reading the review again…"
               : changed

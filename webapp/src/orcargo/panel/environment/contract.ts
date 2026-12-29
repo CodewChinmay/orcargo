@@ -144,6 +144,8 @@ export interface TimelineEntry {
   origin: "panel" | "terminal" | "server";
   job: number | null;
   database: Database;
+  /** What spoke against it, and why it went on; left out when nothing did. */
+  let_through?: { reason: string; refusals: string[] };
 }
 
 export interface RecoveryOption {

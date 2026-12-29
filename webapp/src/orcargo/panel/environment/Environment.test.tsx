@@ -329,3 +329,65 @@ it("tells somebody who is not the owner why there is nothing, and asks the serve
   expect(screen.getByText("orcargo status -e production")).toBeTruthy();
   expect(asked.filter((one) => one.what.startsWith("POST workspace"))).toHaveLength(0);
 });
+
+it("starts a release that the environment refuses only with a written reason", async () => {
+  const against = "releases are held since 2027-01-15 08:00:00+00: stock count";
+  const held = (more: { label: string; outcome: "fail"; detail: string }[] = []) => ({
+    ...review(NOW),
+    bound: "enforced" as const,
+    findings: [{ label: "release rules", outcome: "fail" as const, detail: against }, ...more],
+  });
+  server["POST workspace/review"] = held();
+  server["POST workspace/deploy"] = { id: 46 };
+  server["POST workspace/job"] = askingJob(NOW);
+  await open("environments/production/releases");
+  await screen.findByRole("option", { name: "1.2.0" });
+  fireEvent.change(screen.getByLabelText("Release"), { target: { value: "1.2.0" } });
+  fireEvent.change(screen.getByLabelText("Deployment type"), { target: { value: "update" } });
+  fireEvent.click(screen.getByRole("button", { name: "Read the review" }));
+  const region = { name: "Review of 1.2.0 for production" };
+  const surface = within(await screen.findByRole("region", region));
+  const start = () => surface.getByRole("button", { name: /^Start/ }) as HTMLButtonElement;
+  const reason = surface.getByLabelText("Why it goes on all the same");
+  expect(start().disabled).toBe(true);
+  fireEvent.change(reason, { target: { value: "   " } });
+  expect(start().disabled).toBe(true);
+  fireEvent.change(reason, { target: { value: " the shop is down " } });
+  fireEvent.click(start());
+  await screen.findByRole("heading", { name: "Deploy 1.2.0" });
+  expect(sent("POST workspace/deploy")[0]?.body).toMatchObject({ override: "the shop is down" });
+});
+
+it("offers no reason for a release that cannot work", async () => {
+  server["POST workspace/review"] = {
+    ...review(NOW),
+    bound: "enforced",
+    findings: [
+      { label: "release rules", outcome: "fail", detail: "releases are held" },
+      { label: "health proof", outcome: "fail", detail: "nothing could show that it works" },
+    ],
+  };
+  await open("environments/production/releases");
+  await screen.findByRole("option", { name: "1.2.0" });
+  fireEvent.change(screen.getByLabelText("Release"), { target: { value: "1.2.0" } });
+  fireEvent.change(screen.getByLabelText("Deployment type"), { target: { value: "update" } });
+  fireEvent.click(screen.getByRole("button", { name: "Read the review" }));
+  const start = (await screen.findByRole("button", { name: /^Start/ })) as HTMLButtonElement;
+  fireEvent.change(screen.getByLabelText("Why it goes on all the same"), {
+    target: { value: "the shop is down" },
+  });
+  expect(start.disabled).toBe(true);
+});
+
+it("says on the overview that releases are held", async () => {
+  server["POST workspace/status"] = {
+    ...(server["POST workspace/status"] as object),
+    findings: [
+      { label: "hold", outcome: "ok", detail: "releases are held since then: stock count" },
+    ],
+  };
+  await open("environments/production");
+  fireEvent.click(screen.getByRole("button", { name: "Check the server" }));
+  expect(await screen.findByText("No release goes out now")).toBeTruthy();
+  expect(screen.getByText(/stock count/)).toBeTruthy();
+});
