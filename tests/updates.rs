@@ -415,6 +415,11 @@ fn yes() -> Someone {
     }
 }
 
+fn expecting(expected: &[update::Expected]) -> update::Release<'_> {
+    let files = None;
+    update::Release { expected, files }
+}
+
 fn update_to(server: &Server, version: &str) -> Result<(), UpdateError> {
     update::update(&stack(), server, &mut yes(), &version.parse().unwrap())
 }
@@ -495,7 +500,14 @@ fn only_the_reviewed_image_reaches_the_migration() {
         let server = Server::new();
         *server.here.borrow_mut() = format!(r#"["shop@{here}"]"#);
         server.fetches.set(fetches);
-        update::update_to(&stack(), &server, &mut yes(), &version, &expected).unwrap();
+        update::update_to(
+            &stack(),
+            &server,
+            &mut yes(),
+            &version,
+            expecting(&expected),
+        )
+        .unwrap();
         assert_eq!(server.did(), did);
     }
     // Another image, one that cannot be fetched, and one that no registry gave, such as a built one.
@@ -505,8 +517,14 @@ fn only_the_reviewed_image_reaches_the_migration() {
             *server.here.borrow_mut() = format!(r#"["shop@{here}"]"#);
         }
         server.fetches.set(fetches);
-        let error =
-            update::update_to(&stack(), &server, &mut yes(), &version, &expected).unwrap_err();
+        let error = update::update_to(
+            &stack(),
+            &server,
+            &mut yes(),
+            &version,
+            expecting(&expected),
+        )
+        .unwrap_err();
         assert!(matches!(error, UpdateError::Restored { .. }), "{error}");
         let said = error.to_string();
         assert!(said.contains("not the reviewed one"), "{said}");
@@ -529,7 +547,7 @@ fn a_first_start_compares_the_images_before_its_first_step() {
         &server,
         &mut yes(),
         &"1.1".parse().unwrap(),
-        &expected,
+        expecting(&expected),
     )
     .unwrap_err();
     assert!(

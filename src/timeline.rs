@@ -406,8 +406,8 @@ fn known_here(job: &Job) -> (Ending, Database) {
         return (Ending::Running, Database::Unknown);
     }
     if job.finished.is_none() {
-        // The last part may have done more than was written, so files that were sent leave it open.
-        let nothing = !job.followed.stages.is_empty() && !on_server && !reached(Stage::Send);
+        // The last part may have done more than was written, but what is sent changes nothing by itself.
+        let nothing = !job.followed.stages.is_empty() && !on_server;
         let database = if nothing {
             Database::Unchanged
         } else {

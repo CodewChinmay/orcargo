@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::compose::{digest, repository_digests};
-use crate::deploy::quoted;
+use crate::deploy::{quoted, ALIVE};
 use crate::version::Version;
 
 const PART: &str = "orcargo-part ";
@@ -77,6 +77,7 @@ pub(crate) fn script(question: &Question<'_>) -> String {
     );
     script.push_str(BEGIN);
     if !question.running_only {
+        script.push_str(ALIVE);
         script.push_str(PLAN);
     }
     script.push_str(RUNNING);
@@ -142,8 +143,11 @@ if [ -n "$program" ]; then
   echo 'orcargo yes'
   if "$program" update 1 --expect app=sha256:0000000000000000000000000000000000000000000000000000000000000000 --help >/dev/null 2>&1 </dev/null
   then echo 'expect yes'; fi
+  if "$program" update 1 --release 00000000000000000000000000000000 --help >/dev/null 2>&1 </dev/null
+  then echo 'whole yes'; fi
 fi
-if [ -s "$state/deploy.pid" ] && kill -0 "$(cat "$state/deploy.pid")" 2>/dev/null; then echo 'deploy runs'; fi
+number=$(cat "$state/deploy/latest" 2>/dev/null)
+if [ -n "$number" ] && alive "$state/deploy/$number" "$number"; then echo 'deploy runs'; fi
 if [ ! -f "$state/lock" ]; then echo 'lock free'
 elif command -v flock >/dev/null; then
   if flock -n -s "$state/lock" true; then echo 'lock free'; else echo 'lock held'; fi

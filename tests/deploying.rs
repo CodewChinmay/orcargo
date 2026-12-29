@@ -12,6 +12,18 @@ use orcargo::deploy::{DeployError, Plan, Server};
 use orcargo::machine::{Local, Machine, Output, RunError};
 use orcargo::update::Person;
 
+/// What the Orcargo on the server does first: the files that arrived get their places.
+const PLACE: &str = r#"
+case "$*" in *--help) exit 0 ;; esac
+case "$*" in *"--release "*)
+  all=$*; number=${all#*--release }; number=${number%% *}; deploys=.orcargo/production/deploy
+  cp -R "$deploys/$number/files/." .
+  [ ! -e "$deploys/$number/env" ] || cp -p "$deploys/$number/env" .env
+  [ ! -e "$deploys/$number/program" ] || cp "$deploys/$number/program" .orcargo/orcargo
+  echo "$number" > "$deploys/latest" ;;
+esac
+"#;
+
 /// A laptop with a repository, and a "server" that is another folder with a quote in its name.
 struct World {
     root: PathBuf,
@@ -45,7 +57,7 @@ impl World {
         program(&root.join("bin/docker"), "exit 0");
         program(
             &root.join("sent-program"),
-            "[ \"$1\" = --version ] && exit 0\necho \"ran $* with $(cat .env) detached=$ORCARGO_DETACHED\"\n[ ! -e broken ]",
+            &(PLACE.to_owned() + "[ \"$1\" = --version ] && exit 0\necho \"ran $* with $(cat .env) detached=$ORCARGO_DETACHED\"\n[ ! -e broken ]"),
         );
         std::fs::write(stack.join("compose.yaml"), "one").unwrap();
         std::fs::write(stack.join(".env.example"), "KEY=\n").unwrap();
@@ -211,8 +223,12 @@ fn a_new_server_gets_the_files_of_the_tag_and_the_settings() {
     let rights = std::fs::metadata(world.server().join(".env")).unwrap();
     assert_eq!(rights.permissions().mode() & 0o777, 0o600);
     assert!(!world.server().join("outside").exists());
-    let ran = "ran install 1.0 --env production --yes with KEY=secret-value detached=1";
-    assert!(person.saw.contains(ran), "{}", person.saw);
+    for ran in [
+        "ran install 1.0 --env production --yes --release ",
+        " with KEY=secret-value detached=1",
+    ] {
+        assert!(person.saw.contains(ran), "{}", person.saw);
+    }
     assert!(!person.saw.contains("orcargo-exit"), "{}", person.saw);
 }
 
@@ -352,11 +368,21 @@ fn nothing_is_sent_without_a_yes_a_tag_or_good_settings() {
 #[test]
 fn a_running_deploy_is_not_disturbed() {
     let world = World::new("busy");
-    let state = world.server().join(".orcargo/production");
-    std::fs::create_dir_all(&state).unwrap();
+    let number = "0123456789abcdef0123456789abcdef";
+    let deploys = world.server().join(".orcargo/production/deploy");
+    std::fs::create_dir_all(deploys.join(number)).unwrap();
     std::fs::write(world.server().join(".env"), "KEY=its-own").unwrap();
-    std::fs::write(state.join("deploy.pid"), std::process::id().to_string()).unwrap();
-    let error = world.deploy("1.0", false, &mut someone(true)).unwrap_err();
+    std::fs::write(deploys.join("latest"), number).unwrap();
+    // The command of the process names the deployment.
+    let mut works = Command::new("sh")
+        .args(["-c", "sleep 60; :", number])
+        .spawn()
+        .unwrap();
+    std::fs::write(deploys.join(number).join("pid"), works.id().to_string()).unwrap();
+    let result = world.deploy("1.0", false, &mut someone(true));
+    works.kill().unwrap();
+    works.wait().unwrap();
+    let error = result.unwrap_err();
     assert!(error.to_string().contains("still runs there"), "{error}");
     assert_eq!(world.on_server("compose.yaml"), "");
 }

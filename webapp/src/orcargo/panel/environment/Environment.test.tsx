@@ -243,7 +243,7 @@ it("follows a deployment by its stages and keeps the output second", async () =>
 
 it("does not send the reader of the page to lines above, as the terminal does", async () => {
   const problem =
-    "the server did not finish it; the reason is above. The files of the release are in /srv/shop already";
+    "the server did not finish it; the reason is above. Commands named there run on the server, in /srv/shop";
   job({ ...failedJob(NOW), problem });
   await open("environments/production/deploy/47");
   expect(await screen.findByText(/Its last lines say why/)).toBeTruthy();
@@ -274,7 +274,7 @@ it("opens a failed deployment at the stage that stopped, and does not say that n
   expect(
     stopped.getByText("The step that migrates the database ended with status 1."),
   ).toBeTruthy();
-  expect(stopped.getByText(/files of the release are already in the folder/)).toBeTruthy();
+  expect(stopped.getByText(/server had received the release/)).toBeTruthy();
   expect(stopped.getByText(/column "queue" of relation "mails" does not exist/)).toBeTruthy();
   expect(stopped.getByRole("link", { name: "How to recover" }).getAttribute("href")).toBe(
     "#/environments/production/recovery",

@@ -476,11 +476,23 @@ pub fn find(start: &Path) -> Result<PathBuf, ConfigError> {
 /// # Errors
 /// When the file cannot be read or is not valid, or the environment is not clear.
 pub fn load(path: &Path, environment: Option<&str>) -> Result<Stack, ConfigError> {
+    load_for(path, path, environment)
+}
+
+/// Reads the settings file at `path` as if it were at `place` already, where a release will put it.
+///
+/// # Errors
+/// As [`load`].
+pub fn load_for(
+    path: &Path,
+    place: &Path,
+    environment: Option<&str>,
+) -> Result<Stack, ConfigError> {
     let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
         path: path.to_path_buf(),
         source,
     })?;
-    pick(parse(&text, path)?, path, environment)
+    pick(parse(&text, path)?, place, environment)
 }
 
 /// Reads the text of a settings file. The rules between settings are [`Environment::verify`].

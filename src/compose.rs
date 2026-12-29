@@ -626,6 +626,15 @@ pub fn stop(stack: &Stack, machine: &dyn Machine) -> Result<(), String> {
     compose(stack, machine, &["stop"], STOP_LIMIT).map(drop)
 }
 
+/// Stops one container and removes it. Its volumes stay.
+///
+/// # Errors
+/// The message of Docker.
+pub(crate) fn remove_container(machine: &dyn Machine, container: &str) -> Result<(), String> {
+    control(machine, "stop", container)?;
+    control(machine, "rm", container)
+}
+
 /// Runs `docker start`, `stop` or `restart` for one container.
 ///
 /// # Errors

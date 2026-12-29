@@ -275,7 +275,7 @@ export function Attempt({
           <p className={s.why}>{reasonOf(job.problem)}</p>
           <p>
             {sent
-              ? "The files of the release are already in the folder on the server. Whether the services or the database changed is under Recovery, once the server is checked again."
+              ? "The server had received the release. Whether its files, the services or the database changed is under Recovery, once the server is checked again."
               : staged
                 ? "It stopped before the release was sent: no file reached the server."
                 : "This deployment recorded no stages, so how far it came is not known."}
@@ -315,7 +315,7 @@ export function Attempt({
                 : through
                   ? "Nothing was reported wrong."
                   : sent
-                    ? "The files of the release are already in the folder on the server."
+                    ? "The server had received the release. Whether it began to use it is under Recovery."
                     : staged
                       ? "It ended before the release was sent: no file reached the server."
                       : "It recorded no stages, so how far it came is not known."}

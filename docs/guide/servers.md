@@ -24,7 +24,8 @@ orcargo deploy --follow --env production                                    # wh
 It looks at the server, says what it will do, and asks. Then:
 
 1. It sends the files of the git tag, from the folder that holds `orcargo.yaml`. Edits you did not commit do not go along.
-   A file you removed from git stays on the server.
+   They wait in a folder of their own until everything is there. A file that an earlier `deploy` sent and that is no longer in git
+   is removed on the server; one that `deploy` never sent stays.
 2. When the server has no env file, it sends yours, readable for its owner only. One that is there is never replaced.
 3. It runs `install` or `update` there, **apart from your connection:** when that breaks, the server goes on, and `--follow`
    shows the rest.
@@ -32,15 +33,20 @@ It looks at the server, says what it will do, and asks. Then:
 `--follow` reads the deployment log for the selected environment. If the first deployment has not started yet, run
 `orcargo deploy <version> --first` for that environment.
 
+- **Give every environment its own `folder`.** Two in one folder would replace each other's files.
 - **Prepare the server first:** Docker, SSH with a key, the firewall, DNS, and `docker login` for a private registry. The user needs
   to write in `folder` and to use Docker. Images come from your registry; Orcargo does not build or send them.
 - **`--program` sends Orcargo itself,** to `.orcargo/` on the server. It must be built for the server; without it, the server needs
-  `orcargo` on its `PATH`. Take it from the [releases](https://github.com/faridlab/orcargo/releases) and unpack it; `--program` wants the
+  `orcargo` on its `PATH`. **An Orcargo of 0.7.0 or older there cannot take a release as a whole:** `deploy` then stops before
+  it sends anything, and `--program` once brings a newer one. Take it from the [releases](https://github.com/faridlab/orcargo/releases) and unpack it; `--program` wants the
   program, not the `.tar.gz`.
 - **`install` never runs on a stack that exists:** a container, a volume or an earlier update stops it. Only a first start that
   failed can be tried again.
-- **The new files are there before the update starts.** When it fails early, the old version starts again with the new
-  Compose file.
+- **All files change at once, or none.** When something is missing, the check finds a problem, or another change runs, the server
+  keeps the files it has. When the update fails before the migration, the old version starts again with its own files.
+- **`orcargo rollback` brings the files back too,** so the old version starts with its own Compose file and steps. Containers of
+  services that only the newer version has are removed; volumes stay. A file you edited on
+  the server is replaced by a release, and comes back in the same way. This holds for versions that `deploy` sent.
 - **A failed update shows its choices.** Run those commands on the server, in `folder`; an Orcargo that came with `--program` is
   `./.orcargo/orcargo` there.
 
@@ -96,7 +102,7 @@ What the last lines about the images mean:
 A step after that comparison can still fetch an image again by its name. So Orcargo compares once more at the end, and says
 loudly when what runs is not what was reviewed. It does not go back by itself then.
 
-After files were sent, a failure leaves the files of the release in `folder`, also when the message of the server says that nothing
-was changed.
+After a failure, `orcargo history --server` says whether the update had begun. If it had not, the files in `folder` are the ones from
+before. If the server lost power in between, the next change there first puts them back.
 
 To reach a database without publishing its Docker port, see [Private database access](tunnel.md).

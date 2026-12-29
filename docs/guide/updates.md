@@ -57,6 +57,7 @@ What your steps must get right:
 Over SSH, run updates inside `tmux` or `screen`. A lost connection stops an update halfway; `orcargo status` shows that,
 and you can run the update again or go back.
 
-Orcargo keeps its history in `.orcargo/`, beside `orcargo.yaml`.
+Orcargo keeps its history in `.orcargo/`, beside `orcargo.yaml`. After an update that [`deploy`](servers.md) sent, the files of the
+version before are there too, and going back uses them.
 
 See [Catalogue restore drills](restore-drills.md) to check a catalogue backup on a separate volume.
