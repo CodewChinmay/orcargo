@@ -40,6 +40,9 @@ What happens after a failure depends on where it is:
 | Before the migration | Unchanged | Starts the old version again by itself |
 | From the migration on | May be changed | Changes nothing more, and shows your choices |
 
+**Ctrl-C stops a change in order.** It counts as a failure at that place, so the table above holds for it too: the old version starts again,
+or you get the choices. Wait for that; a third Ctrl-C ends Orcargo at once, and then only the history says that a change was interrupted.
+
 **Going back changes the code, not the data.** After a migration you choose:
 
 - `orcargo rollback --database keep` starts the old version on the database as it is now.

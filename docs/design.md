@@ -108,7 +108,8 @@ What happens on a failure depends on **where** it fails:
 | Migration | May be partly changed | Keeps the app stopped, shows the error and the choices |
 | No proof of health is possible, and the change needs one | Unchanged | Nothing was stopped; the old version still runs |
 | Start or health check | Changed | Shows the choices; does not go back by itself |
-| Orcargo itself is stopped | Depends | `status` says so; run the update again, or go back |
+| Ctrl-C | Depends on the place | The same as for a failure at that place |
+| Orcargo itself is killed | Depends | `status` says so; run the update again, or go back |
 
 **Running is not working.** A container that stays up for ten seconds says little about the application. Proof is the answer of
 `health.url` or `health.command`, or a `healthcheck` of a service that runs the new version; a healthy database is not. Without any,

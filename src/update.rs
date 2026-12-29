@@ -157,6 +157,12 @@ pub trait Person {
     fn asker(&self) -> Option<Asker> {
         None
     }
+    /// The stack changes from here on, so being stopped must not leave it without a word.
+    fn changes(&mut self) {}
+    /// Whether the person asked to stop since this was asked the last time.
+    fn stopped(&mut self) -> bool {
+        false
+    }
     /// A deployment reached this part.
     fn stage(&mut self, _stage: Stage) {}
     /// Which release a deployment brings.
@@ -236,6 +242,8 @@ impl<'a> Change<'a> {
     fn go_back(&mut self, version: &Version) -> Result<bool, String> {
         // An old version that only runs is better than none.
         self.must_prove = false;
+        // Who stopped the new version still gets the old one back; asking again stops this too.
+        self.person.stopped();
         let Some(id) = &self.files else {
             return self
                 .set_version(version)
@@ -351,6 +359,7 @@ impl<'a> Change<'a> {
 
     /// Writes that a change starts. Where the gateway cannot get out of the way, nothing starts.
     fn begin(&mut self, event: &Event) -> Result<(), UpdateError> {
+        self.person.changes();
         drop(self.make_way().map_err(UpdateError::Gateway)?);
         Ok(self.write(event)?)
     }
@@ -368,12 +377,21 @@ impl<'a> Change<'a> {
             .map_err(UpdateError::Write)
     }
 
+    /// An error when the person asked to stop.
+    fn go_on(&mut self) -> Result<(), String> {
+        if self.person.stopped() {
+            return Err("it was stopped with Ctrl-C".to_owned());
+        }
+        Ok(())
+    }
+
     /// Runs the steps and stops at the first failure.
     fn steps(&mut self, lines: &[String], version: &Version) -> Result<(), String> {
         let version = version.to_string();
         let update = self.first.to_string();
         let before = self.before.map(utc).unwrap_or_default();
         for line in lines {
+            self.go_on()?;
             let _hold = self.make_way()?;
             let shown = self.settings.hide(line);
             self.person.show(&format!("\n> {shown}"));
@@ -399,6 +417,11 @@ impl<'a> Change<'a> {
                     last.push(text);
                 },
             );
+            // The step got the signal too, and may call that a success or a failure of its own.
+            if self.person.stopped() {
+                let reason = format!("`{shown}` was stopped with Ctrl-C");
+                return Err(self.with_repair(reason));
+            }
             match result {
                 Ok(true) => {}
                 Ok(false) => {
@@ -439,6 +462,9 @@ impl<'a> Change<'a> {
         loop {
             let begin = self.machine.now();
             let (problem, proof) = self.seen(version);
+            // What was asked while the signal came says nothing.
+            self.go_on()
+                .map_err(|stopped| format!("{stopped} before {version} was seen to be healthy"))?;
             match (&problem, good_since) {
                 (None, Some(since)) if waited.saturating_sub(since) >= STEADY => {
                     self.person.show(&match &proof {
@@ -661,7 +687,8 @@ pub fn update_to(
         .map_err(|error| error.to_string())
         .and_then(|()| change.steps(&steps.before_migrate, to))
         .and_then(|()| change.fresh_backup())
-        .and_then(|()| change.expect(release.expected));
+        .and_then(|()| change.expect(release.expected))
+        .and_then(|()| change.go_on());
     if let Err(reason) = prepared {
         if change.before.is_some() {
             return Err(stuck(&change, &from, &reason)?);
@@ -907,13 +934,16 @@ fn back_up_first(change: &mut Change) -> Result<(), UpdateError> {
     change
         .person
         .show("\nMaking a backup of the database as it is now.");
+    change.person.changes();
     let by = change.person.asker();
     let made = backup::under_lock(change.stack, change.machine, by, false)
         .map_err(|error| UpdateError::NoBackup(error.to_string()))?;
     change
         .person
         .show(&format!("Backup made at {}.", utc(made)));
-    Ok(())
+    change
+        .go_on()
+        .map_err(|stopped| UpdateError::Failed(format!("{stopped}. Nothing was changed.")))
 }
 
 /// Brings the stack back to the version before the last update.

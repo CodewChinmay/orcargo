@@ -53,6 +53,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/check.rs`, `src/status.rs` | The commands that look |
 | `src/disk.rs`, `tests/disk.rs` | `disk`: what uses the disk of the machine, and the last look that the panel keeps. It only reads |
 | `src/update.rs` | `install`, `update` and `rollback` |
+| `src/interrupt.rs`, `tests/interrupt.rs` | Ctrl-C while a stack is being changed: it is noted, and the change says how things stand before it ends |
 | `src/deploy.rs` | `deploy`: the same from a laptop, over SSH |
 | `src/files.rs`, `tests/releasing.rs` | The files of a release on the server: they arrive apart, change all at once under the lock, and come back; the test runs the program itself on both sides |
 | `src/release.rs`, `src/release/`, `tests/reviewing.rs` | The review of a release before it is sent: `source.rs` reads its Compose file, `look.rs` holds the script that only reads on the server, and the id stands for everything seen |
