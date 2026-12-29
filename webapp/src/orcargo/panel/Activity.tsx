@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { problemOf, send } from "../api";
+import { attemptEnding, NOT_VERIFIED } from "../flow";
 import s from "../page.module.css";
 import { Button, moment, PageHead, State } from "../parts";
 import { hiddenOnce } from "../report";
@@ -241,10 +242,7 @@ type Told = { word: string; tone: "good" | "warn" | "crit" | "neutral" | "accent
 /** How a change to a stack ended. */
 function ending(entry: Exclude<Entry, { source: "panel" }>): Told {
   if (entry.source === "version") {
-    if (entry.ending === "succeeded") return { word: "Worked", tone: "good" };
-    if (entry.ending === "restored") return { word: "Taken back", tone: "warn" };
-    if (entry.ending === "failed") return { word: "Failed", tone: "crit" };
-    return { word: "Not finished", tone: "crit" };
+    return attemptEnding(entry);
   }
   if (entry.running) return { word: "Running", tone: "accent" };
   if (entry.problem === null) return { word: "Worked", tone: "good" };
@@ -289,7 +287,8 @@ function Row({
     );
   }
   const { word, tone } = ending(entry);
-  const why = say(message(entry), word !== "Worked");
+  const unverified = entry.source === "version" && entry.proven === false;
+  const why = unverified ? NOT_VERIFIED : say(message(entry), tone !== "good");
   const job = entry.job;
   return (
     <li className={s.row} data-tone={tone}>
@@ -304,7 +303,7 @@ function Row({
             {entry.name} {entry.environment}
           </a>
         </span>
-        {why && word !== "Worked" ? <span className={s.quiet}>{why}</span> : null}
+        {why && tone !== "good" ? <span className={s.quiet}>{why}</span> : null}
       </span>
       {mayRead && job !== null ? (
         <span className={s.actions}>

@@ -46,6 +46,8 @@ export interface Attempt {
   before: number | null;
   finished: number | null;
   ending: "succeeded" | "restored" | "failed" | null;
+  /** Whether something showed that the version works, and not only runs; left out when that is not known. */
+  proven?: boolean | null;
   message: string;
   /** Who asked for it; left out when that was not written down. */
   by?: Asker | null;

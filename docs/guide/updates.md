@@ -26,6 +26,12 @@ Add these to an environment. The steps are yours; Orcargo runs them in order and
 `orcargo update 1.5.0` writes the version in the env file, runs the steps, and waits until every service, the health
 address and the health command are good for ten seconds, at most `health.wait` (two minutes unless you set it).
 
+**Running is not the same as working.** Orcargo writes down whether something showed that the new version works: `health.url`
+answered, `health.command` succeeded, or a service that runs the version has a `healthcheck` in the Compose file and is healthy. A
+healthy database does not count. When nothing showed it, the update still ends well, and the terminal, the history and
+the panel say "not verified". With `health.required: true` such an update is refused before anything changes.
+`orcargo deploy` always works that way, unless `health.required` is `false`.
+
 What happens after a failure depends on where it is:
 
 | It fails | The database | What Orcargo does |

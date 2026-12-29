@@ -16,7 +16,7 @@ import {
   BOUND,
   bad,
   DATABASE,
-  ENDINGS,
+  endingOf,
   entryTitle,
   fieldsOf,
   reviewDifferences,
@@ -72,7 +72,7 @@ export function AttemptList({
   return (
     <ul className={`${s.rows} ${s.timeline}`} aria-label="Attempts">
       {entries.map((one) => {
-        const ending = ENDINGS[one.ending];
+        const ending = endingOf(one);
         const database = DATABASE[one.database];
         return (
           <li

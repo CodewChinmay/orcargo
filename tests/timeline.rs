@@ -80,6 +80,7 @@ environments:
     compose_file: compose.yaml
     env_file: .env
     version_setting: SHOP_VERSION
+    health: {{command: 'true'}}
     install: [docker compose up -d]
     update: {{before_migrate: ['true'], migrate: ['true'], after_migrate: ['true']}}
     server: {{address: shop-production, folder: {}, tag_prefix: v}}

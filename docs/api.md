@@ -326,7 +326,8 @@ or `null` for somebody unknown. An entry is one of three, told apart by `source`
 - `panel`: signing in, and changes to people, keys, the list and the chat of the alerts. `what` is a word such as `invited`; `person` is the person of
   a key, else empty. Only admins and owners get those about people. `taken_back` is the terminal shutting everybody out.
 - `version`: an update, rollback or first start, from the history of a stack. `finished` and `ending` are `null` when it was
-  interrupted or runs; `job` is the change of the page that did it, else `null`.
+  interrupted or runs; `job` is the change of the page that did it, else `null`. `proven` tells whether something
+  showed that the version works, and not only runs; `null` when it failed or that was not written down.
 - `job`: anything else that was ordered on a page, such as a restart. `finished` and `problem` may be `null`.
 
 A viewer reads "an operator can read why" in `message` and `problem`.
@@ -343,7 +344,7 @@ A viewer reads "an operator can read why" in `message` and `problem`.
       "stack": 0, "name": "shop", "environment": "dev", "job": 1, "title": "Start everything", "finished": null,
       "running": false, "problem": "what went wrong" },
     { "source": "version", "at": 100, "by": null, "stack": 0, "name": "shop", "environment": "dev", "change": "update",
-      "from": "1.0", "to": "1.1", "finished": 101, "ending": "failed", "message": "what went wrong", "job": null }
+      "from": "1.0", "to": "1.1", "finished": 101, "ending": "failed", "proven": null, "message": "what went wrong", "job": null }
   ],
   "next": null,
   "unread": []
@@ -571,10 +572,10 @@ first. It changes nothing. A server that does not answer is an answer too, not a
   "reason": null,
   "entries": [
     { "kind": "update", "from": "1.1.0", "to": "1.2.0", "started": 1799990000, "finished": 1799990090,
-      "ending": "failed", "message": "the migration failed", "by": { "kind": "terminal", "user": "ann" },
+      "ending": "failed", "proven": null, "message": "the migration failed", "by": { "kind": "terminal", "user": "ann" },
       "origin": "terminal", "job": 12, "database": "may_have_changed" },
     { "kind": "drill", "from": null, "to": null, "started": 1799900000, "finished": 1799900060,
-      "ending": "succeeded", "message": null, "by": null, "origin": "server", "job": null, "database": "unchanged" }
+      "ending": "succeeded", "proven": null, "message": null, "by": null, "origin": "server", "job": null, "database": "unchanged" }
   ],
   "recovery": {
     "active": null,
@@ -608,6 +609,9 @@ first. It changes nothing. A server that does not answer is an answer too, not a
 - `ending` is `succeeded`, `restored` (it failed and the version before runs again), `failed`, `stopped` (nothing
   began on the server), `running`, `interrupted` or `unknown`. A record without an end is `running` only while the
   lock of the stack is held, and `unknown` when that cannot be seen: the server needs the program `flock` for it.
+- `proven` belongs to a change of the version that succeeded: `true` when its health address, its health command or
+  the check of a service that runs it said that it works, `false` when it only runs. `null` is not known, or another
+  kind of entry.
 - `origin` is `panel` or `terminal` of this machine, or `server` when only the server knows of it. `job` is the
   number for `workspace/job`.
 - `active` is the version that the last change left working, `null` when it does not tell. How the last attempt

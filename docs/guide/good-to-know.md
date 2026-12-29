@@ -10,6 +10,7 @@
 - **An override file counts.** `compose.override.yaml` beside a Compose file with a standard name is used, as Compose
   itself does.
 - **Services without a health check** show as `no check`. Add a `healthcheck` in your Compose file to do better.
+  Without one for the application, and without `health`, `orcargo deploy` [refuses the release](servers.md#proof-that-the-application-works).
 - **A machine cannot report its own death.** Keep a monitor somewhere else as well.
 
 ## What uses the disk

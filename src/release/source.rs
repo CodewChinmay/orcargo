@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
+use crate::compose::is_healthcheck;
+
 /// The parts of a Compose file that a review needs.
 #[derive(Debug, Default)]
 pub(crate) struct Source {
@@ -24,6 +26,8 @@ pub(crate) struct Declared {
     pub(crate) platform: Option<String>,
     /// Why its image cannot be asked at a registry.
     pub(crate) elsewhere: Option<&'static str>,
+    /// Its containers say themselves how they are.
+    pub(crate) healthcheck: bool,
     profiles: Vec<Value>,
 }
 
@@ -65,6 +69,16 @@ impl Source {
         json!({ "services": services }).to_string()
     }
 
+    /// Whether a service that runs the version, by the setting that names it, has a check of its own. Nothing
+    /// when that cannot be told from this file alone.
+    pub(crate) fn checks_the_version(&self, setting: &str) -> Option<bool> {
+        let found = self.services.values().any(|service| {
+            let image = service.image.as_deref().unwrap_or_default();
+            service.healthcheck && names_in(image).contains(setting)
+        });
+        (found || !self.other_files).then_some(found)
+    }
+
     /// The services that take part when no profile is asked for.
     pub(crate) fn without_profiles(&self) -> BTreeSet<&str> {
         self.services
@@ -95,6 +109,7 @@ impl Declared {
         Self {
             image,
             platform: text("platform"),
+            healthcheck: service.get("healthcheck").is_some_and(is_healthcheck),
             elsewhere,
             profiles: service
                 .get("profiles")
@@ -245,6 +260,29 @@ mod tests {
         for name in ["own", "kept", "more"] {
             assert!(source.services[name].elsewhere.is_some(), "{name}");
         }
+    }
+
+    #[test]
+    fn only_a_check_of_a_service_with_the_version_says_something_about_it() {
+        let app = |check: &str| {
+            let text = format!(
+                "services:\n  db: {{image: postgres:17, healthcheck: {{test: x}}}}\n  app: {{image: 'shop:${{V}}'{check}}}\n"
+            );
+            Source::parse(&text).unwrap().checks_the_version("V")
+        };
+        assert_eq!(app(", healthcheck: {test: [CMD, ok]}"), Some(true));
+        assert_eq!(app(", healthcheck: {test: ok}"), Some(true));
+        for none in [
+            "",
+            ", healthcheck: {test: [NONE]}",
+            ", healthcheck: {test: NONE}",
+            ", healthcheck: {test: ok, disable: true}",
+        ] {
+            assert_eq!(app(none), Some(false), "{none}");
+        }
+        let other =
+            Source::parse("include: [a.yaml]\nservices: {app: {image: 'shop:${V}'}}").unwrap();
+        assert_eq!(other.checks_the_version("V"), None);
     }
 
     #[test]

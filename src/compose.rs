@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::config::Stack;
 use crate::machine::{Machine, Output};
@@ -167,10 +168,28 @@ pub struct ServiceSpec {
     pub network_mode: String,
     /// Its networks, by their names in the file.
     #[serde(default)]
-    pub networks: BTreeMap<String, serde_json::Value>,
+    pub networks: BTreeMap<String, Value>,
     /// The ports of its containers that the file names without opening them.
     #[serde(default)]
     pub expose: Vec<String>,
+    #[serde(default)]
+    healthcheck: Value,
+}
+
+impl ServiceSpec {
+    /// Whether its containers say themselves how they are. A check that only its image has is not seen here.
+    pub(crate) fn has_healthcheck(&self) -> bool {
+        is_healthcheck(&self.healthcheck)
+    }
+}
+
+/// Whether the `healthcheck` of a service in a Compose file asks anything.
+pub(crate) fn is_healthcheck(value: &Value) -> bool {
+    let test = value.get("test");
+    let first = test.map(|test| test.get(0).unwrap_or(test));
+    value.is_object()
+        && value.get("disable").and_then(Value::as_bool) != Some(true)
+        && first.and_then(Value::as_str) != Some("NONE")
 }
 
 /// A port a service opens on the machine.
@@ -484,7 +503,7 @@ struct InspectedNetwork {
     id: String,
     name: String,
     labels: Option<BTreeMap<String, String>>,
-    containers: Option<serde_json::Map<String, serde_json::Value>>,
+    containers: Option<serde_json::Map<String, Value>>,
 }
 
 fn full_id(id: &str) -> bool {

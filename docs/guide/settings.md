@@ -87,6 +87,7 @@ Sizes are written like `500MB` or `10GB`, times like `30s`, `5m`, `26h` or `7d`.
 | `check.commands` | Your own checks; they must succeed and only read | None |
 | `health.url` | An address that answers with a success code when the application works | Not checked |
 | `health.command` | A command that succeeds while the application works | Not checked |
+| `health.required` | `true`: every install and update must prove that the application works. `false`: none must, and one without proof is written down as not verified | A `deploy` must, an `update` or `install` on the machine need not |
 | `health.wait` | How long a new version may take to become healthy | `2m` |
 | `health.certificate.address_setting` | The name of a setting in the env file that holds the public address | The certificate of `health.url` |
 | `backup.max_age` | The oldest the last backup may be | Required in `backup` |

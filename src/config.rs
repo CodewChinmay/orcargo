@@ -389,6 +389,9 @@ pub struct HealthConfig {
     pub url: Option<String>,
     /// A command that succeeds while the application works.
     pub command: Option<String>,
+    /// Whether a change of the version must prove that the application works. Without it, one that `deploy`
+    /// sent must, and any other one is written down as not proven.
+    pub required: Option<bool>,
     /// How long a new version may take to become healthy.
     #[serde(default = "two_minutes")]
     pub wait: Length,
@@ -409,6 +412,7 @@ impl Default for HealthConfig {
         Self {
             url: None,
             command: None,
+            required: None,
             wait: two_minutes(),
             certificate: None,
         }

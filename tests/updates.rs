@@ -30,6 +30,9 @@ struct Server {
     breaks: RefCell<&'static str>,
     /// This version never becomes healthy.
     sick: RefCell<&'static str>,
+    /// Whether the Compose file has a check for the app, and what Docker says of its health.
+    checked: Cell<bool>,
+    health: Cell<&'static str>,
     backup: Cell<u64>,
     clock: Cell<u64>,
     in_shell: Cell<bool>,
@@ -86,6 +89,8 @@ impl Server {
             done: RefCell::default(),
             breaks: RefCell::new("nothing"),
             sick: RefCell::new("nothing"),
+            checked: Cell::new(true),
+            health: Cell::new("healthy"),
             backup: Cell::new(START - 3_600),
             clock: Cell::new(START),
             in_shell: Cell::new(false),
@@ -134,8 +139,13 @@ impl Server {
             return Some(Output {
                 success: true,
                 stdout: format!(
-                    r#"{{"name":"shop","services":{{"app":{{"image":"shop:{}"}}}}}}"#,
-                    self.written_version()
+                    r#"{{"name":"shop","services":{{"app":{{"image":"shop:{}"{}}}}}}}"#,
+                    self.written_version(),
+                    if self.checked.get() {
+                        r#","healthcheck":{"test":["CMD","ok"]}"#
+                    } else {
+                        ""
+                    }
                 ),
                 stderr: String::new(),
             });
@@ -256,7 +266,7 @@ impl Machine for Server {
             let (state, health) = match running.as_str() {
                 "" => ("exited", ""),
                 version if version == *self.sick.borrow() => ("running", "unhealthy"),
-                _ => ("running", "healthy"),
+                _ => ("running", self.health.get()),
             };
             good(format!(
                 r#"{{"Name":"app","Service":"app","Image":"shop:{running}","State":"{state}","Health":"{health}"}}"#
@@ -442,6 +452,70 @@ fn a_good_update_follows_the_order() {
     assert_eq!(server.did(), "pull, stop, backup, migrate, up");
     assert_eq!(*server.running.borrow(), "1.1");
     assert_eq!(last_ending(&server), Some(Ending::Succeeded));
+}
+
+#[test]
+fn a_version_that_only_runs_is_not_written_down_as_one_that_works() {
+    for (health, proven, words) in [
+        ("healthy", true, "its health was verified"),
+        ("", false, "its health was not verified"),
+    ] {
+        let server = Server::new();
+        server.health.set(health);
+        server.checked.set(proven);
+        let mut person = yes();
+        update::update(&stack(), &server, &mut person, &"1.1".parse().unwrap()).unwrap();
+        let told = person.saw.contains("NOT verified that 1.1 works");
+        assert_eq!(told, !proven, "{}", person.saw);
+        let history = server.history();
+        let last = history.attempts.last().unwrap();
+        assert_eq!(last.proven, Some(proven));
+        assert!(last.sentence().ends_with(words), "{}", last.sentence());
+        // Going back is never held up by it.
+        go_back(&server, Some(Database::Keep)).unwrap();
+        let history = server.history();
+        assert_eq!(history.attempts.last().unwrap().proven, Some(proven));
+    }
+}
+
+#[test]
+fn a_change_that_must_be_proven_needs_a_check_and_its_answer() {
+    let number: DeploymentId = "0123456789abcdef0123456789abcdef"
+        .to_owned()
+        .try_into()
+        .unwrap();
+    let go = |server: &Server, required: Option<bool>, files: Option<&DeploymentId>| {
+        let mut stack = stack();
+        stack.settings.health.required = required;
+        let expected = &[];
+        let release = update::Release { expected, files };
+        update::update_to(&stack, server, &mut yes(), &"1.1".parse().unwrap(), release)
+    };
+    // A deployment needs one unless it is told otherwise, and any change does when it is told so.
+    for (required, files) in [(None, Some(&number)), (Some(true), None)] {
+        let server = Server::new();
+        server.health.set("");
+        server.checked.set(false);
+        let error = go(&server, required, files).unwrap_err();
+        assert!(matches!(error, UpdateError::Unproven), "{error}");
+        assert_eq!(server.did(), "");
+        assert_eq!(server.history().attempts.last(), None);
+
+        // There is a check, and it never says anything.
+        server.checked.set(true);
+        let error = go(&server, required, files).unwrap_err().to_string();
+        assert!(error.contains("nothing shows that it works"), "{error}");
+        assert_eq!(last_ending(&server), Some(Ending::Failed));
+        assert_eq!(server.history().attempts.last().unwrap().proven, None);
+    }
+    let server = Server::new();
+    server.health.set("");
+    server.checked.set(false);
+    go(&server, Some(false), Some(&number)).unwrap();
+    assert_eq!(
+        server.history().attempts.last().unwrap().proven,
+        Some(false)
+    );
 }
 
 #[test]

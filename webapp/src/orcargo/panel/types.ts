@@ -51,6 +51,7 @@ export type Entry = { at: number; by: Asker | null } & (
       to: string;
       finished: number | null;
       ending: Attempt["ending"];
+      proven: Attempt["proven"];
       message: string;
       job: number | null;
     }

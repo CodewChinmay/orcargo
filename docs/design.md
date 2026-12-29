@@ -96,7 +96,7 @@ written by hand, and a test fails when it and the types know different settings.
 4. Write down the exact time, then run `migrate`. A restore goes back to this moment: until here only the old version
    wrote to the database.
 5. Run `after_migrate`: start the new version.
-6. Wait until it is healthy, then record the result.
+6. Wait until it is healthy, then record the result, and whether something showed that the version works.
 
 What happens on a failure depends on **where** it fails:
 
@@ -106,8 +106,15 @@ What happens on a failure depends on **where** it fails:
 | Stop or backup | Unchanged | Starts the old version again by itself |
 | An image is not the reviewed one | Unchanged | Starts the old version again by itself |
 | Migration | May be partly changed | Keeps the app stopped, shows the error and the choices |
+| No proof of health is possible, and the change needs one | Unchanged | Nothing was stopped; the old version still runs |
 | Start or health check | Changed | Shows the choices; does not go back by itself |
 | Orcargo itself is stopped | Depends | `status` says so; run the update again, or go back |
+
+**Running is not working.** A container that stays up for ten seconds says little about the application. Proof is the answer of
+`health.url` or `health.command`, or a `healthcheck` of a service that runs the new version; a healthy database is not. Without any,
+the history says "not verified", never "worked". `deploy` goes to a server where nobody watches, so it is refused in the review
+and once more on the server, before anything changes, unless `health.required` is `false`. Going back is never held up by it: an old version
+that only runs is better than none.
 
 **Going back changes the code, not the data.** After a migration, the old code may not work with the new tables. Putting
 the database back as well loses every order placed since the backup. So Orcargo explains this and asks; it never decides

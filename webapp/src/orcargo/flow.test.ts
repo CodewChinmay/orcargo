@@ -184,4 +184,13 @@ describe("how far a change of version came", () => {
     expect(stages[1]).toMatchObject({ state: "caution", word: "May have changed" });
     expect(stages[2]).toMatchObject({ state: "failed", word: "Interrupted" });
   });
+
+  it("does not call a version that only runs one that worked", () => {
+    const ended = (proven?: boolean) =>
+      attemptStages({ ...attempt, ending: "succeeded", proven })[2];
+    expect(ended(true)).toMatchObject({ state: "done", word: "Health verified" });
+    expect(ended(false)).toMatchObject({ state: "caution", word: "Health not verified" });
+    // An older Orcargo did not write it down, so nothing is claimed.
+    expect(ended()).toMatchObject({ state: "done", word: "Worked" });
+  });
 });

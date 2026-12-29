@@ -13,7 +13,7 @@ import {
   problemOf,
   type Stack,
 } from "./api";
-import { attemptStages, type Stage } from "./flow";
+import { attemptEnding, attemptStages, NOT_VERIFIED, type Stage } from "./flow";
 import { JobWindow } from "./JobWindow";
 import { LogWindow } from "./LogWindow";
 import s from "./page.module.css";
@@ -708,13 +708,6 @@ function Findings({ report, told, diskAt }: { report: Report; told?: string; dis
   );
 }
 
-const ENDINGS = {
-  succeeded: { word: "Worked", tone: "good" },
-  restored: { word: "Taken back", tone: "warn" },
-  failed: { word: "Failed", tone: "crit" },
-  open: { word: "Not finished", tone: "crit" },
-} as const;
-
 /** One thing that was done with the stack: a change of its version, or an order from a page. */
 type Change = { at: number } & (
   | { attempt: Attempt; job: number | undefined }
@@ -823,14 +816,16 @@ function ChangeList({
     <ul className={`${s.rows} ${s.timeline}`}>
       {changes.map((change) => {
         const { word, tone } = change.attempt
-          ? ENDINGS[change.attempt.ending ?? "open"]
+          ? attemptEnding(change.attempt)
           : orderEnding(change.order);
         const title = change.attempt ? nameOf(change.attempt) : change.order.title;
         const by = change.attempt ? change.attempt.by : change.order.by;
         const job = change.attempt ? change.job : change.order.id;
         const why =
           change.attempt && change.at !== told
-            ? say(change.attempt.message, word !== "Worked")
+            ? change.attempt.proven === false
+              ? NOT_VERIFIED
+              : say(change.attempt.message, tone !== "good")
             : null;
         return (
           <li key={`${change.at}-${title}`} className={s.row} data-tone={tone}>

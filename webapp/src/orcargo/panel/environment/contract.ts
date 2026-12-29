@@ -137,6 +137,8 @@ export interface TimelineEntry {
   started: number;
   finished: number | null;
   ending: Ending;
+  /** Whether something showed that the version works; null when it failed or that is not known. */
+  proven: boolean | null;
   message: string | null;
   by: Asker | null;
   origin: "panel" | "terminal" | "server";

@@ -74,7 +74,8 @@ environments:
     backup: {max_age: 26h, last_backup_command: last, command: make-one}
     update: {before_migrate: [pull, stop], migrate: [migrate], after_migrate: [start]}
 ";
-const COMPOSE: &str = "services: {app: {image: 'example/shop:${SHOP_VERSION}'}}\n";
+const COMPOSE: &str =
+    "services: {app: {image: 'example/shop:${SHOP_VERSION}', healthcheck: {test: ok}}}\n";
 const DECLARED: &str = r#"{"services":{"app":{"image":"example/shop:${SHOP_VERSION}"}}}"#;
 
 struct World {
@@ -526,6 +527,65 @@ fn a_release_that_cannot_work_is_refused_unless_a_person_goes_on() {
     let mut person = Someone::default();
     world.deploy(None, false, &mut person).unwrap();
     assert_eq!(person.asked, 1);
+}
+
+#[test]
+fn a_release_that_nothing_can_prove_is_not_sent_unless_its_settings_say_so() {
+    let world = World::new("unproven");
+    let before = world.server();
+    let compose = |app: &str| {
+        let image = "image: 'example/shop:${SHOP_VERSION}'";
+        world.put("repo/compose.yaml", &format!("services: {{app: {{{image}{app}}}, db: {{image: db, healthcheck: {{test: ok}}}}}}\n"));
+        world.release("v1.2.0");
+    };
+    // The check of another service says nothing about the version, and neither does one that is off.
+    for app in ["", ", healthcheck: {test: ok, disable: true}"] {
+        compose(app);
+        assert_eq!(
+            outcome(&world.review(), "health proof"),
+            Some(Outcome::Fail)
+        );
+        // Also a person at a terminal cannot go on past it.
+        let mut person = Someone::default();
+        let error = world.deploy(None, false, &mut person).unwrap_err();
+        assert!(
+            matches!(&error, DeployError::NotReady(why) if why.contains("health.required: false")),
+            "{error}"
+        );
+        assert_eq!(person.asked, 0);
+        assert_eq!(world.server(), before);
+    }
+    for (health, expected) in [
+        ("url: 'https://shop.example.com/up'", Outcome::Ok),
+        ("command: ./works.sh", Outcome::Ok),
+        ("required: false", Outcome::Warn),
+    ] {
+        world.put(
+            "repo/orcargo.yaml",
+            &format!("{}    health: {{{health}}}\n", world.settings()),
+        );
+        world.release("v1.2.0");
+        assert_eq!(
+            outcome(&world.review(), "health proof"),
+            Some(expected),
+            "{health}"
+        );
+    }
+    world.deploy(None, true, &mut Someone::default()).unwrap();
+}
+
+#[test]
+fn a_check_that_may_stand_in_another_file_is_left_to_the_server() {
+    let world = World::new("elsewhere");
+    world.put(
+        "repo/compose.yaml",
+        "include: [more.yaml]\nservices: {app: {image: 'example/shop:${SHOP_VERSION}'}}\n",
+    );
+    world.release("v1.2.0");
+    assert_eq!(
+        outcome(&world.review(), "health proof"),
+        Some(Outcome::Unknown)
+    );
 }
 
 #[test]

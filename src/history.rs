@@ -120,6 +120,10 @@ pub enum Event {
         ending: Ending,
         /// What went wrong, without values of settings.
         message: String,
+        /// Whether something showed that the version works; absent when it failed, or an older Orcargo
+        /// wrote it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proven: Option<bool>,
     },
     /// A standalone backup begins.
     BackupStarted {
@@ -214,6 +218,10 @@ pub struct Attempt {
     pub finished: Option<u64>,
     /// How it ended; absent when it was interrupted.
     pub ending: Option<Ending>,
+    /// Whether something showed that the version works, and not only that it runs. Absent when the change
+    /// failed, or that was not written down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proven: Option<bool>,
     /// What went wrong.
     pub message: ProgramText,
     /// Who asked for it; absent when that was not written down.
@@ -244,7 +252,11 @@ impl Attempt {
         };
         let when = utc(self.started);
         match self.ending {
-            Some(Ending::Succeeded) => format!("{what}, {when}"),
+            Some(Ending::Succeeded) => match self.proven {
+                Some(true) => format!("{what}, {when}; its health was verified"),
+                Some(false) => format!("{what}, {when}; its health was not verified"),
+                None => format!("{what}, {when}"),
+            },
             Some(Ending::Restored) => {
                 format!(
                     "{what} failed, {when}; {} runs again: {}",
@@ -323,6 +335,7 @@ impl History {
                         before,
                         finished: None,
                         ending: None,
+                        proven: None,
                         message: ProgramText::default(),
                         by,
                         deployment,
@@ -338,10 +351,12 @@ impl History {
                     time,
                     ending,
                     message,
+                    proven,
                 } => {
                     if let Some(last) = history.attempts.last_mut() {
                         last.finished = Some(time);
                         last.ending = Some(ending);
+                        last.proven = proven;
                         last.message = message.into();
                     }
                 }

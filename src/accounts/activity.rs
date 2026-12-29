@@ -52,6 +52,8 @@ enum Of {
         to: Version,
         finished: Option<u64>,
         ending: Option<Ending>,
+        /// Whether something showed that the version works; `null` when it failed or that is not known.
+        proven: Option<bool>,
         message: ProgramText,
         /// The number of the change of the page that did it.
         job: Option<u64>,
@@ -190,6 +192,7 @@ fn of_stack(changes: StackChanges, all: &mut Vec<(At, Entry)>) {
             to: attempt.to,
             finished: attempt.finished,
             ending: attempt.ending,
+            proven: attempt.proven,
             message: attempt.message,
             job,
         };

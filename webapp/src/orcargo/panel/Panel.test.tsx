@@ -2090,6 +2090,25 @@ describe("the list and the page of a stack", () => {
     expect(button(/^Output of Update from 1.0 to 1.1/)).toBeTruthy();
   });
 
+  it("says of an update whether something showed that the version works", async () => {
+    const attempt = { kind: "update", before: null, ending: "succeeded", message: "" };
+    server["GET stacks/3/history"] = {
+      attempts: [
+        { ...attempt, from: "1.0", to: "1.1", started: 100, finished: 110 },
+        { ...attempt, from: "1.1", to: "1.2", started: 200, finished: 210, proven: true },
+        { ...attempt, from: "1.2", to: "1.3", started: 300, finished: 310, proven: false },
+      ],
+    };
+    await signedIn("viewer", "#/stacks/3");
+    const row = async (title: string) =>
+      (await screen.findByText(title)).closest("li")?.textContent ?? "";
+    expect(await row("Update from 1.0 to 1.1")).toContain("Worked");
+    expect(await row("Update from 1.1 to 1.2")).toMatch(/^Verified/);
+    const unproven = await row("Update from 1.2 to 1.3");
+    expect(unproven).toMatch(/^Not verified/);
+    expect(unproven).toContain("Nothing showed that it works");
+  });
+
   it("offers to put a database back to an owner only", async () => {
     server["GET stacks"] = [{ ...STACK, can_restore: true, can_backup: true }];
     server["GET stacks/3/history"] = {

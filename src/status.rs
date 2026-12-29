@@ -13,6 +13,7 @@ use crate::probe::{self, message_of};
 use crate::report::{Finding, Outcome, Report, Service};
 use crate::settings::Settings;
 use crate::units::Length;
+use crate::version;
 
 /// The label of a finding about all services together: they could not be read, or there are none.
 pub const SERVICES: &str = "services";
@@ -148,6 +149,30 @@ pub fn running(
     (services, findings)
 }
 
+/// What shows that this version of the application works, and not only runs: its own address or command, or the
+/// check of a service that runs the version. A database that is healthy says nothing about it.
+pub(crate) fn proof(services: &[Service], findings: &[Finding], version: &str) -> Option<String> {
+    let good = |label: &str| {
+        findings
+            .iter()
+            .any(|finding| finding.label == label && finding.outcome == Outcome::Ok)
+    };
+    if good("address") {
+        return Some("the health address answers".to_owned());
+    }
+    if good("application") {
+        return Some("the health command succeeded".to_owned());
+    }
+    services
+        .iter()
+        .find(|service| {
+            service.state == "running"
+                && service.health == "healthy"
+                && version::is_in(version, &service.version)
+        })
+        .map(|service| format!("the check of {} says so", service.service))
+}
+
 /// An update that did not end well is a problem until it is finished or taken back.
 fn last_update(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
     const LABEL: &str = "last update";
@@ -158,10 +183,10 @@ fn last_update(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
     let last = history.attempts.last()?;
     Some(Finding::new(
         LABEL,
-        if last.settled() {
-            Outcome::Ok
-        } else {
-            Outcome::Fail
+        match last.proven {
+            _ if !last.settled() => Outcome::Fail,
+            Some(false) => Outcome::Unknown,
+            _ => Outcome::Ok,
         },
         last.sentence(),
     ))

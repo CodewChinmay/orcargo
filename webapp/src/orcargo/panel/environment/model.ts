@@ -115,6 +115,14 @@ export const ENDINGS: Record<Ending, { word: string; tone: DeskTone }> = {
   unknown: { word: "Outcome not known", tone: "neutral" },
 };
 
+/** How an attempt ended, and whether a version that runs was also seen to work. */
+export function endingOf(one: TimelineEntry): { word: string; tone: DeskTone } {
+  if (one.ending !== "succeeded" || one.proven === null) return ENDINGS[one.ending];
+  return one.proven
+    ? { word: "Health verified", tone: "good" }
+    : { word: "Health not verified", tone: "warn" };
+}
+
 const KINDS: Record<TimelineEntry["kind"], string> = {
   update: "Update",
   rollback: "Rollback",
