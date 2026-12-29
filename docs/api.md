@@ -330,7 +330,7 @@ or `null` for somebody unknown. An entry is one of three, told apart by `source`
   showed that the version works, and not only runs; `null` when it failed or that was not written down.
 - `job`: anything else that was ordered on a page, such as a restart. `finished` and `problem` may be `null`.
 
-A viewer reads "an operator can read why" in `message` and `problem`.
+A viewer reads "The details are for operators." in `message` and `problem`.
 
 ```json answer
 {
@@ -803,8 +803,8 @@ also an app that only sends visitors on to the https address they asked for; `de
 or `settings_file`; only an added one has an `id`. An address may also have `decoded` (the name with its `xn--` parts read),
 `taken_by` (a stack, as in `stack`), `detail`, `record` (the DNS records to make, such as
 `[{"type": "A", "name": "shop.example.com", "value": "203.0.113.7"}]`; `value` is left out when the machine does not know its
-public address) and `certificate` (how long it still holds). A viewer reads "an operator can read
-why" for `refused` and `detail`, so also for why a certificate was refused.
+public address) and `certificate` (how long it still holds). A viewer reads "The details are for
+operators." for `refused` and `detail`, so also for why a certificate was refused.
 
 ```json answer
 {
@@ -940,7 +940,7 @@ After a look:
   on the machine. No value here means "safe to remove".
 - `stacks_not_read` names the stacks whose Compose file or history could not be read. While there is one, an image
   without `stacks` may still be needed by it.
-- A viewer reads "an operator can read why" in `id`, in every name of `names` and in the three `..._problem` fields:
+- A viewer reads "The details are for operators." in `id`, in every name of `names` and in the three `..._problem` fields:
   names of images tell what runs on the machine. The numbers, and which of the listed stacks needs an image, stay.
 
 ### `POST disk/look`

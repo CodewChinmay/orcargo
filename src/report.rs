@@ -31,6 +31,15 @@ impl Outcome {
     }
 }
 
+/// How full a disk is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DiskUse {
+    /// The used percentage, as `df` rounds it.
+    pub used_percent: u8,
+    /// What is free, in bytes.
+    pub free: u64,
+}
+
 /// One thing that was looked at.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Finding {
@@ -43,6 +52,9 @@ pub struct Finding {
     /// The moment that it is about, such as that of the last backup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<u64>,
+    /// How full the disk is, for a finding about one. Numbers of Orcargo itself, so a viewer gets them too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<DiskUse>,
     /// Nothing is set that could tell. That is no question that went without an answer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_check: bool,
@@ -56,6 +68,7 @@ impl Finding {
             outcome,
             detail: detail.into().into(),
             time: None,
+            disk: None,
             no_check: false,
         }
     }

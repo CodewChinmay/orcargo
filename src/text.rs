@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::asker::Role;
 
-/// What a viewer reads instead.
-pub(crate) const HIDDEN: &str = "an operator can read why";
+/// What a viewer reads instead. It is a sentence, as it often stands alone.
+pub(crate) const HIDDEN: &str = "The details are for operators.";
 
 thread_local! {
     static HIDE: Cell<bool> = const { Cell::new(false) };

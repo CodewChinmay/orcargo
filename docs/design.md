@@ -406,7 +406,7 @@ go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-bac
 - **`SIGTERM` and `SIGINT` end it.** A change is a program of its own in its own process group and goes on. A message that was not
   sent waits in its file.
 - **Text of programs has a type of its own** (`ProgramText`). One place decides for an answer whether it is written or replaced by
-  "an operator can read why", which is what a viewer gets.
+  "The details are for operators.", which is what a viewer gets.
 - **A change writes down who asked,** in the first line of its job file and in the history; an answer, who gave it. A key for
   programs answers only the questions of its own changes.
 

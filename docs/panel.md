@@ -52,7 +52,8 @@ Both are the same server and the same rules. They differ in one part: what answe
   and advice of the panel's own, not with what Telegram said. *Proof:* tests set an invented token, make Telegram and
   `curl` say it back, and look for it in every answer, in the text for the log, and in the files of the database.
 - **A viewer sees no text of programs:** no logs, and in status, history, activity and problems only how something ended, with
-  "an operator can read why". A failed migration can name a customer. Such text has a type of its own in the code, and one
+  "The details are for operators." instead. The numbers that Orcargo
+  counts itself stay: how full the disk is and when the last backup was made. A failed migration can name a customer. Such text has a type of its own in the code, and one
   place leaves it out. *Proof:* a failing step prints a marker, and no answer to a viewer holds it.
 - **There is always an owner who can sign in.** One with an unused invitation, or shut out, does not count. The one exception is a
   reset in the terminal (see "Locked out"): who runs it controls the machine and can make another link.
@@ -255,7 +256,7 @@ the list of stacks; a page of folders has no addresses.
 | `POST addresses`, `DELETE addresses/<id>`, `POST addresses/give` | admin | no | Add, remove, give a free name to a stack that waits. See [addresses](addresses.md) |
 | `POST addresses/<id>/look` | operator | yes | Look again now |
 | `GET stacks/<id>/services` | admin | no | The services of the Compose file and their ports, to add an address |
-| `GET stacks`, `stacks/<id>/status`, `history`, `jobs`, `usage` | viewer | yes | As today, without text of programs for a viewer |
+| `GET stacks`, `stacks/<id>/status`, `history`, `jobs`, `usage` | viewer | yes | As today, without text of programs for a viewer. A finding about the disk has its numbers in `disk`, one about a backup its moment in `time` |
 | `GET stacks/<id>/check`, `logs`, `job` | operator | yes | As today |
 | `POST stacks/<id>/act`, `reply` | operator | yes | As today. Putting a database back (`rollback` with `restore`) takes an owner, no key, and a fresh confirmation. `act` also takes `{"do": "backup"}`: see [the API](api.md#a-backup-from-the-page) |
 

@@ -95,6 +95,10 @@ fn failed(message: impl Into<String>) -> Refusal {
     refuse(StatusCode::BAD_GATEWAY, message)
 }
 
+/// What somebody without the role for more reads when something went wrong on this side. A stranger at the
+/// door reads it too, so it does not name a role.
+const REFUSED: &str = "Orcargo cannot answer now. Whoever runs it on the machine can find out why.";
+
 /// The one place that keeps the text of programs from a viewer: what `make` answers holds none.
 pub(crate) fn shown_to<T>(
     role: Role,
@@ -103,7 +107,7 @@ pub(crate) fn shown_to<T>(
     text::shown_to(role, make).map_err(|mut refusal| {
         // What went wrong on this side can hold what a program said.
         if role < Role::Operator && refusal.status.is_server_error() {
-            text::HIDDEN.clone_into(&mut refusal.message);
+            REFUSED.clone_into(&mut refusal.message);
         }
         refusal
     })
