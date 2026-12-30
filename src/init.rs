@@ -20,7 +20,7 @@ const STANDARD: [&str; 4] = [
     "docker-compose.yaml",
     "docker-compose.yml",
 ];
-/// The name of the environment of a standard Compose file; nothing tells what it is used for.
+/// The environment for a standard Compose file or one named on the command line.
 const DEFAULT: &str = "default";
 const EXAMPLES: [&str; 2] = [".env.example", ".env.sample"];
 
@@ -41,9 +41,17 @@ pub enum InitError {
     /// Nothing to write it from.
     #[error(
         "no Compose file in {0}; init looks for compose.yaml, docker-compose.yaml and files such as \
-         compose.dev.yaml. Name the folder that has one: orcargo init <folder>"
+         compose.dev.yaml. Name the folder with orcargo init <folder> or the file with --compose-file <FILE>"
     )]
     NoComposeFile(PathBuf),
+    /// The requested file is not in the folder.
+    #[error("no file named {file} in {folder}; give only the name of a file in that folder, without a path")]
+    MissingComposeFile {
+        /// The file name given to `--compose-file`.
+        file: String,
+        /// The folder searched.
+        folder: PathBuf,
+    },
     /// Docker Compose accepted none of the files.
     #[error("nothing was written, because Docker Compose did not answer for any file:\n{0}")]
     NothingUsable(String),
@@ -168,6 +176,18 @@ fn without_healthcheck_summary(found: &[Found]) -> Option<String> {
 /// # Errors
 /// When there is a settings file already, or nothing to write one from; nothing is written then.
 pub fn run(folder: &Path, machine: &dyn Machine) -> Result<Written, InitError> {
+    run_with_file(folder, None, machine)
+}
+
+/// Like [`run`], but a file named in `folder` supplies the only environment, `default`.
+///
+/// # Errors
+/// As for [`run`], or when the named file is missing.
+pub fn run_with_file(
+    folder: &Path,
+    compose_file: Option<&str>,
+    machine: &dyn Machine,
+) -> Result<Written, InitError> {
     let path = folder.join(FILE_NAME);
     // A file in `deployment` is found for this folder too, and a new one would hide it.
     for existing in [path.clone(), folder.join("deployment").join(FILE_NAME)] {
@@ -179,7 +199,16 @@ pub fn run(folder: &Path, machine: &dyn Machine) -> Result<Written, InitError> {
         folder: folder.to_owned(),
         source,
     })?;
-    let (files, mut left_out) = compose_files(&names);
+    let (files, mut left_out) = match compose_file {
+        None => compose_files(&names),
+        Some(file) if names.iter().any(|name| name == file) => (vec![(DEFAULT, file)], Vec::new()),
+        Some(file) => {
+            return Err(InitError::MissingComposeFile {
+                file: file.to_owned(),
+                folder: folder.to_owned(),
+            });
+        }
+    };
     if files.is_empty() {
         return Err(InitError::NoComposeFile(folder.to_owned()));
     }

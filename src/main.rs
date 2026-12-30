@@ -76,6 +76,9 @@ enum Command {
         /// The folder with the Compose files
         #[arg(default_value = ".")]
         folder: PathBuf,
+        /// Use just this file name in the folder for the default environment
+        #[arg(long, value_name = "FILE")]
+        compose_file: Option<String>,
     },
     /// Is the settings file itself right? Needs no Docker and no env file. Changes nothing
     Config {
@@ -1465,11 +1468,11 @@ fn show_timeline(options: &Look) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::from(timeline.exit_code()))
 }
 
-fn start(folder: &Path) -> anyhow::Result<ExitCode> {
+fn start(folder: &Path, compose_file: Option<&str>) -> anyhow::Result<ExitCode> {
     let folder = folder
         .canonicalize()
         .with_context(|| format!("cannot use {}", folder.display()))?;
-    let written = init::run(&folder, &Local::new(folder.clone()))?;
+    let written = init::run_with_file(&folder, compose_file, &Local::new(folder.clone()))?;
     print(&written.text())?;
     Ok(ExitCode::SUCCESS)
 }
@@ -1563,7 +1566,10 @@ fn backup_now(place: &Place) -> anyhow::Result<ExitCode> {
 fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
         Command::Setup => workspace_command::run(true),
-        Command::Init { folder } => start(&folder),
+        Command::Init {
+            folder,
+            compose_file,
+        } => start(&folder, compose_file.as_deref()),
         Command::Config { options, schema } => review_settings(&options, schema),
         Command::Check(options) => check_one(&options),
         Command::Status(options) => show_status(&options),
