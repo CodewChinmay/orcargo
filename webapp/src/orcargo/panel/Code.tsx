@@ -1,10 +1,13 @@
 import { useRef, useState } from "react";
+import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { api, Refused, type Stack, send } from "../api";
 import s from "../page.module.css";
-import { Button } from "../parts";
+import { Button, Copy } from "../parts";
+import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { Field } from "./fields";
+import { GitFields, type GitNow, gitButton, useGit } from "./Git";
 import { go } from "./route";
 
 /** The most that the server takes. */
@@ -82,19 +85,132 @@ export async function listed(number: number, pause = 1_000): Promise<void> {
   }
 }
 
-/** A new version of an app that Orcargo builds. */
-export function NewVersion({ stack }: { stack: Stack }) {
-  const [open, setOpen] = useState(false);
+/** Where the code of an app comes from, and new versions of it. */
+export function Code({ stack }: { stack: Stack }) {
+  const [open, setOpen] = useState<"zip" | "git" | "build" | null>(null);
+  const look = useLook(
+    () => send<{ git: GitNow | null }>(`stacks/${stack.number}/git`, "GET"),
+    null,
+  );
+  const git = look.seen?.value.git;
+  const close = () => setOpen(null);
   return (
     <Card title="Code">
-      <div className={s.said}>
-        <p>Orcargo builds this app from its code. Send the code again to make a new version.</p>
+      <div className={s.form}>
+        {git ? (
+          <p>
+            Orcargo builds this app from <code>{git.address}</code>,{" "}
+            {git.branch ? (
+              <>
+                branch <code>{git.branch}</code>
+              </>
+            ) : (
+              "the main branch"
+            )}
+            .
+          </p>
+        ) : (
+          <p>Orcargo builds this app from its code. Send the code again to make a new version.</p>
+        )}
+        {look.problem ? (
+          <Callout tone="warn" title="Its Git server is not known now" role="status">
+            {look.problem}
+          </Callout>
+        ) : null}
+        {git?.key ? (
+          <>
+            <Copy label="Public key of this app" value={git.key} long />
+            <p className={s.quiet}>
+              Add it to the repository as a deploy key that may only read, before the first build.
+              The private half stays on this machine.
+            </p>
+          </>
+        ) : null}
         <div className={s.actions}>
-          <Button onClick={() => setOpen(true)}>New version from a zip file…</Button>
+          {git ? (
+            <Button tone="main" onClick={() => setOpen("build")}>
+              Build the newest commit…
+            </Button>
+          ) : null}
+          <Button onClick={() => setOpen("zip")}>New version from a zip file…</Button>
+          {look.seen || look.problem ? (
+            <Button onClick={() => setOpen("git")}>
+              {git ? "Change the Git server…" : "Take the code from Git…"}
+            </Button>
+          ) : null}
         </div>
       </div>
-      {open ? <NewVersionWindow stack={stack} onClose={() => setOpen(false)} /> : null}
+      {open === "zip" ? (
+        <NewVersionWindow stack={stack} onClose={close} />
+      ) : open === "build" ? (
+        <BuildWindow stack={stack} onClose={close} />
+      ) : open === "git" ? (
+        <GitWindow stack={stack} now={git} onClose={close} onSet={look.again} />
+      ) : null}
     </Card>
+  );
+}
+
+/** Begins to build the newest commit, and gives the number of the change. */
+export const buildFromGit = async (number: number) =>
+  (await send<{ id: number }>(`stacks/${number}/build`, "POST", {})).id;
+
+function BuildWindow({ stack, onClose }: { stack: Stack; onClose: () => void }) {
+  return (
+    <ActWindow
+      title={`Build the newest commit of ${stack.name}?`}
+      yes="Build and update"
+      onClose={onClose}
+      work={async () => {
+        const id = await buildFromGit(stack.number);
+        onClose();
+        go(`stacks/${stack.number}/change/${id}`);
+      }}
+    >
+      <UntilItIsBuilt />
+    </ActWindow>
+  );
+}
+
+function GitWindow({
+  stack,
+  now,
+  onClose,
+  onSet,
+}: {
+  stack: Stack;
+  now?: GitNow | null;
+  onClose: () => void;
+  onSet: () => void;
+}) {
+  const git = useGit(now);
+  return (
+    <ActWindow
+      title={`Git server of ${stack.name}`}
+      yes={gitButton(git, "Save")}
+      onClose={onClose}
+      work={() =>
+        git.use(async (place) => {
+          await send(`stacks/${stack.number}/git`, "POST", place);
+          onSet();
+          onClose();
+        })
+      }
+    >
+      <GitFields git={git} first />
+      <p className={s.quiet}>
+        This changes nothing that runs. The next build takes the code from there.
+      </p>
+    </ActWindow>
+  );
+}
+
+function UntilItIsBuilt() {
+  return (
+    <p className={s.quiet}>
+      The version before goes on until the build is done. Then Orcargo updates to the new one,
+      without a backup: it does not know where the app keeps its data.
+    </p>
   );
 }
 
@@ -114,10 +230,7 @@ function NewVersionWindow({ stack, onClose }: { stack: Stack; onClose: () => voi
       }}
     >
       <ZipField zip={zip} first />
-      <p className={s.quiet}>
-        The version before goes on until the build is done. Then Orcargo updates to the new one,
-        without a backup: it does not know where the app keeps its data.
-      </p>
+      <UntilItIsBuilt />
     </ActWindow>
   );
 }

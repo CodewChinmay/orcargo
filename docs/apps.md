@@ -61,19 +61,25 @@ In a terminal, `orcargo build` changes nothing that runs. It names the version, 
 `orcargo update` command that starts it. **Update** on the page takes the same version. Going back starts an earlier one, without a build.
 As for an app from an image, no backup is made: Orcargo does not know where your app keeps its data.
 
-**From a Git server,** in a terminal on the machine of the panel:
+**From a Git server,** an owner uses **New app from code** in the browser and chooses **A Git server**. An app that gets a new key waits for you:
+add the key that its page shows to the repository, then use **Build the newest commit** there, as for every later version. **Change the Git server**
+sets another address or branch, or a new token. For the same address, a token that you leave empty stays.
+
+The same in a terminal on the machine of the panel:
 
 ```sh
 orcargo create blog --git git@git.example.com:team/blog.git
 orcargo build blog                 # later: the newest commit
 ```
 
+In both:
+
 - **With SSH,** Orcargo shows the fingerprint of the server and asks whether it is the right one. Compare it with what the owner of the server
   publishes. Then it makes a key for this app alone and shows the public half: add that to the repository as a deploy key that may only
   read. When the server shows another key one day, nothing is fetched until you agree to the new one.
-- **With `https`,** a public repository needs nothing. For a private one add `--token`: Orcargo asks for a token, which does not show while you type. Make
+- **With `https`,** a public repository needs nothing. For a private one give a token, in a terminal with `--token`: Orcargo asks for it, and it does not show while you type. Make
   one that may only read this repository. Some servers want a certain name with it: `https://<name>@git.example.com/team/blog.git`.
-- `--branch <name>` takes another branch than the main one.
+- Another branch than the main one is taken when you name it, in a terminal with `--branch <name>`.
 
 `orcargo build blog --git <address>` changes any of this later, also for an app that was made from a folder; the same address keeps its key.
 Submodules and files in Git LFS are not fetched. The server must be reachable from a container: `localhost` is not this machine there.

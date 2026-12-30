@@ -1,0 +1,174 @@
+//! An app from a Git server: what is agreed to, what is kept, and what is never told.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+
+use super::{Member, World};
+use crate::asker::{Asker, Role};
+use crate::job::{Jobs, Order};
+use crate::machine::Local;
+use crate::panel::{Panel, Sent};
+use crate::stacks;
+use crate::store::Number;
+
+pub(super) const OPEN: &str = "https://git.example.com/team/blog.git";
+pub(super) const CLOSED: &str = "git@git.example.com:team/blog.git";
+pub(super) const FINGERPRINT: &str = "SHA256:invented";
+/// What the pretend containers say.
+pub(super) const SCAN: &str =
+    "git.example.com ssh-ed25519 AAAAC3Nz\n256 SHA256:invented git.example.com (ED25519)\n";
+pub(super) const KEY: &str =
+    "ssh-ed25519 AAAAnew orcargo\n-----BEGIN PRIVATE KEY-----\nhidden\n-----END PRIVATE KEY-----\n";
+const PUBLIC: &str = "ssh-ed25519 AAAAnew orcargo";
+
+fn kept(world: &World, number: &Value, name: &str) -> String {
+    let apps = world.accounts.with(|store| stacks::listed(store)).unwrap();
+    let app = apps.iter().find(|app| json!(app.number) == *number);
+    let folder = &app.unwrap().folder;
+    std::fs::read_to_string(folder.join(".orcargo/default").join(name)).unwrap()
+}
+
+fn refused(world: &World, path: &str, who: &Member, body: &Value) -> (u16, String) {
+    let reply = world.send("POST", path, Some(&who.token), &body.to_string());
+    (reply.status, reply.body)
+}
+
+#[test]
+fn an_app_gets_a_key_of_its_own_and_only_the_public_half_is_told() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let looked = world.ok("POST", "git/look", &ann, &json!({ "address": CLOSED }));
+    assert_eq!(
+        looked,
+        json!({ "server": { "kind": "ED25519", "fingerprint": FINGERPRINT } })
+    );
+
+    // Nobody agreed, or to another key: there is no app then.
+    for agreed in [Value::Null, json!("SHA256:other")] {
+        let git = json!({ "address": CLOSED, "fingerprint": agreed });
+        let app = json!({ "name": "blog", "git": git });
+        assert_eq!(refused(&world, "apps/git", &ann, &app).0, 409);
+    }
+    let apps = world.accounts.with(|store| stacks::listed(store)).unwrap();
+    assert!(apps.is_empty());
+
+    let git = json!({ "address": CLOSED, "fingerprint": FINGERPRINT });
+    let made = world.ok(
+        "POST",
+        "apps/git",
+        &ann,
+        &json!({ "name": "blog", "git": git }),
+    );
+    assert_eq!(made["key"], PUBLIC);
+    let path = format!("stacks/{}/git", made["number"]);
+    let shown = world.ok("GET", &path, &ann, &Value::Null);
+    let git = json!({ "address": CLOSED, "branch": null, "key": PUBLIC, "token": false });
+    assert_eq!(shown, json!({ "git": git }));
+    assert!(kept(&world, &made["number"], "git.secret").contains("hidden"));
+
+    // Another branch of the same address keeps the key, so there is none to add.
+    let git = json!({ "address": CLOSED, "branch": "next", "fingerprint": FINGERPRINT });
+    let set = world.ok("POST", &path, &ann, &git);
+    assert_eq!(set, json!({ "key": null }));
+    let shown = world.ok("GET", &path, &ann, &Value::Null);
+    assert_eq!(shown["git"]["branch"], "next");
+    let activity = world.ok("GET", "activity", &ann, &Value::Null).to_string();
+    assert!(activity.contains("git_set") && !activity.contains("hidden"));
+}
+
+#[test]
+fn a_token_goes_in_and_never_comes_out() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let git = json!({ "address": OPEN, "token": "tok-123" });
+    let app = json!({ "name": "blog", "git": git });
+    let made = world.ok("POST", "apps/git", &ann, &app);
+    assert_eq!(made["key"], Value::Null);
+    let number = &made["number"];
+    assert_eq!(kept(&world, number, "git.secret"), "tok-123");
+    let path = format!("stacks/{number}/git");
+    let shown = world.ok("GET", &path, &ann, &Value::Null);
+    assert_eq!(shown["git"]["token"], true);
+    assert!(!shown.to_string().contains("tok-123"));
+
+    // It stays for the same address, and goes with another one.
+    let same = json!({ "address": OPEN, "branch": "next" });
+    world.ok("POST", &path, &ann, &same);
+    assert_eq!(kept(&world, number, "git.secret"), "tok-123");
+    let other = json!({ "address": "https://other.example.com/blog.git" });
+    world.ok("POST", &path, &ann, &other);
+    assert_eq!(kept(&world, number, "git.secret"), "");
+
+    for (git, status) in [
+        (json!({ "address": "http://git.example.com/a.git" }), 400),
+        (json!({ "address": OPEN, "branch": "a:b" }), 400),
+        (json!({ "address": OPEN, "token": "tok 456" }), 400),
+        (json!({ "address": CLOSED, "token": "tok-456" }), 400),
+        (
+            json!({ "address": "https://me:tok-456@git.example.com/a.git" }),
+            400,
+        ),
+    ] {
+        let (got, why) = refused(&world, &path, &ann, &git);
+        assert_eq!(got, status, "{why}");
+        assert!(!why.contains("456"), "{why}");
+    }
+    let ran = world.restic.calls.lock().unwrap().join("\n");
+    assert!(!ran.contains("tok-"), "{ran}");
+}
+
+#[test]
+fn only_an_app_from_code_takes_an_address_and_a_build_needs_one() {
+    let world = World::empty();
+    let ann = world.owner("ann");
+    let adam = world.add(&ann, "adam", Role::Admin);
+    let image = json!({ "name": "site", "image": "nginx:1.28" });
+    let site = world.ok("POST", "apps/image", &ann, &image);
+    let git = json!({ "address": OPEN });
+    let path = format!("stacks/{}/git", site["number"]);
+    assert_eq!(refused(&world, &path, &ann, &git).0, 409);
+    assert_eq!(refused(&world, "stacks/99/git", &ann, &git).0, 404);
+    let app = json!({ "name": "blog", "git": git });
+    let made = world.ok("POST", "apps/git", &ann, &app);
+    let path = format!("stacks/{}/git", made["number"]);
+    assert_eq!(refused(&world, &path, &adam, &git).0, 403);
+
+    let apps = world.accounts.with(|store| stacks::listed(store)).unwrap();
+    let app = apps.iter().find(|app| json!(app.number) == made["number"]);
+    let file = app.unwrap().folder.join("orcargo.yaml");
+    let stack = crate::config::load(&file, None).unwrap();
+    let number = Number(made["number"].as_i64().unwrap());
+    let begun = Arc::new(Mutex::new(Vec::new()));
+    let theirs = begun.clone();
+    let panel = Panel::listed(
+        apps,
+        &|stack| Local::new(stack.folder.clone()),
+        Box::new(move |_, _, order, _| {
+            theirs.lock().unwrap().push(order.to_owned());
+            Ok(())
+        }),
+    );
+    let who = Asker::Person {
+        id: ann.id,
+        name: "ann".to_owned(),
+    };
+    let build = || {
+        let version = "20261231-100000".parse().unwrap();
+        panel.build_app(number, &who, version, Sent::Git)
+    };
+    let id = build().unwrap();
+    assert_eq!(
+        *begun.lock().unwrap(),
+        [r#"{"do":"build","version":"20261231-100000","git":true}"#]
+    );
+    let order: Order = serde_json::from_str(&begun.lock().unwrap()[0]).unwrap();
+    assert!(order.is_build());
+    assert_eq!(
+        Jobs::of(&stack).read(id).unwrap().title,
+        "Build 20261231-100000"
+    );
+    // One that got its code as a file has nothing to fetch.
+    std::fs::remove_file(stack.folder.join(".orcargo/default/git.json")).unwrap();
+    assert_eq!(build().unwrap_err().status, 409);
+}

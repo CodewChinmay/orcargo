@@ -7,6 +7,7 @@ mod alerts;
 mod api;
 mod code;
 mod copies;
+mod git;
 #[cfg(test)]
 mod tests;
 

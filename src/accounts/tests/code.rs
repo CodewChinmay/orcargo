@@ -12,7 +12,7 @@ use crate::asker::{Asker, Role};
 use crate::build;
 use crate::job::Jobs;
 use crate::machine::Local;
-use crate::panel::Panel;
+use crate::panel::{Panel, Sent};
 use crate::people::Moment;
 use crate::stacks;
 use crate::store::Number;
@@ -175,10 +175,11 @@ fn a_new_version_is_built_only_for_an_app_from_code() {
     };
     let ask = |number, version: &str| {
         let version = version.parse().unwrap();
-        panel.build_app(number, &who, version, |to| {
+        let file = Sent::File(Box::new(|to| {
             std::fs::write(to, "PK").unwrap();
             Ok(())
-        })
+        }));
+        panel.build_app(number, &who, version, file)
     };
     assert_eq!(
         ask(Number(1), "2").unwrap_err().status,

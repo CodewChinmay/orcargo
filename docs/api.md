@@ -457,6 +457,64 @@ version before goes on. `from_code` in `GET stacks` says which apps take this. T
 {"id":2}
 ```
 
+Without `upload`, so with `{}`, the newest commit of the Git server of the app is built. `409` when it has none.
+
+### `POST git/look`
+
+A confirmed owner asks a Git server for its key, before anything is made. An address with SSH gives the key to compare with what the owner of the
+server publishes. One with `https` gives `null`: its certificate says who it is. The first look can take a minute, because Docker gets an image.
+
+```json request
+{"address":"git@git.example.com:team/blog.git"}
+```
+
+```json answer
+{"server":{"kind":"ED25519","fingerprint":"SHA256:invented"}}
+```
+
+```json answer
+{"server":null}
+```
+
+### `POST apps/git`
+
+A confirmed owner makes an app whose code is on a Git server. Nothing is built yet: `POST stacks/<id>/build` with `{}` does that.
+`branch` is left out for the main one, and `token` for a public repository. An address with SSH takes no token and needs the
+`fingerprint` that the person agreed to; when the server shows another key by now, the answer is `409` and there is no app.
+
+`key` is the public half of the new key of this app. It has to be added to the repository, as a deploy key that may only read, before the
+first build. It is `null` when there is none to add. No address ever answers with a token or the private half.
+
+```json request
+{"name":"notes","git":{"address":"git@git.example.com:team/blog.git","branch":"main","token":null,"fingerprint":"SHA256:invented"}}
+```
+
+```json answer
+{"number":3,"key":"ssh-ed25519 AAAA… orcargo"}
+```
+
+### `GET stacks/<id>/git`
+
+Where an app takes its code from, for an owner. `git` is `null` for an app from a zip file or a folder. `token` says whether the app has
+one. `409` for an app that was not made from code.
+
+```json answer
+{"git":{"address":"git@git.example.com:team/blog.git","branch":"main","key":"ssh-ed25519 AAAA… orcargo","token":false}}
+```
+
+### `POST stacks/<id>/git`
+
+A confirmed owner sets another address or branch, or gives a new token, also for an app that was made from a zip file. The fields are those of
+`POST apps/git`. For the same address the key stays, and the token too when none is given. `key` is there only when it is a new one.
+
+```json request
+{"address":"git@git.example.com:team/blog.git","branch":"main","token":null,"fingerprint":"SHA256:invented"}
+```
+
+```json answer
+{"key":null}
+```
+
 ### `POST apps/catalogue`
 
 A confirmed owner makes a stack using `postgresql`, `mariadb`, `valkey`, `uptime_kuma`, or `gitea`.

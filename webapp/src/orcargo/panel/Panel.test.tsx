@@ -1791,6 +1791,7 @@ describe("an app from code", () => {
   it("gets a new version, and a file that is gone is sent again", async () => {
     server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
     server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: null };
     server["POST uploads"] = { upload: "abc" };
     server["POST stacks/3/build"] = refused(410, "the file is not here any more; send it again");
     await signedIn("owner", "#/stacks/3");
@@ -1815,6 +1816,7 @@ describe("an app from code", () => {
   it("is offered to an owner only, and only for an app that Orcargo builds", async () => {
     server["GET stacks"] = [{ ...STACK, managed: true }];
     server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: null };
     await signedIn("owner", "#/stacks/3");
     await screen.findByRole("button", { name: "Remove app…" });
     expect(screen.queryByRole("button", { name: /New version from a zip/ })).toBeNull();
@@ -1823,6 +1825,90 @@ describe("an app from code", () => {
     await signedIn("admin", "#/stacks/3");
     await screen.findByRole("button", { name: "Remove from this list…" });
     expect(screen.queryByRole("button", { name: /New version from a zip/ })).toBeNull();
+  });
+
+  const SSH = "git@git.example.com:team/blog.git";
+  const SERVER = { server: { kind: "ED25519", fingerprint: "SHA256:invented" } };
+  const fromGit = async (address: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: "New app from code" }));
+    type("App name", "blog", dialog());
+    fireEvent.click(dialog().getByRole("radio", { name: /A Git server/ }));
+    type("Address of the repository", address, dialog());
+  };
+
+  it("comes from a Git server once the person agreed to its key, and waits for the deploy key", async () => {
+    server["POST git/look"] = SERVER;
+    server["POST apps/git"] = refused(409, "the Git server shows another key; look at it again");
+    await signedIn("owner");
+    await fromGit(SSH);
+    expect(dialog().queryByLabelText("Token (optional)")).toBeNull();
+    submit("Look at the server");
+    await screen.findByText("SHA256:invented");
+    expect(sent("POST apps/git")).toEqual([]);
+    submit("Yes, it is the same");
+    await screen.findByText(/shows another key/);
+    // It is looked at again, and not taken for agreed.
+    submit("Look at the server");
+    await screen.findByText("SHA256:invented");
+    server["POST apps/git"] = { number: 3, key: "ssh-ed25519 AAAA orcargo" };
+    submit("Yes, it is the same");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3"));
+    expect(sent("POST apps/git")[1]?.body).toEqual({
+      name: "blog",
+      git: { address: SSH, branch: null, token: null, fingerprint: "SHA256:invented" },
+    });
+    expect(sent("POST stacks/3/build")).toEqual([]);
+  });
+
+  it("is built at once from an address with https", async () => {
+    server["POST apps/git"] = { number: 3, key: null };
+    server["POST stacks/3/build"] = { id: 1 };
+    await signedIn("owner");
+    await fromGit("https://git.example.com/team/blog.git");
+    type("Token (optional)", "tok-1", dialog());
+    submit("Build and start");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/1"));
+    expect(sent("POST git/look")).toEqual([]);
+    expect(sent("POST apps/git")[0]?.body).toMatchObject({ git: { token: "tok-1" } });
+    expect(sent("POST stacks/3/build")[0]?.body).toEqual({});
+  });
+
+  it("shows its key and builds the newest commit", async () => {
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = {
+      git: { address: SSH, branch: "next", key: "ssh-ed25519 AAAA orcargo", token: false },
+    };
+    server["POST stacks/3/build"] = { id: 4 };
+    await signedIn("owner", "#/stacks/3");
+    const key = await screen.findByLabelText<HTMLTextAreaElement>("Public key of this app");
+    expect(key.value).toBe("ssh-ed25519 AAAA orcargo");
+    click("Build the newest commit…");
+    fireEvent.click(dialog().getByRole("button", { name: "Build and update" }));
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/4"));
+    expect(deed("git_set", "3: blog default", "")).toBe("set the Git server of blog default");
+  });
+
+  it("keeps its token when only the branch is another one", async () => {
+    const address = "https://git.example.com/team/blog.git";
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: { address, branch: null, key: null, token: true } };
+    server["POST stacks/3/git"] = { key: null };
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click(await screen.findByRole("button", { name: "Change the Git server…" }));
+    expect(dialog().getByText("Leave it empty to keep the one that the app has.")).toBeTruthy();
+    type("Branch (optional)", "next", dialog());
+    submit("Save");
+    await waitFor(() =>
+      expect(sent("POST stacks/3/git")[0]?.body).toEqual({
+        address,
+        branch: "next",
+        token: null,
+        fingerprint: null,
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

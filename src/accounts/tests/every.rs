@@ -81,6 +81,10 @@ const TABLE: &[Line] = &[
     line("POST", "uploads", From(Owner, false)),
     line("POST", "apps/code", From(Owner, false)),
     line("POST", "stacks/*/build", From(Owner, false)),
+    line("POST", "git/look", From(Owner, false)),
+    line("POST", "apps/git", From(Owner, false)),
+    line("GET", "stacks/*/git", From(Owner, false)),
+    line("POST", "stacks/*/git", From(Owner, false)),
     line("GET", "stacks/*/variables", From(Owner, false)),
     line("POST", "stacks/*/variables", From(Owner, false)),
     line("DELETE", "stacks/*/variables", From(Owner, false)),
@@ -246,6 +250,10 @@ impl Cast {
                     .world
                     .send("POST", "uploads", Some(&self.of(by).token), "PK");
                 json!({ "name": "blog", "upload": sent.json()["upload"] })
+            }
+            ("POST", "git/look") => json!({ "address": super::git::OPEN }),
+            ("POST", "apps/git") => {
+                json!({ "name": "blog", "git": { "address": super::git::OPEN } })
             }
             ("POST", "alerts") => json!({ "token": "123456:invented-token", "chat": "-42" }),
             ("POST", "copies") => super::copies::storage(),
@@ -550,6 +558,17 @@ fn a_key_is_seen_and_ended_by_its_person_and_by_who_manages_them() {
     }
 }
 
+/// The important acts about Git servers.
+fn acts_with_git(stack: &Value) -> [(&'static str, String, Value); 3] {
+    let place = json!({ "address": super::git::OPEN });
+    let app = json!({ "name": "blog", "git": place });
+    [
+        ("POST", "git/look".to_owned(), place.clone()),
+        ("POST", "apps/git".to_owned(), app),
+        ("POST", format!("stacks/{stack}/git"), place),
+    ]
+}
+
 #[test]
 fn an_important_act_asks_for_the_password_again_after_10_minutes() {
     let cast = Cast::new();
@@ -630,7 +649,7 @@ fn an_important_act_asks_for_the_password_again_after_10_minutes() {
         };
         cast.world.send(method, path, Some(&owner.token), &body)
     };
-    for (method, path, body) in &acts {
+    for (method, path, body) in acts.iter().chain(&acts_with_git(&json!(stack))) {
         let reply = send(method, path, body);
         let needs = r#"{"needs":"confirm"}"#;
         assert_eq!(

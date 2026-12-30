@@ -42,7 +42,7 @@ const MAKE_KEY: &str =
     "umask 077; ssh-keygen -q -t ed25519 -N '' -C orcargo -f /secret/key && cat /secret/key.pub /secret/key";
 /// Asks a server for its key, and says the fingerprint after it. One kind is enough, the best that it has.
 const ASK_SERVER: &str = r#"for kind in ed25519 ecdsa rsa; do
-  ssh-keyscan -T 15 -p "$2" -t "$kind" -- "$1" 2> /dev/null | grep -v '^#' | head -n 1 > /secret/found
+  timeout 20 ssh-keyscan -T 15 -p "$2" -t "$kind" -- "$1" 2> /dev/null | grep -v '^#' | head -n 1 > /secret/found
   if [ -s /secret/found ]; then cat /secret/found; exec ssh-keygen -lf /secret/found; fi
 done
 exit 1"#;
@@ -83,15 +83,18 @@ timeout 600 git archive --format=zip FETCH_HEAD | head -c "$ORCARGO_GIT_MOST""#;
 /// Why the code cannot come from there.
 #[derive(Debug, Error)]
 pub enum GitError {
-    /// The address makes no sense, or is not safe.
-    #[error("`{0}` is not an address for `--git`: {1}")]
-    Address(String, &'static str),
+    /// The address makes no sense, or is not safe. It is not repeated, because it can hold a password or a token.
+    #[error("this is not an address of a repository: {0}")]
+    Address(&'static str),
     /// A name of a branch that Git does not allow.
     #[error("`{0}` is not the name of a branch")]
     Branch(String),
     /// A token that cannot be sent.
     #[error("the token must be one line of letters, digits and signs, without spaces")]
     Token,
+    /// A token for a server that takes a key.
+    #[error("a token is for an address with `https`; this one gets a key of its own")]
+    NoToken,
     /// The server gave no key.
     #[error("{0} does not answer with a key of SSH: is the address right, and can this machine reach it?")]
     Silent(String),
@@ -113,20 +116,23 @@ pub enum GitError {
         source: std::io::Error,
     },
     /// The file with the address is not what Orcargo wrote.
-    #[error("{0} is not a file of this Orcargo; give the address again with `orcargo build <app> --git <address>`")]
+    #[error("{0} is not a file of this Orcargo; give the address again, on the page of the app or with `orcargo build <app> --git <address>`")]
     Unreadable(PathBuf),
     /// The server lets nobody in without a token, or not with this one.
-    #[error("the Git server lets nobody read the code this way: is the address right? When the code is private, give a token that may only read it with `--git <address> --token`")]
+    #[error("the Git server lets nobody read the code this way: is the address right? When the code is private, the app needs a token that may only read it: give one with the address, on the page of the app or with `--git <address> --token`")]
     Closed,
     /// The server does not know the key.
-    #[error("the Git server does not take the key of this app. Add it there as a deploy key that may only read:\n\n{0}\n")]
+    #[error("the Git server does not take the key of this app. Add it there as a deploy key that may only read.\n\nIts public half is:\n{0}\n")]
     KeyRefused(String),
     /// Another server answers, or the same with a new key.
-    #[error("the Git server shows another key than the one you agreed to, so nothing was fetched. When its owner says that the key changed, look at it again with `--git <address>`")]
+    #[error("the Git server shows another key than the one you agreed to, so nothing was fetched. When its owner says that the key changed, give the address again, on the page of the app or with `--git <address>`, and look at the new one")]
     OtherServer,
     /// Another command gave the app another address.
     #[error("another address was given for this app meanwhile, so nothing was fetched")]
     Replaced,
+    /// The server shows another key than a moment ago, or nobody said that it is the right one.
+    #[error("the Git server shows another key than the one you agreed to; look at it again")]
+    NotAgreed,
     /// No such branch.
     #[error("the Git server has no branch {0}")]
     NoBranch(String),
@@ -222,19 +228,17 @@ impl TryFrom<String> for Address {
     fn try_from(given: String) -> Result<Self, GitError> {
         const FORM: &str =
             "write it as `https://host/team/app.git`, `git@host:team/app.git` or `ssh://git@host:22/team/app.git`";
-        // The text is not repeated when it may hold a password.
+        const SECRET: &str =
+            "it holds a password or a token; leave that out and give the token by itself (in a terminal: `--token`)";
+        let wrong = GitError::Address;
         if given.split_once("://").is_some_and(|(_, rest)| {
             let server = rest.split('/').next().unwrap_or_default();
             server
                 .rsplit_once('@')
-                .is_some_and(|(who, _)| who.contains(':') || is_token(who))
+                .is_some_and(|(who, _)| who.contains(':'))
         }) {
-            return Err(GitError::Address(
-                "…".to_owned(),
-                "it holds a password or a token; leave that out and use `--token`",
-            ));
+            return Err(wrong(SECRET));
         }
-        let wrong = |why| GitError::Address(given.clone(), why);
         if given.len() > LONGEST || !given.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(wrong(FORM));
         }
@@ -260,6 +264,9 @@ impl TryFrom<String> for Address {
             let (user, server) = server.split_once('@').ok_or_else(|| wrong(FORM))?;
             (Some(user), server, path, false)
         };
+        if user.is_some_and(is_token) {
+            return Err(wrong(SECRET));
+        }
         let (host, port) = host_and_port(server).ok_or_else(|| wrong(FORM))?;
         if !user.is_none_or(is_name) || path.is_empty() || path.starts_with('-') {
             return Err(wrong(FORM));
@@ -417,21 +424,10 @@ impl Key {
         machine: &dyn Machine,
         address: &Address,
     ) -> Result<Option<Self>, GitError> {
-        let _pair = hold(stack)?;
-        // A file that is not readable is about to be replaced.
-        let source = match Source::of(stack, machine) {
-            Err(GitError::Unreadable(_)) => None,
-            source => source?,
-        };
-        let same = source.filter(|source| source.address == *address);
-        let Some(public) = same.and_then(|source| source.public_key) else {
-            return Ok(None);
-        };
-        let path = history::folder(stack).join(SECRET);
-        let private = machine.read(&path).map_err(at(&path))?;
-        Ok(Some(Self {
-            public,
-            private: Secret::from(private.into_bytes()),
+        let kept = kept_secret(stack, machine, address)?;
+        Ok(kept.and_then(|(source, private)| {
+            let public = source.public_key?;
+            Some(Self { public, private })
         }))
     }
 }
@@ -461,6 +457,60 @@ pub enum Access {
     Token(Secret),
     /// A key for a server with SSH, and the key of that server.
     Key(Key, Shown),
+}
+
+impl Access {
+    /// What lets an app read at `address`, for a person who agreed to the server with this fingerprint, and whether that
+    /// is a new key. What the app `stack` has for the same address stays when nothing new is given.
+    pub(crate) fn agreed(
+        machine: &dyn Machine,
+        stack: Option<&Stack>,
+        address: &Address,
+        token: Option<Secret>,
+        fingerprint: Option<&str>,
+    ) -> Result<(Self, bool), GitError> {
+        let Some(server) = server_key(machine, address)? else {
+            let kept = match (&token, stack) {
+                (None, Some(stack)) => kept_secret(stack, machine, address)?,
+                _ => None,
+            };
+            let token = token.or(kept.map(|(_, token)| token));
+            return Ok((token.map_or(Self::Open, Self::Token), false));
+        };
+        if token.is_some() {
+            return Err(GitError::NoToken);
+        }
+        if fingerprint != Some(server.fingerprint.as_str()) {
+            return Err(GitError::NotAgreed);
+        }
+        let kept = match stack {
+            Some(stack) => Key::kept(stack, machine, address)?,
+            None => None,
+        };
+        let new = kept.is_none();
+        let key = kept.map_or_else(|| new_key(machine), Ok)?;
+        Ok((Self::Key(key, server), new))
+    }
+}
+
+/// The key or the token that this app has for this address already, and where it belongs to.
+fn kept_secret(
+    stack: &Stack,
+    machine: &dyn Machine,
+    address: &Address,
+) -> Result<Option<(Source, Secret)>, GitError> {
+    let _pair = hold(stack)?;
+    // A file that is not readable is about to be replaced.
+    let source = match Source::of(stack, machine) {
+        Err(GitError::Unreadable(_)) => None,
+        source => source?,
+    };
+    let Some(source) = source.filter(|source| source.address == *address) else {
+        return Ok(None);
+    };
+    let path = history::folder(stack).join(SECRET);
+    let secret = machine.read(&path).map_err(at(&path))?;
+    Ok((!secret.is_empty()).then(|| (source, Secret::from(secret.into_bytes()))))
 }
 
 /// Where the code of an app comes from.
@@ -512,6 +562,13 @@ impl Source {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(at(&path)(error)),
         }
+    }
+
+    /// Whether the app has a token for its server.
+    pub(crate) fn has_token(&self, stack: &Stack, machine: &dyn Machine) -> Result<bool, GitError> {
+        let path = history::folder(stack).join(SECRET);
+        let empty = machine.read(&path).map_err(at(&path))?.is_empty();
+        Ok(self.public_key.is_none() && !empty)
     }
 
     /// Keeps where the code comes from, with what lets the app read it, in two files for their owner only.
@@ -713,6 +770,13 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(!error.contains("topsecret") && error.contains("--token"));
+        for text in [
+            "me:topsecret@git.example.com/app.git",
+            "https://git.example.com/app.git?access_token=topsecret",
+        ] {
+            let error = text.parse::<Address>().unwrap_err().to_string();
+            assert!(!error.contains("topsecret"), "{error}");
+        }
         let long = "a1".repeat(20);
         for token in [
             "ghp_topsecret",
@@ -720,12 +784,17 @@ mod tests {
             "glpat-topsecret",
             &long,
         ] {
-            let given = format!("https://{token}@git.example.com/app.git");
-            let error = given.parse::<Address>().unwrap_err().to_string();
-            assert!(
-                !error.contains(token) && error.contains("--token"),
-                "{error}"
-            );
+            for given in [
+                format!("https://{token}@git.example.com/app.git"),
+                format!("ssh://{token}@git.example.com/app.git"),
+                format!("{token}@git.example.com:app.git"),
+            ] {
+                let error = given.parse::<Address>().unwrap_err().to_string();
+                assert!(
+                    !error.contains(token) && error.contains("--token"),
+                    "{error}"
+                );
+            }
         }
     }
 

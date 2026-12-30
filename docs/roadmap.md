@@ -238,9 +238,8 @@ This finished the copies before the builds, which moved to 0.17.0.
   *Proof:* a build that takes all memory is stopped, and the apps that run go on.
 - [x] **6.2** Build an app from a folder you send: `orcargo create blog .`, or a zip file in the browser. What `.gitignore`
   names and `.env` files are not sent. `build`
-- [ ] **6.3** Code from any Git server, with a deploy key or a token that may only read. Fetching runs in a small container,
+- [x] **6.3** Code from any Git server, with a deploy key or a token that may only read. Fetching runs in a small container,
   and the secret is never an argument of a program. `build`
-  *Done: in a terminal. Missing: on the page.*
   *Proof:* the token is in no job file, no log and no list of processes.
 - [ ] **6.4** A new version from code goes through the safe update: build, backup, the "before" command, start, healthy. A
   version that does not become healthy never replaces the one that works. `core`

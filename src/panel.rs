@@ -15,6 +15,7 @@ use serde_json::json;
 use crate::addresses::AddressBook;
 use crate::asker::{Asker, Caller, Role};
 use crate::config::Stack;
+use crate::git::Source;
 use crate::history::{Attempt, Backup, History, Restore};
 use crate::job::{self, Job, Jobs, Order, Origin};
 use crate::lock;
@@ -97,6 +98,17 @@ pub(crate) fn unknown() -> Refusal {
 
 fn failed(message: impl Into<String>) -> Refusal {
     refuse(StatusCode::BAD_GATEWAY, message)
+}
+
+/// Puts a file where it is asked to.
+type Claim<'a> = Box<dyn FnOnce(&Path) -> Result<(), Refusal> + 'a>;
+
+/// Where the code of a build comes from.
+pub(crate) enum Sent<'a> {
+    /// A zip file.
+    File(Claim<'a>),
+    /// The Git server of the app.
+    Git,
 }
 
 /// What somebody without the role for more reads when something went wrong on this side. A stranger at the
@@ -479,23 +491,35 @@ impl<M: Machine + Sync> Panel<M> {
         )
     }
 
-    /// Begins to build a version of a stack that Orcargo builds, from the file that `claim` puts where it is asked to,
-    /// and gives the number of the change.
+    /// Begins to build a version of a stack that Orcargo builds, and gives the number of the change.
     pub(crate) fn build(
         &self,
         stack: &Stack,
         machine: &dyn Machine,
         who: &Asker,
         version: Version,
-        claim: impl FnOnce(&Path) -> Result<(), Refusal>,
+        sent: Sent<'_>,
     ) -> Result<u64, Refusal> {
         let file = build::zip_file(stack, &version);
-        let order = Order::Change(job::ChangeOrder::Build { version });
+        let git = matches!(sent, Sent::Git);
+        let order = Order::Change(job::ChangeOrder::Build { version, git });
         let jobs = Jobs::of(stack);
         // Before the file is taken, so that it can be used again.
         nothing_runs(&jobs, &order)?;
         lock::make_folder(stack).map_err(|error| failed(error.to_string()))?;
-        claim(&file)?;
+        match sent {
+            Sent::File(claim) => claim(&file)?,
+            Sent::Git => {
+                let known =
+                    Source::of(stack, machine).map_err(|error| failed(error.to_string()))?;
+                known.ok_or_else(|| {
+                    refuse(
+                        StatusCode::CONFLICT,
+                        "this app has no Git server; give the address of its code first",
+                    )
+                })?;
+            }
+        }
         begin_order(&jobs, stack, machine, &self.launch, who, &order).inspect_err(|_| {
             // Nobody will build it. The reason that is told is why it did not begin.
             drop(std::fs::remove_file(&file));
@@ -508,7 +532,7 @@ impl<M: Machine + Sync> Panel<M> {
         number: Number,
         who: &Asker,
         version: Version,
-        claim: impl FnOnce(&Path) -> Result<(), Refusal>,
+        sent: Sent<'_>,
     ) -> Result<u64, Refusal> {
         let sites = self.sites();
         let site = sites
@@ -530,7 +554,7 @@ impl<M: Machine + Sync> Panel<M> {
                 "this app was not made from code, so there is nothing to build",
             ));
         }
-        self.build(&ready.stack, &ready.machine, who, version, claim)
+        self.build(&ready.stack, &ready.machine, who, version, sent)
     }
 
     /// Answers a request. A change goes on in a program of its own.

@@ -106,6 +106,10 @@ pub(crate) enum Endpoint {
     Upload,
     CodeApp,
     BuildApp(Number),
+    LookAtGit,
+    GitApp,
+    GitOf(Number),
+    SetGit(Number),
     AppVariables(Number),
     SetAppVariable(Number),
     RemoveAppVariable(Number),
@@ -262,6 +266,18 @@ pub(crate) const ADDRESSES: &[Address] = &[
     }),
     (Method::POST, "stacks/*/build", person(Role::Owner), |id| {
         Endpoint::BuildApp(Number(id))
+    }),
+    (Method::POST, "git/look", person(Role::Owner), |_| {
+        Endpoint::LookAtGit
+    }),
+    (Method::POST, "apps/git", person(Role::Owner), |_| {
+        Endpoint::GitApp
+    }),
+    (Method::GET, "stacks/*/git", person(Role::Owner), |id| {
+        Endpoint::GitOf(Number(id))
+    }),
+    (Method::POST, "stacks/*/git", person(Role::Owner), |id| {
+        Endpoint::SetGit(Number(id))
     }),
     (
         Method::GET,
