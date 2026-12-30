@@ -105,7 +105,8 @@ The [demo](../../examples/demo) has such scripts. What to know:
 - **The steps must replace everything,** and stop what writes to the data first.
 - **`ORCARGO_UPDATE` is empty in these steps,** as no update belongs to them.
 - **A restore that did not finish is a problem** in `status` and in the alerts, and no new version is taken until a restore ends well, or
-  you go back a version. The backup made just before is still there. In an emergency `--override "<why>"` lets a version through.
+  you go back a version. No backup is made by a schedule and no older archive is removed
+  meanwhile. The backup made just before is still there. In an emergency `--override "<why>"` lets a version through.
 
 ## Which releases an environment takes
 

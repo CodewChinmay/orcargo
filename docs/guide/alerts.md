@@ -80,7 +80,7 @@ It runs the same as [`orcargo backup`](settings.md): under the lock of a change,
   for: your backup command may stop the application, and that belongs in the night.
 - **One that failed or was missed is a problem** until a backup is made, by the schedule or by `orcargo backup`. It is not tried again
   before its next time.
-- **While the last change of the version did not end well, none begins.** Your backup command could write over the only good backup. The alert
+- **While the last change of the version, or the last restore, did not end well, none begins.** Your backup command could write over the only good backup. The alert
   says that it waits for you.
 - **A backup on the same disk is lost with that disk.** Let your command copy it to another machine.
 - The unit above needs `KillMode=process`; the one of `orcargo service install` has it.
