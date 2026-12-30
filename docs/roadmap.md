@@ -204,7 +204,19 @@ Two more points of the backup milestone came before the builds; the milestones a
   *Proof:* write a row, back up, write another, restore: the second row is gone, and the history says so. `scripts/demo.sh` does it.
   *Only to a backup of the version in use.*
 
-## 0.14.0: your code, built
+## 0.14.0: a backup of the panel, and proof of your own backups
+
+Two more points of the backup milestone came before the builds; the milestones after it moved up by one again.
+
+- [x] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
+  *Proof:* the demo restores into a second container, and a broken backup is reported.
+  *Missing:* a database whose data is in a folder of the machine, a drill by itself from `serve`, and one ordered on the page.
+- [x] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
+  *Proof:* with a real Docker, a panel and its app were deleted with everything, then brought back: the owner signs in, an old
+  session is refused, and the app gets its data back from its own archive.
+  *Missing:* a backup by itself from `serve`, removing older files, and one made on the page.
+
+## 0.15.0: your code, built
 
 - [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
   on a small machine; a newer request takes the place of one that waits. `build`
@@ -227,18 +239,11 @@ Two more points of the backup milestone came before the builds; the milestones a
 - [ ] **6.10** Connect GitHub with one click, and choose repositories from a list. `build`
 - [ ] **6.11** New app, build output as it happens, and versions on the page. `page`
 
-## 0.15.0: backup and restore, complete
+## 0.16.0: backups on another machine
 
-- [x] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
-  *Proof:* the demo restores into a second container, and a broken backup is reported.
-  *Missing:* a database whose data is in a folder of the machine, a drill by itself from `serve`, and one ordered on the page.
 - [ ] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
-- [x] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
-  *Proof:* with a real Docker, a panel and its app were deleted with everything, then brought back: the owner signs in, an old
-  session is refused, and the app gets its data back from its own archive.
-  *Missing:* a backup by itself from `serve`, removing older files, and one made on the page.
 
-## 0.16.0: daily work and trouble
+## 0.17.0: daily work and trouble
 
 - [ ] **8.1** Named tasks of an app, such as clearing a cache, from the terminal and the page; also at fixed times. `core`
 - [ ] **8.2** Alerts by webhook and email, beside Telegram; a message when a change ends. `core`
@@ -250,7 +255,7 @@ Two more points of the backup milestone came before the builds; the milestones a
 - [ ] **8.6** A restart from the page ends when the service is healthy, or says that it is not. `core`
 - [ ] **8.7** Protect an app with a password, or open it to some addresses only. `gateway`
 
-## 0.17.0: reach
+## 0.18.0: reach
 
 - [ ] **9.1** `orcargo open <server>` opens the tunnel and the panel. `server`
 - [ ] **9.2** The panel under a public name: only by choice, through the gateway, on a name no app can take, with the second

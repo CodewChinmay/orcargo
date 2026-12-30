@@ -22,7 +22,7 @@ A catalogue app needs no setting for it. For your own stack, say which services 
           - ./scripts/check-data.sh                # fails when the data is not right
 ```
 
-The [demo](../../examples/demo) has such scripts.
+The [demo](../../examples/demo) has such scripts. Orcargo older than 0.14.0 refuses a settings file with `backup.drill`.
 
 ## What the copy is
 

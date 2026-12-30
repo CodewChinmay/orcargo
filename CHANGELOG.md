@@ -5,15 +5,24 @@ break something, and says so here.
 
 ## [Unreleased]
 
-**Before you upgrade:** nothing breaks. Orcargo 0.13.0 and older refuse a settings file with `backup.drill`, so a server needs this version
-first. `deploy` brings it along with `--program <file>`.
+## [0.14.0] - 2026-12-30
+
+A backup of the panel itself, and a drill for backups that Orcargo did not write.
+
+**Before you upgrade:**
+
+- Nothing breaks. Orcargo 0.13.0 and older refuse a settings file with `backup.drill`, so a server needs this version first. `deploy`
+  brings it along with `--program <file>`.
+- The database of the data folder, the API and the `--json` output lost nothing and did not change their shape.
+
+**New:**
 
 - `orcargo panel backup <folder>` puts the accounts, the list of stacks, the key and the files of the apps into one file, sealed with a
   passphrase. `orcargo panel restore <file>` brings the panel back on a machine that has none. The data of the apps is not in it; the
-  command names the folders to copy. See [Back up the panel](https://github.com/faridlab/orcargo/blob/main/docs/guide/stacks.md#back-up-the-panel).
+  command names the folders to copy. See [Back up the panel](https://github.com/faridlab/orcargo/blob/v0.14.0/docs/guide/stacks.md#back-up-the-panel).
 - `orcargo restore-drill` now also works for a stack with its own backup command. With `backup.drill` you name the services to copy and the steps;
   Orcargo puts the newest backup into a copy with empty volumes, no ports and no way out, runs your checks and removes the copy.
-  See [restore drills](https://github.com/faridlab/orcargo/blob/main/docs/guide/restore-drills.md).
+  See [restore drills](https://github.com/faridlab/orcargo/blob/v0.14.0/docs/guide/restore-drills.md).
 - After a drill that failed, `status` also says when a backup was last proven.
 - `orcargo init --compose-file stack.yml` uses the named file for a single `default` environment.
 
