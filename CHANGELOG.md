@@ -3,6 +3,10 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
+## [Unreleased]
+
+- `orcargo init --compose-file stack.yml` uses the named file for a single `default` environment.
+
 ## [0.12.0] - 2026-12-30
 
 Backups at fixed times, by themselves.

@@ -11,6 +11,10 @@ orcargo check     # is this machine ready?
 setting into it. A Compose file cannot tell how to back up, migrate, update or go back, so those are commented examples
 for you to fill in.
 
+If your Compose file has another name, run `orcargo init --compose-file stack.yml`. This creates just the
+`default` environment, even if other Compose files are present. Give the file name within the folder, for
+example `orcargo init deployment --compose-file production.yml`. If the file is missing, nothing is written.
+
 `config` looks at every environment in the file, or with `--env` at one, and says where a mistake is. It does not look
 whether the files and commands that the settings name are there; `check` does. It exits with 1 for a mistake in the file,
 and takes `--json`.
