@@ -18,7 +18,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::entry::Entry;
-use super::socket::{Socket, Spoken};
+use super::socket::{Room, Socket, Spoken};
 use super::{Identity, Until, FILES, MOST_WAITING, PATIENCE};
 
 /// What a request holds while it is in work, such as a place; free again when the last holder lets go.
@@ -27,16 +27,24 @@ pub(crate) type Held = Arc<dyn Any + Send + Sync>;
 /// What one connection holds. It keeps it until its answer is written or given up, so an answer that
 /// is not read still counts.
 #[derive(Clone, Default)]
-pub(crate) struct Slot(Arc<OnceLock<Held>>);
+pub(crate) struct Slot {
+    held: Arc<OnceLock<Held>>,
+    room: Room,
+}
 
 impl Slot {
     pub(crate) fn hold(&self, held: Held) {
         // A connection has one request, so nothing is there yet.
-        drop(self.0.set(held));
+        drop(self.held.set(held));
+    }
+
+    /// How much the connection may send.
+    pub(crate) const fn room(&self) -> &Room {
+        &self.room
     }
 
     fn holds(&self) -> bool {
-        self.0.get().is_some()
+        self.held.get().is_some()
     }
 }
 
@@ -138,6 +146,7 @@ pub(crate) fn run(
 async fn connection(stream: TcpStream, entry: Arc<Entry>, slot: Slot) {
     let spoken = Spoken::default();
     let whole = Arc::new(Notify::new());
+    let room = slot.room().clone();
     let service = {
         let (spoken, whole, slot) = (spoken.clone(), whole.clone(), slot.clone());
         service_fn(move |request| {
@@ -151,7 +160,7 @@ async fn connection(stream: TcpStream, entry: Arc<Entry>, slot: Slot) {
         .keep_alive(false)
         // A client may say it has no more to send, and still wants its answer.
         .half_close(true)
-        .serve_connection(TokioIo::new(Socket::new(stream, spoken)), service));
+        .serve_connection(TokioIo::new(Socket::new(stream, spoken, room)), service));
     // Five seconds in total for the headers and the body. What follows is our own work, which has its
     // own limits, and writing the answer, which the socket limits.
     tokio::select! {

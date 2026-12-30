@@ -309,6 +309,10 @@ pub(crate) fn answer<M: Machine + Sync>(
         (Some(accounts), Endpoint::ImageApp | Endpoint::CatalogueApp) => {
             create_app(accounts, request)
         }
+        (Some(accounts), Endpoint::CodeApp) => accounts.app_from_code(panel, request),
+        (Some(accounts), Endpoint::BuildApp(number)) => {
+            accounts.version_from_code(panel, request, number)
+        }
         (Some(accounts), Endpoint::RemoveApp(number)) => {
             remove_app(accounts, panel, request, number)
         }
@@ -468,14 +472,18 @@ fn create_app(accounts: &Accounts, request: &Request<'_>) -> Answer {
                 |change| change.may_create_app(by, accounts.now()),
             )
         })
-        .map_err(|error| match error {
-            apps::Error::Access(error) => refusal(&error),
-            _ => refuse(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "the app files could not be made",
-            ),
-        })?;
+        .map_err(app_refusal)?;
     text(&serde_json::json!({"number": app.number, "can_update": can_update}))
+}
+
+pub(super) fn app_refusal(error: apps::Error) -> Refusal {
+    match error {
+        apps::Error::Access(error) => refusal(&error),
+        _ => refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the app files could not be made",
+        ),
+    }
 }
 
 fn remove_app<M: Machine + Sync>(

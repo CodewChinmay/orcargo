@@ -13,18 +13,19 @@ use thiserror::Error;
 use crate::apps::{self, Draft, Name};
 use crate::asker::Asker;
 use crate::config::Stack;
-use crate::history;
+use crate::history::{self, Attempt, History};
 use crate::lock::{self, LockError};
 use crate::machine::{Machine, RunError};
 use crate::people::Moment;
 use crate::probe::message_of;
 use crate::secret::SealError;
 use crate::settings::Settings;
-use crate::source::{self, SourceError};
+use crate::source::{self, Above, SourceError};
 use crate::stacks::Listed;
-use crate::store::Store;
+use crate::store::{AccessError, Change, Store};
 use crate::units::Bytes;
-use crate::update::Person;
+use crate::unzip::{self, UnzipError};
+use crate::update::{self, Person, UpdateError};
 use crate::version::Version;
 
 /// The name of the builder. A machine has one.
@@ -73,6 +74,9 @@ pub enum BuildError {
     /// The code cannot be used.
     #[error(transparent)]
     Source(#[from] SourceError),
+    /// The zip file cannot be used.
+    #[error(transparent)]
+    Unzip(#[from] UnzipError),
     /// A file cannot be used.
     #[error("cannot use {path}: {source}")]
     File {
@@ -147,17 +151,10 @@ pub fn make(
     version: &Version,
     by: Option<&Asker>,
     now: Moment,
+    allowed: impl FnOnce(&Change<'_>) -> Result<(), AccessError>,
 ) -> Result<Listed, apps::Error> {
     let draft = draft(&new_image()?, version);
-    apps::make_when(
-        store,
-        machine,
-        name,
-        draft.definition(),
-        by,
-        now,
-        |_| Ok(()),
-    )
+    apps::make_when(store, machine, name, draft.definition(), by, now, allowed)
 }
 
 /// The version of a build that is asked for now, such as `20261230-143012`: later ones sort after it.
@@ -245,6 +242,106 @@ impl Drop for Work {
 
 /// Where the copies of the code stand, by the version that they become.
 const WORK: &str = "build-";
+/// The file with the newest version of an app that a build was asked for.
+const NEXT: &str = "build.next";
+
+/// Where the zip file with the code of a version stands until it is built.
+pub(crate) fn zip_file(stack: &Stack, version: &Version) -> PathBuf {
+    history::folder(stack).join(format!("{WORK}{version}.zip"))
+}
+
+/// A zip file that was sent. It goes away with this.
+struct Sent(PathBuf);
+
+impl Drop for Sent {
+    fn drop(&mut self) {
+        // As above.
+        drop(std::fs::remove_file(&self.0));
+    }
+}
+
+/// Where the code comes from.
+#[derive(Debug, Clone, Copy)]
+pub enum Code<'a> {
+    /// A folder of this machine.
+    Folder(&'a Path),
+    /// The file at [`zip_file`], which is removed.
+    Zip,
+}
+
+impl Code<'_> {
+    fn copy(
+        self,
+        stack: &Stack,
+        version: &Version,
+        to: &Path,
+    ) -> Result<source::Taken, BuildError> {
+        match self {
+            Self::Folder(from) => Ok(source::copy(from, to, Above::InRepository)?),
+            Self::Zip => {
+                let zip = Sent(zip_file(stack, version));
+                let apart = Work::new(history::folder(stack).join(format!("{WORK}{version}-zip")))?;
+                let code = unzip::open(&zip.0, &apart.0)?;
+                Ok(source::copy(&code, to, Above::Never)?)
+            }
+        }
+    }
+}
+
+/// The name of the images of an app that is built here; nothing for any other stack.
+pub(crate) fn image_of(settings: &Settings) -> Option<&str> {
+    settings.get(NAME).filter(|name| name.starts_with(OURS))
+}
+
+/// Whether a version of the app ever ran, so a new one is an update.
+///
+/// # Errors
+/// When the history cannot be read.
+pub fn ran(stack: &Stack, machine: &dyn Machine) -> Result<bool, history::HistoryError> {
+    let history = History::read(stack, machine)?;
+    Ok(history.attempts.iter().any(Attempt::settled))
+}
+
+/// Starts a version that was built: as an update when one ran before, else for the first time. The lock of the stack
+/// must be held.
+///
+/// # Errors
+/// As an update or a first start.
+pub(crate) fn start(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+) -> Result<(), UpdateError> {
+    if ran(stack, machine)? {
+        update::update(stack, machine, person, version)
+    } else {
+        update::install(stack, machine, person, version)
+    }
+}
+
+/// Whether a newer build of the app was asked for. One from the future is of a clock that was wrong.
+fn newer(machine: &dyn Machine, next: &Path, ticket: &str) -> bool {
+    let now = version_at(machine.now()).map(|now| now.to_string());
+    std::fs::read_to_string(next)
+        .is_ok_and(|newest| *newest > *ticket && now.is_none_or(|now| newest <= now))
+}
+
+/// Whether this version is still the newest that was asked for, before it is started.
+///
+/// # Errors
+/// When a newer one was asked for while this one was built.
+pub(crate) fn still_wanted(
+    stack: &Stack,
+    machine: &dyn Machine,
+    version: &Version,
+) -> Result<(), BuildError> {
+    let next = history::folder(stack).join(NEXT);
+    if newer(machine, &next, &version.to_string()) {
+        return Err(BuildError::Superseded);
+    }
+    Ok(())
+}
 
 /// Waits until no other build runs on this machine. Of the builds of one app that wait, only the newest goes on.
 fn turn(
@@ -259,6 +356,10 @@ fn turn(
         |source| BuildError::File { path, source }
     };
     let ticket = version.to_string();
+    // A build that was asked for earlier can get here later, when it had more to copy.
+    if newer(machine, next, &ticket) {
+        return Err(BuildError::Superseded);
+    }
     std::fs::write(next, &ticket).map_err(wrong(next))?;
     let path = data.join("build.lock");
     let mut told = false;
@@ -280,6 +381,17 @@ fn turn(
     }
 }
 
+/// Whether this, in a folder of Orcargo in an app, is the code of a build that runs or was killed.
+pub(crate) fn is_work(path: &Path) -> bool {
+    let named = |path: Option<&Path>, is: fn(&str) -> bool| {
+        path.and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .is_some_and(is)
+    };
+    named(Some(path), |name| name.starts_with(WORK))
+        && named(path.ancestors().nth(2), |name| name == history::FOLDER)
+}
+
 /// Removes the copies that earlier builds of this app left behind when they were killed.
 fn tidy(folder: &Path, version: &Version) {
     let mine = format!("{WORK}{version}");
@@ -289,13 +401,18 @@ fn tidy(folder: &Path, version: &Version) {
             .to_str()
             .is_some_and(|name| name.starts_with(WORK) && *name < *mine)
         {
-            // It is only a copy, and the next build tries again.
-            drop(std::fs::remove_dir_all(entry.path()));
+            // Only copies, and the next build tries again.
+            let path = entry.path();
+            drop(if path.is_dir() {
+                std::fs::remove_dir_all(path)
+            } else {
+                std::fs::remove_file(path)
+            });
         }
     }
 }
 
-/// Builds the code of a folder into this version of the app. Nothing that runs is touched.
+/// Builds the code into this version of the app. Nothing that runs is touched.
 ///
 /// # Errors
 /// Why there is no image of this version.
@@ -303,12 +420,14 @@ pub fn run(
     stack: &Stack,
     machine: &dyn Machine,
     data: &Path,
-    from: &Path,
+    code: Code<'_>,
     version: &Version,
     wanted: Option<Bytes>,
     person: &mut dyn Person,
 ) -> Result<(), BuildError> {
     let not_code = || BuildError::NotCode(stack.name.clone());
+    // It goes away however this ends.
+    let _sent = matches!(code, Code::Zip).then(|| Sent(zip_file(stack, version)));
     let env = stack
         .settings
         .env_file
@@ -318,16 +437,14 @@ pub fn run(
     let text = machine
         .read(&env)
         .map_err(|source| BuildError::File { path: env, source })?;
-    let image = Settings::parse(&text)
-        .get(NAME)
-        .filter(|name| name.starts_with(OURS))
+    let image = image_of(&Settings::parse(&text))
         .map(|name| format!("{name}:{version}"))
         .ok_or_else(not_code)?;
     lock::make_folder(stack)?;
     let folder = history::folder(stack);
     let work = Work::new(folder.join(format!("{WORK}{version}")))?;
     person.changes();
-    let taken = source::copy(from, &work.0)?;
+    let taken = code.copy(stack, version, &work.0)?;
     person.show(&format!(
         "Building version {version}. Files that go along: {}, {}.",
         taken.files,
@@ -339,7 +456,7 @@ pub fn run(
             taken.left_out.join(", ")
         ));
     }
-    let _turn = turn(machine, data, &folder.join("build.next"), version, person)?;
+    let _turn = turn(machine, data, &folder.join(NEXT), version, person)?;
     tidy(&folder, version);
     let memory = memory(machine, wanted)?;
     prepare(machine, memory)?;
@@ -557,7 +674,7 @@ mod tests {
                 &self.stack(),
                 machine,
                 &self.0,
-                &code,
+                Code::Folder(&code),
                 &version("2"),
                 None,
                 person,
@@ -573,6 +690,28 @@ mod tests {
 
     fn version(text: &str) -> Version {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_version_is_not_started_after_a_newer_one_was_asked_for() {
+        let folder = Folder::new("wanted");
+        // Its clock says that it is the first second of 1970.
+        let machine = Pretend::new(&folder.0);
+        let wanted = |newest: &str| {
+            let stack = folder.stack();
+            std::fs::create_dir_all(history::folder(&stack)).unwrap();
+            std::fs::write(history::folder(&stack).join(NEXT), newest).unwrap();
+            still_wanted(&stack, &machine, &version("19691231-235900"))
+        };
+        assert!(wanted("19691231-235900").is_ok());
+        assert!(matches!(
+            wanted("19691231-235930"),
+            Err(BuildError::Superseded)
+        ));
+        assert!(
+            wanted("20300101-000000").is_ok(),
+            "the clock was wrong then"
+        );
     }
 
     #[test]

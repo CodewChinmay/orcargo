@@ -12,9 +12,9 @@ use thiserror::Error;
 use crate::units::Bytes;
 
 /// The most that is copied. More is nearly always something that `.gitignore` should name.
-const MOST: Bytes = Bytes(1_000_000_000);
+pub(crate) const MOST: Bytes = Bytes(1_000_000_000);
 /// What every build needs.
-const DOCKERFILE: &str = "Dockerfile";
+pub(crate) const DOCKERFILE: &str = "Dockerfile";
 
 /// Why the folder cannot be built.
 #[derive(Debug, Error)]
@@ -78,11 +78,20 @@ pub fn check(from: &Path) -> Result<(), SourceError> {
     Ok(())
 }
 
+/// Whether the rules of `.gitignore` in the folders above count too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Above {
+    /// Inside a repository, as in Git.
+    InRepository,
+    /// Never: what is above has nothing to do with the code.
+    Never,
+}
+
 /// Copies the folder into the empty folder `to`, which must be private.
 ///
 /// # Errors
 /// Why it cannot be built, or not be copied. What was copied until then stays.
-pub fn copy(from: &Path, to: &Path) -> Result<Taken, SourceError> {
+pub fn copy(from: &Path, to: &Path, above: Above) -> Result<Taken, SourceError> {
     let from = from
         .canonicalize()
         .ok()
@@ -92,7 +101,8 @@ pub fn copy(from: &Path, to: &Path) -> Result<Taken, SourceError> {
         return Err(SourceError::HoldsPanel(from));
     }
     // The rules above the folder count only inside a repository: the one of a home folder can name everything.
-    let in_repository = from.ancestors().any(|folder| folder.join(".git").exists());
+    let in_repository =
+        above == Above::InRepository && from.ancestors().any(|folder| folder.join(".git").exists());
     let walk = WalkBuilder::new(&from)
         .standard_filters(false)
         .git_ignore(true)
@@ -195,7 +205,11 @@ mod tests {
         }
 
         fn copy(&self) -> Result<Taken, SourceError> {
-            copy(&self.app(), &self.0.join("private/copy"))
+            copy(
+                &self.app(),
+                &self.0.join("private/copy"),
+                Above::InRepository,
+            )
         }
 
         /// The files of the copy, by their place.
@@ -274,6 +288,13 @@ mod tests {
         std::fs::create_dir(folder.0.join("code/.git")).unwrap();
         folder.copy().unwrap();
         assert_eq!(folder.copied(), ["Dockerfile"]);
+        let other = folder.0.join("private/other");
+        std::fs::create_dir(&other).unwrap();
+        copy(&folder.app(), &other, Above::Never).unwrap();
+        assert!(
+            other.join("dist/a").is_file(),
+            "the rules above do not count"
+        );
     }
 
     #[test]
@@ -300,9 +321,13 @@ mod tests {
     fn a_folder_that_cannot_be_built_is_refused() {
         let folder = Folder::new("wrong", &[("main.py", "x")]);
         assert!(matches!(folder.copy(), Err(SourceError::NoDockerfile(_))));
-        let missing = copy(&folder.0.join("none"), &folder.0.join("private"));
+        let missing = copy(
+            &folder.0.join("none"),
+            &folder.0.join("private"),
+            Above::Never,
+        );
         assert!(matches!(missing, Err(SourceError::NoFolder(_))));
-        let itself = copy(&folder.0, &folder.0.join("private"));
+        let itself = copy(&folder.0, &folder.0.join("private"), Above::Never);
         assert!(matches!(itself, Err(SourceError::HoldsPanel(_))));
         let from = folder.app().join("main.py");
         let large = copy_file(&from, &folder.0.join("private/large"), 0);

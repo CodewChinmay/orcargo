@@ -5,6 +5,7 @@
 mod activity;
 mod alerts;
 mod api;
+mod code;
 mod copies;
 #[cfg(test)]
 mod tests;
@@ -98,6 +99,10 @@ impl Accounts {
     /// # Errors
     /// When it cannot be done; the panel must then not start.
     pub(crate) fn start(&self, own_port: bool) -> Result<(), StoreError> {
+        // They only take room; a panel can go on beside them.
+        if let Err(error) = crate::uploads::clear(&self.data) {
+            eprintln!("orcargo: old files that were sent cannot be removed: {error}");
+        }
         self.with(|store| {
             store.change(|change| {
                 change.forget_trying()?;

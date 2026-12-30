@@ -419,6 +419,44 @@ digest, such as `nginx@sha256:…`: that app stays at exactly that image.
 {"number":1,"can_update":true}
 ```
 
+### `POST uploads`
+
+An owner sends the code of an app as a zip file. The body is the file itself with `Content-Type: application/zip`, not JSON, and at most 200 MB.
+The answer names the file for one of the next two addresses. A person has at most one file here: a new one takes the place of the last, and a
+file that was not used goes when the panel starts again. One file at a time is taken in; another one gets `503` and `Retry-After`.
+
+A request that says it is larger is closed without an answer, as every request that is too large.
+
+```json answer
+{"upload":"0123456789abcdef0123456789abcdef"}
+```
+
+### `POST apps/code`
+
+A confirmed owner makes an app of the code that was sent, which needs a `Dockerfile`. It is built and started in a change of its own: `id` is
+its number, for `GET stacks/<number>/job`. `410` when the file is not here any more: send it again. A name that is refused does not use the file up.
+
+```json request
+{"name":"blog","upload":"0123456789abcdef0123456789abcdef"}
+```
+
+```json answer
+{"number":1,"id":1}
+```
+
+### `POST stacks/<id>/build`
+
+A confirmed owner builds a new version of an app that was made from code, and updates to it when the build works. While the build runs, the
+version before goes on. `from_code` in `GET stacks` says which apps take this. The answer is the number of the change.
+
+```json request
+{"upload":"0123456789abcdef0123456789abcdef"}
+```
+
+```json answer
+{"id":2}
+```
+
 ### `POST apps/catalogue`
 
 A confirmed owner makes a stack using `postgresql`, `mariadb`, `valkey`, `uptime_kuma`, or `gitea`.

@@ -1016,6 +1016,10 @@ h1.brand {
   font-size: 16px;
   font-weight: 400;
 }
+/* Its button does not follow the height of the field. */
+.field input[type="file"] {
+  padding-block: 7px;
+}
 .field input:hover,
 .field textarea:hover,
 .field select:hover {

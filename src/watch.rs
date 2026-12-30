@@ -12,6 +12,7 @@ use crate::compose;
 use crate::config::Stack;
 use crate::gateway;
 use crate::history;
+use crate::job::Jobs;
 use crate::lock;
 use crate::log_watch::{self, LogError, LogWatch};
 use crate::machine::Machine;
@@ -134,6 +135,18 @@ fn every(stack: &Stack) -> Duration {
         .watch
         .as_ref()
         .map_or(EVERY, |watch| watch.every.0)
+}
+
+/// Whether an app is being built that never ran: nothing of it can be there yet. What cannot be read is no reason to
+/// be silent.
+pub(crate) fn first_build(stack: &Stack, machine: &dyn Machine) -> bool {
+    let jobs = Jobs::of(stack);
+    let builds = jobs
+        .last()
+        .and_then(|number| jobs.read(number))
+        .is_ok_and(|last| last.running && last.is_build());
+    builds
+        && history::History::read(stack, machine).is_ok_and(|history| history.attempts.is_empty())
 }
 
 /// What `status` says about the backups that are made by themselves; nothing when there are none.
@@ -361,7 +374,9 @@ impl<'a> Watcher<'a> {
     /// Looks once, and sends what is new. The answer is what to write in the log.
     pub fn look(&mut self) -> Vec<String> {
         // During an update the application is stopped on purpose, and somebody is looking.
-        if self.machine.locked(&lock::change_file(self.stack)) {
+        if self.machine.locked(&lock::change_file(self.stack))
+            || first_build(self.stack, self.machine)
+        {
             return Vec::new();
         }
         let before = self.memory.clone();

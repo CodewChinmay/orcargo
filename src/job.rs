@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::act::{self, Action};
 use crate::asker::Asker;
 use crate::backup;
+use crate::build::{self, Code};
 use crate::config::Stack;
 use crate::copies;
 use crate::deploy::{Plan, Server};
@@ -41,6 +42,8 @@ const INTERRUPTED: &str = "it stopped in the middle; look at the state of the st
 
 /// How the title of a deployment begins; its version follows.
 const DEPLOY: &str = "Deploy ";
+/// How the title of a build begins; its version follows.
+const BUILD: &str = "Build ";
 /// The title of a backup that nobody ordered.
 const SCHEDULED: &str = "Scheduled backup";
 
@@ -68,6 +71,11 @@ pub enum ChangeOrder {
         /// The owner said that there is no backup. Only an app without a backup command takes it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         without_backup: bool,
+    },
+    /// Build the zip file that was sent for this version, and start it.
+    Build {
+        /// Which one it becomes.
+        version: Version,
     },
     /// `orcargo update`.
     Update {
@@ -165,6 +173,10 @@ impl Order {
         matches!(self, Self::Change(ChangeOrder::Restore { name, .. }) if name != stack)
     }
 
+    pub(crate) const fn is_build(&self) -> bool {
+        matches!(self, Self::Change(ChangeOrder::Build { .. }))
+    }
+
     pub(crate) const fn is_deploy(&self) -> bool {
         matches!(self, Self::Change(ChangeOrder::Deploy { .. }))
     }
@@ -178,6 +190,7 @@ impl Order {
             Self::Act(Action::Restart { name }) => format!("Restart {name}"),
             Self::Act(Action::StartAll) => "Start everything".to_owned(),
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
+            Self::Change(ChangeOrder::Build { version }) => format!("{BUILD}{version}"),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Deploy { version, .. }) => deployment(version),
             Self::Change(ChangeOrder::Rollback {
@@ -219,8 +232,19 @@ impl Order {
         machine: &dyn Machine,
         person: &mut dyn Person,
     ) -> Result<(), String> {
+        if let Self::Change(ChangeOrder::Build { version }) = self {
+            // An app made in the panel stands in its data folder.
+            let data = stack.folder.parent().unwrap_or(&stack.folder);
+            build::run(stack, machine, data, Code::Zip, version, None, person)
+                .map_err(|error| error.to_string())?;
+        }
+        // Not before: a build changes nothing that runs.
         let _lock = lock::change(stack).map_err(|error| error.to_string())?;
         match self {
+            Self::Change(ChangeOrder::Build { version }) => {
+                build::still_wanted(stack, machine, version).map_err(|error| error.to_string())?;
+                build::start(stack, machine, person, version).map_err(|error| error.to_string())
+            }
             Self::Act(action) => {
                 act::run(stack, machine, person, action).map_err(|error| error.to_string())
             }
@@ -453,6 +477,12 @@ impl Job {
     #[must_use]
     pub fn is_of_stack(&self) -> bool {
         self.id == 0 || !(self.title.is_empty() || self.is_deployment())
+    }
+
+    /// Whether it builds a version of an app.
+    #[must_use]
+    pub fn is_build(&self) -> bool {
+        self.title.starts_with(BUILD)
     }
 
     /// The version that it deploys to a server.
@@ -861,7 +891,7 @@ pub fn build_in_terminal<E: Display>(
     version: &Version,
     build: impl FnOnce(&mut dyn Person) -> Result<(), E>,
 ) -> Result<(), E> {
-    let title = format!("Build {version}");
+    let title = format!("{BUILD}{version}");
     in_terminal(stack, machine, person, &title, |_, person| build(person))
 }
 

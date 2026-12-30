@@ -78,6 +78,9 @@ const TABLE: &[Line] = &[
     line("DELETE", "stacks/*", From(Admin, false)),
     line("POST", "apps/image", From(Owner, false)),
     line("POST", "apps/catalogue", From(Owner, false)),
+    line("POST", "uploads", From(Owner, false)),
+    line("POST", "apps/code", From(Owner, false)),
+    line("POST", "stacks/*/build", From(Owner, false)),
     line("GET", "stacks/*/variables", From(Owner, false)),
     line("POST", "stacks/*/variables", From(Owner, false)),
     line("DELETE", "stacks/*/variables", From(Owner, false)),
@@ -237,6 +240,13 @@ impl Cast {
             ("PATCH", "settings") => json!({ "authenticator_required": false }),
             ("POST", "apps/image") => json!({ "name": "site", "image": "nginx:1.28" }),
             ("POST", "apps/catalogue") => json!({ "name": "database", "recipe": "postgresql" }),
+            ("POST", "uploads") => return (path, "PK".to_owned()),
+            ("POST", "apps/code") => {
+                let sent = self
+                    .world
+                    .send("POST", "uploads", Some(&self.of(by).token), "PK");
+                json!({ "name": "blog", "upload": sent.json()["upload"] })
+            }
             ("POST", "alerts") => json!({ "token": "123456:invented-token", "chat": "-42" }),
             ("POST", "copies") => super::copies::storage(),
             ("POST", "copies/send") => {
@@ -554,6 +564,16 @@ fn an_important_act_asks_for_the_password_again_after_10_minutes() {
             "POST",
             "apps/image".to_owned(),
             json!({ "name": "site", "image": "nginx:1.28" }),
+        ),
+        (
+            "POST",
+            "apps/code".to_owned(),
+            json!({ "name": "blog", "upload": "none" }),
+        ),
+        (
+            "POST",
+            format!("stacks/{stack}/build"),
+            json!({ "upload": "none" }),
         ),
         (
             "POST",

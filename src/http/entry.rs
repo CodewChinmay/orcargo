@@ -21,8 +21,8 @@ use tower::ServiceExt as _;
 use super::rules::{self, Access, Denied, Endpoint};
 use super::server::Slot;
 use super::{
-    assets, ForNobody, Identity, Unknown, Vouched, LARGEST, LOOKUPS, MOST, OF_ONE_PERSON,
-    OF_ONE_PERSONS_KEYS,
+    assets, ForNobody, Identity, Unknown, Vouched, LARGEST, LARGEST_FILE, LOOKUPS, MOST,
+    OF_ONE_PERSON, OF_ONE_PERSONS_KEYS,
 };
 use crate::asker::{Asker, Caller};
 
@@ -141,17 +141,43 @@ impl Entry {
         whole: &Notify,
     ) -> io::Result<Response<Body>> {
         // Said to be too large: there is nothing to wait for.
-        if request.body().size_hint().lower() > LARGEST as u64 {
+        let most = if is_for_a_file(request.uri().path()) {
+            LARGEST_FILE
+        } else {
+            LARGEST
+        };
+        if request.body().size_hint().lower() > most as u64 {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if request.body().is_end_stream() {
             whole.notify_one();
         }
-        let (mut parts, body) = request.into_parts();
+        let (parts, body) = request.into_parts();
         let Admitted { endpoint, caller } = match self.admit(&parts).await {
             Ok(admitted) => admitted,
             Err(refusal) => return Ok(protected(refusal)),
         };
+        // A file is not collected here: it is passed on as it arrives, with limits of its own.
+        if endpoint == Endpoint::Upload {
+            whole.notify_one();
+            let known = match caller
+                .as_ref()
+                .map(|caller| self.place(caller.asker.person(), false))
+            {
+                Some(Ok(known)) => known,
+                Some(Err(refusal)) => return Ok(protected(refusal)),
+                None => return Ok(protected(refused(StatusCode::UNAUTHORIZED))),
+            };
+            slot.room().widen(LARGEST_FILE);
+            return Ok(self
+                .route(
+                    parts,
+                    Body::new(body),
+                    (endpoint, caller, Some(known)),
+                    slot,
+                )
+                .await);
+        }
         let body = Limited::new(body, LARGEST)
             .collect()
             .await
@@ -170,6 +196,19 @@ impl Entry {
             Ok(known) => known,
             Err(refusal) => return Ok(protected(refusal)),
         };
+        Ok(self
+            .route(parts, Body::from(body), (endpoint, caller, known), slot)
+            .await)
+    }
+
+    /// Hands a request to the router, with who asks and what it holds.
+    async fn route(
+        &self,
+        mut parts: Parts,
+        body: Body,
+        (endpoint, caller, known): (Endpoint, Option<Caller>, Option<Known>),
+        slot: Slot,
+    ) -> Response<Body> {
         if let Some(caller) = caller {
             parts.extensions.insert(caller);
         }
@@ -178,12 +217,12 @@ impl Entry {
         }
         parts.extensions.insert(endpoint);
         parts.extensions.insert(slot);
-        let request = Request::from_parts(parts, Body::from(body));
+        let request = Request::from_parts(parts, body);
         let response = match self.router.clone().oneshot(request).await {
             Ok(response) => response,
             Err(never) => match never {},
         };
-        Ok(protected(response))
+        protected(response)
     }
 
     /// A place for work, for this person when it is somebody's; or why there is none now.
@@ -274,7 +313,12 @@ impl Entry {
             if !is_our_origin(headers, host) {
                 return Err(refused(StatusCode::FORBIDDEN));
             }
-            if !is_json(headers) {
+            let kind = if is_for_a_file(uri.path()) {
+                "application/zip"
+            } else {
+                "application/json"
+            };
+            if !is_kind(headers, kind) {
                 return Err(refused(StatusCode::UNSUPPORTED_MEDIA_TYPE));
             }
         }
@@ -373,10 +417,17 @@ fn is_our_origin(headers: &HeaderMap, host: &str) -> bool {
             == Some(host)
 }
 
-fn is_json(headers: &HeaderMap) -> bool {
+/// Whether this is the address that takes a file. Another website cannot send its content type without asking either.
+fn is_for_a_file(path: &str) -> bool {
+    path.strip_prefix(PRIVATE)
+        .and_then(|path| path.strip_prefix(VERSION))
+        == Some("uploads")
+}
+
+fn is_kind(headers: &HeaderMap, wanted: &str) -> bool {
     only(headers, &header::CONTENT_TYPE).is_some_and(|kind| {
         let kind = kind.split_once(';').map_or(kind, |(kind, _)| kind);
-        kind.trim().eq_ignore_ascii_case("application/json")
+        kind.trim().eq_ignore_ascii_case(wanted)
     })
 }
 

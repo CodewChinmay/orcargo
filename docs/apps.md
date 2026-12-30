@@ -52,7 +52,12 @@ A new version later:
 orcargo build blog .
 ```
 
-This changes nothing that runs. It names the version, such as `20261230-143012` (the moment it was asked for, in UTC), and the
+**From a browser,** an owner uses **New app from code** on the page Stacks, with a zip file of the folder. The `Dockerfile` is at the top of the zip
+file, or in its only folder, as in what a Git website gives you. For a new version, open the app and use **New version from a zip file**: Orcargo
+builds it, asks, and updates; the version before goes on until then. A zip file has at most 200 MB, and 1 GB and 100,000 files and folders when unpacked.
+It is removed after the build. A name in it such as `../file` is refused.
+
+In a terminal, `orcargo build` changes nothing that runs. It names the version, such as `20261230-143012` (the moment it was asked for, in UTC), and the
 `orcargo update` command that starts it. **Update** on the page takes the same version. Going back starts an earlier one, without a build.
 As for an app from an image, no backup is made: Orcargo does not know where your app keeps its data.
 
@@ -64,6 +69,7 @@ As for an app from an image, no backup is made: Orcargo does not know where your
   it, so give the app its settings [as variables](#set-app-variables).
 
 A secret in a file with another name is not recognised: name it in `.gitignore`. `.dockerignore` works too. A folder of more than 1 GB is refused.
+For a zip file the same is left out, by the `.gitignore` files in it.
 
 **What a build may use:**
 
