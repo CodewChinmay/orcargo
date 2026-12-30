@@ -98,6 +98,7 @@ A catalogue app needs no setting for it. For your own stack, say how to list the
 
 The [demo](../../examples/demo) has such scripts. What to know:
 
+- Orcargo older than 0.13.0 refuses a settings file with these two. For a server, bring the new one along with `deploy --program`.
 - **Only a backup of the version in use can be put back.** An older version's data under newer code would need its migrations again. Such a
   backup stays in the list with the reason; to go back to the version as well, use `orcargo rollback --database restore`.
 - **The version of a backup comes from the history of Orcargo.** When it is not certain, the backup is refused. One made while
