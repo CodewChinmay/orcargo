@@ -71,8 +71,8 @@ main() {
   trap cleanup EXIT
   trap 'exit 1' HUP INT TERM
   echo "Getting $from/$file"
-  curl -fsSL -o "$work/$file" "$from/$file" || stop "could not get $file"
-  curl -fsSL -o "$work/SHA256SUMS" "$from/SHA256SUMS" || stop "could not get the checksums"
+  get "$file"
+  get SHA256SUMS
 
   wanted=$(awk -v file="$file" '$2 == file { print $1 }' "$work/SHA256SUMS")
   if command -v sha256sum >/dev/null; then sum=$(sha256sum "$work/$file"); else sum=$(shasum -a 256 "$work/$file"); fi
@@ -101,6 +101,12 @@ main() {
   staged=
   echo "Installed $candidate in $folder"
   case ":$PATH:" in *":$folder:"*) ;; *) echo "Add $folder to your PATH to start it as orcargo." ;; esac
+}
+
+# However slow, a download may take its time; one where nothing arrives any more is given up.
+get() {
+  curl -fsSL --connect-timeout 20 --speed-limit 1 --speed-time 20 -o "$work/$1" "$from/$1" ||
+    stop "could not get $1; nothing was installed. Try again"
 }
 
 read_installed() {
