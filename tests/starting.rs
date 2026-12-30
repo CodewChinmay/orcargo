@@ -423,3 +423,46 @@ fn nothing_is_written_without_an_answer_and_no_value_is_shown() {
     );
     assert!(refused.settings().is_none());
 }
+
+#[test]
+fn an_env_file_named_like_the_compose_file_but_not_used_is_said() {
+    for (compose, other) in [
+        ("compose.dev.yaml", ".env.dev"),
+        ("production.yml", ".env.production"),
+    ] {
+        let folder = Folder::with(&[compose, other]);
+        let written = init::run_with_file(Path::new(FOLDER), Some(compose), &folder).unwrap();
+        let text = written.text();
+        assert!(
+            text.contains(&format!("{other} is there but not used; no env file was taken")),
+            "{text}"
+        );
+        assert!(!text.contains("topsecret"), "{text}");
+    }
+
+    let folder = Folder::with(&["production.yml", ".env", ".env.production"]);
+    let written = init::run_with_file(Path::new(FOLDER), Some("production.yml"), &folder).unwrap();
+    let text = written.text();
+    assert!(
+        text.contains(".env.production is there but not used; .env was taken"),
+        "{text}"
+    );
+}
+
+#[test]
+fn init_stays_quiet_when_no_matching_env_file_is_left_unused() {
+    for names in [
+        &["compose.dev.yaml", ".env"][..],
+        &["compose.dev.yaml", ".env.example"],
+        &["compose.example.yaml", ".env.example"],
+    ] {
+        let folder = Folder::with(names);
+        let written = init::run_with_file(Path::new(FOLDER), Some(names[0]), &folder).unwrap();
+        let text = written.text();
+        assert!(!text.contains("not used"), "{text}");
+    }
+
+    let folder = Folder::with(&["compose.dev.yaml", ".env.dev"]);
+    let text = folder.run_init().unwrap().text();
+    assert!(!text.contains("not used"), "{text}");
+}

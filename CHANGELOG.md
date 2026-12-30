@@ -5,6 +5,8 @@ break something, and says so here.
 
 ## [Unreleased]
 
+- `orcargo init` says when an env file named like the Compose file is there but not used.
+
 ## [0.16.0] - 2026-12-30
 
 One S3 storage for the whole panel, set up from the page.
