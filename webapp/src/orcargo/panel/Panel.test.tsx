@@ -408,7 +408,8 @@ describe("a link", () => {
     type("Password, once more", "a passphrase of words");
     click("Save and sign in");
     await screen.findByRole("heading", { name: "Stacks" });
-    expect(document.activeElement).toBe(screen.getByRole("main"));
+    // The page moves the keyboard just after it shows the screen.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
   });
 
   it("lets an invited person choose a password, twice the same", async () => {
