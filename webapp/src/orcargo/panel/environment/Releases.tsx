@@ -319,7 +319,7 @@ export function Releases({
       ) : null}
       <Card
         title="Attempts"
-        description="Updates, installs, rollbacks, backups and drills, from a terminal and from the panel."
+        description="Updates, installs, rollbacks, backups, restores and drills, from a terminal and from the panel."
         flush
       >
         {observation.timeline ? (

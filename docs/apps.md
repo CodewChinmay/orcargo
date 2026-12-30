@@ -86,6 +86,12 @@ series as the original image. On an approved rollback with a restore, the volume
 from the snapshot of that update. Keep the backup folder alongside the app's files when copying
 the app for recovery.
 
+## Put the data back
+
+On the page of the app, **Put data back** lists its backups, and an owner puts one back: the app is backed up as it is now, stopped, given
+the data of that moment and started. `orcargo backups` and `orcargo restore <name>` do the same in the folder of the app. Only a
+backup of the version in use can be chosen; [updates](guide/updates.md#back-to-a-backup-of-your-choice) has the rules.
+
 ## Backups at fixed times
 
 ![The window for scheduled backups: every day at two times, and what happens then](images/backups.png)

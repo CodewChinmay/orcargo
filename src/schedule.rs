@@ -157,7 +157,8 @@ pub(crate) enum State {
     Waiting,
     /// A backup should begin now, for this moment.
     Due(u64),
-    /// The one for this moment does not begin while the last change of the version did not end well.
+    /// The one for this moment does not begin while the last change of the version, or the last restore, did not
+    /// end well.
     Unsettled(u64),
     /// It began at this moment and was good.
     Made(u64),
@@ -191,7 +192,8 @@ pub(crate) fn state(
         return State::Waiting;
     }
     // A backup command may write over the only good backup, and nobody looks at this one.
-    if history.attempts.last().is_some_and(|last| !last.settled()) {
+    let changing = history.attempts.last().is_some_and(|last| !last.settled());
+    if changing || history.restore_open().is_some() {
         return State::Unsettled(moment);
     }
     // Two looks fit in, however seldom somebody looks.
@@ -229,7 +231,7 @@ impl State {
             Self::Unsettled(at) => (
                 Outcome::Fail,
                 format!(
-                    "the one of {} waits for a person: the last change of the version did not end well",
+                    "the one of {} waits for a person: the last change of the version, or the last restore, did not end well",
                     utc(at)
                 ),
             ),
@@ -381,6 +383,12 @@ mod tests {
         let ended = r#"{"event":"finished","time":2,"ending":"succeeded","message":""}"#;
         let settled = History::parse(&format!("{begun}\n{ended}"));
         assert_eq!(look(&settled), State::Due(at(2, 30)));
+        // Half of the data is nothing to back up either.
+        let begun = r#"{"event":"restore_started","time":3,"backup":"a","made":1,"version":"1.0","kept":null}"#;
+        assert_eq!(look(&History::parse(begun)), State::Unsettled(at(2, 30)));
+        let ended = r#"{"event":"restore_finished","time":4,"succeeded":true,"message":""}"#;
+        let good = History::parse(&format!("{begun}\n{ended}"));
+        assert_eq!(look(&good), State::Due(at(2, 30)));
     }
 
     #[test]

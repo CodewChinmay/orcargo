@@ -41,6 +41,7 @@ pub mod progress;
 pub mod release;
 pub mod report;
 pub mod restore_drill;
+pub mod restore_points;
 pub mod retention;
 pub mod review;
 pub mod rules;

@@ -36,6 +36,8 @@ Both are the same server and the same rules. They differ in one part: what answe
 | Make an app from an image or the catalogue | | | | yes |
 | Check a configured SSH server or prepare, confirm and follow a workspace deployment | | | | yes |
 | Let a release through that the rules of its environment refuse, with a written reason | | | | yes |
+| See which backups can be put back | | yes | yes | yes |
+| Put the data of a stack back, to a backup or together with the version | | | | yes |
 | Manage variables of a managed app | | | | yes |
 | See how many backup archives a catalogue app keeps, and how large they are | yes | yes | yes | yes |
 | Choose how many of the newest backup archives of a catalogue app stay | | | | yes |
@@ -252,6 +254,7 @@ the list of stacks; a page of folders has no addresses.
 | `GET stacks/<id>/variables` | owner | no | List variable names and whether each is secret |
 | `POST stacks/<id>/variables`, `DELETE stacks/<id>/variables` | owner | no | Set or remove a variable. Requires a fresh confirmation |
 | `GET stacks/<id>/backups` | viewer | yes | How many backup archives a catalogue app keeps, their size, and how many were chosen to stay |
+| `GET stacks/<id>/restore-points` | operator | yes | The backups that are there, with their version and why one cannot be put back |
 | `POST stacks/<id>/backups` | owner | no | Choose how many of the newest stay, or all. Requires a fresh confirmation. Removes nothing by itself |
 | `POST stacks/<id>/backup-times` | owner | no | Choose the times of the day at which backups are made by themselves, or none. Requires a fresh confirmation |
 | `POST stacks/<id>/remove` | owner | no | Confirm the app name and order a final backup and container removal. An app without a backup command needs `without_backup` too, and is removed without one |
@@ -264,7 +267,7 @@ the list of stacks; a page of folders has no addresses.
 | `GET stacks/<id>/services` | admin | no | The services of the Compose file and their ports, to add an address |
 | `GET stacks`, `stacks/<id>/status`, `history`, `jobs`, `usage` | viewer | yes | As today, without text of programs for a viewer. A finding about the disk has its numbers in `disk`, one about a backup its moment in `time` |
 | `GET stacks/<id>/check`, `logs`, `job` | operator | yes | As today |
-| `POST stacks/<id>/act`, `reply` | operator | yes | As today. Putting a database back (`rollback` with `restore`) takes an owner, no key, and a fresh confirmation. `act` also takes `{"do": "backup"}`: see [the API](api.md#a-backup-from-the-page) |
+| `POST stacks/<id>/act`, `reply` | operator | yes | As today. Putting data back (`rollback` with `restore`, or `restore`) takes an owner, no key, and a fresh confirmation. `act` also takes `{"do": "backup"}`: see [the API](api.md#a-backup-from-the-page) |
 
 **The number of a stack is given once and never used again.** It is not its place in the list, so a page that is behind cannot act on
 another stack.

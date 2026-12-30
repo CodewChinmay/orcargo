@@ -68,6 +68,46 @@ What your steps must get right:
   `pg_restore --clean` over the old one.
 - **Set `backup` as well.** Then Orcargo refuses to migrate when no backup was made.
 
+## Back to a backup of your choice
+
+Somebody deleted the wrong thing, and the version is fine. Then the data goes back and the version stays:
+
+```sh
+orcargo backups                    # which are there, newest first
+orcargo restore manual-1800000000.sql
+```
+
+It shows what is lost, and you type the name of the stack to go on; `--yes` answers for you. Then it makes a backup of the data as it
+is now, runs your steps, starts the version and waits until it is healthy. When the backup cannot be made, nothing is changed;
+`--without-backup` goes on all the same. In the panel an owner does the same under **Put data back**, with the password given again.
+
+![The window that puts the data of a stack back: what is lost, that a backup comes first, and the name to type](../images/restore.png)
+
+A catalogue app needs no setting for it. For your own stack, say how to list the backups and how to put one back:
+
+```yaml
+    backup:
+      max_age: 26h
+      command: ./scripts/backup.sh
+      last_backup_command: ./scripts/last-backup.sh
+      list_command: ./scripts/list-backups.sh      # prints "1800000000 manual-1800000000.sql", one on each line
+      restore:                                     # each step gets the name in ORCARGO_BACKUP
+        - docker compose stop app
+        - ./scripts/restore.sh
+```
+
+The [demo](../../examples/demo) has such scripts. What to know:
+
+- **Only a backup of the version in use can be put back.** An older version's data under newer code would need its migrations again. Such a
+  backup stays in the list with the reason; to go back to the version as well, use `orcargo rollback --database restore`.
+- **The version of a backup comes from the history of Orcargo.** When it is not certain, the backup is refused. One made while
+  an update was not settled is refused too.
+- **The steps must replace everything,** and stop what writes to the data first.
+- **`ORCARGO_UPDATE` is empty in these steps,** as no update belongs to them.
+- **A restore that did not finish is a problem** in `status` and in the alerts, and no new version is taken until a restore ends well, or
+  you go back a version. No backup is made by a schedule and no older archive is removed
+  meanwhile. The backup made just before is still there. In an emergency `--override "<why>"` lets a version through.
+
 ## Which releases an environment takes
 
 Two things can refuse a version. A rule in `orcargo.yaml`:

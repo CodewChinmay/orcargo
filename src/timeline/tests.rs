@@ -428,6 +428,33 @@ fn a_rollback_ends_the_choice_and_one_that_failed_goes_on() {
 }
 
 #[test]
+fn a_restore_without_a_good_end_is_not_settled_until_one_has() {
+    let begun = |at: u64| {
+        format!(
+            r#"{{"event":"restore_started","time":{at},"backup":"a.sql","made":1015,"version":"1.2.0","kept":null}}"#
+        )
+    };
+    let ended = |at: u64, good: bool| {
+        format!(r#"{{"event":"restore_finished","time":{at},"succeeded":{good},"message":""}}"#)
+    };
+    let mut lines = update(1_000, "succeeded");
+    lines.extend([begun(1_100), ended(1_110, false)]);
+    let failed = of(told(&lines, Lock::Free), &[]);
+    assert_eq!(short(&failed)[0], (None, Kind::Restore, Ending::Failed));
+    let recovery = failed.recovery.as_ref().unwrap();
+    assert_eq!((recovery.settled, &recovery.active), (Some(false), &None));
+    assert_eq!(recovery.options[0].kind, Way::Restore);
+    assert!(recovery.options[0].command.starts_with("orcargo backups"));
+
+    lines.extend([begun(1_200), ended(1_220, true)]);
+    let done = of(told(&lines, Lock::Free), &[]);
+    let recovery = done.recovery.as_ref().unwrap();
+    assert_eq!(recovery.settled, Some(true));
+    assert_eq!(recovery.active.as_deref(), Some("1.2.0"));
+    assert!(recovery.options.iter().all(|way| way.kind != Way::Restore));
+}
+
+#[test]
 fn a_backup_or_drill_is_only_told_when_somebody_knows_of_it() {
     let facts = |lines: &[&str], found| {
         let lines: Vec<_> = lines.iter().map(|line| (*line).to_owned()).collect();

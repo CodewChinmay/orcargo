@@ -103,7 +103,8 @@ fn everything() -> Value {
                       "min_memory": "4GB", "commands": ["./check.sh"]},
             "health": {"url": "https://shop.example.com/up", "command": "./ok.sh", "required": true, "wait": "2m",
                        "certificate": {"address_setting": "APP_URL"}},
-            "backup": {"max_age": "26h", "last_backup_command": "./last.sh", "command": "./backup.sh", "schedule": ["02:30"]},
+            "backup": {"max_age": "26h", "last_backup_command": "./last.sh", "command": "./backup.sh", "schedule": ["02:30"],
+                       "list_command": "./list.sh", "restore": ["./restore.sh"]},
             "version_setting": "IMAGE",
             "confirm": true,
             "update": {"before_migrate": ["a"], "migrate": ["b"], "after_migrate": ["c"]},
@@ -257,4 +258,25 @@ fn the_guide_names_every_setting() {
         .filter(|name| !known.contains(name.as_str()))
         .collect();
     assert!(found.len() > 25 && missing.is_empty(), "{missing:?}");
+}
+
+#[test]
+fn steps_that_put_a_backup_back_need_a_list_and_a_version() {
+    let problem = |backup: &str, more: &str| {
+        let text = format!(
+            "version: 1\nname: shop\nenvironments:\n  dev:\n    compose_file: c\n{more}    backup: {{max_age: 1d, last_backup_command: x, restore: [y]{backup}}}\n"
+        );
+        let config = config::parse(&text, "orcargo.yaml".as_ref()).unwrap();
+        let (name, settings) = config.environments().next().unwrap();
+        settings.verify(name).err().map(|error| error.to_string())
+    };
+    let version = "    env_file: .env\n    version_setting: V\n";
+    let list = ", list_command: z";
+    assert!(problem("", version)
+        .unwrap()
+        .contains("`backup.list_command` is missing"));
+    assert!(problem(list, "")
+        .unwrap()
+        .contains("`version_setting` or `env_file` is missing"));
+    assert_eq!(problem(list, version), None);
 }

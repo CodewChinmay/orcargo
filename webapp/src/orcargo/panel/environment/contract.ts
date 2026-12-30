@@ -131,7 +131,7 @@ export type Database = "unchanged" | "may_have_changed" | "unknown";
 
 export interface TimelineEntry {
   /** `deploy`: only the job of this workspace knows of it. */
-  kind: "update" | "rollback" | "install" | "backup" | "drill" | "deploy";
+  kind: "update" | "rollback" | "install" | "backup" | "restore" | "drill" | "deploy";
   from: string | null;
   to: string | null;
   started: number;
@@ -149,7 +149,7 @@ export interface TimelineEntry {
 }
 
 export interface RecoveryOption {
-  kind: "retry_install" | "retry_update" | "rollback_code" | "rollback_restore";
+  kind: "retry_install" | "retry_update" | "rollback_code" | "rollback_restore" | "restore";
   command: string;
   /** The machine on which the command is typed, and where on it. */
   runs_on: "server" | "laptop";

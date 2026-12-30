@@ -16,7 +16,7 @@ use thiserror::Error;
 use crate::asker::Asker;
 use crate::config::Stack;
 use crate::deploy::{message_of_server, quoted, DeployError, Server};
-use crate::history::{Attempt, Ending as Ended, History, Kind as Change};
+use crate::history::{Attempt, Ending as Ended, History, Kind as Change, Restore};
 use crate::job::{Job, Jobs, Origin as Ordered, Summaries};
 use crate::machine::{Machine, Output};
 use crate::probe;
@@ -71,6 +71,8 @@ pub enum Kind {
     Install,
     /// A backup by itself.
     Backup,
+    /// The data went back to a backup; the version stayed.
+    Restore,
     /// A restore drill.
     Drill,
     /// A deployment that only this machine knows of.
@@ -185,6 +187,8 @@ pub enum Way {
     RollbackCode,
     /// The version before, and the database from before the update.
     RollbackRestore,
+    /// The same version, with the data of a backup.
+    Restore,
 }
 
 /// Where a command runs.
@@ -348,6 +352,8 @@ impl Told {
             #[serde(default)]
             backups: Vec<Value>,
             #[serde(default)]
+            restores: Vec<Value>,
+            #[serde(default)]
             drills: Vec<Value>,
             #[serde(default)]
             holds: Vec<Value>,
@@ -385,8 +391,13 @@ impl Told {
                 }
             }
         }
+        let mut restores: Vec<Restore> = each(raw.restores, &mut unread);
+        for restore in &mut restores {
+            restore.message = probe::clean(settings, &restore.message).into();
+        }
         let history = History {
             attempts,
+            restores,
             backups: each(raw.backups, &mut unread),
             drills: each(raw.drills, &mut unread),
             holds: each(raw.holds, &mut unread),
@@ -494,15 +505,24 @@ fn open_ending(is_last: bool, lock: Lock) -> Ending {
     }
 }
 
-/// How the last attempt and the last backup by itself stand when they have no end. One lock serves
-/// both, so the earlier one is over once the later one began.
-fn open_endings(history: &History, lock: Lock) -> (Ending, Ending) {
+/// How the last of each kind stands when it has no end.
+struct OpenEndings {
+    attempt: Ending,
+    backup: Ending,
+    restore: Ending,
+}
+
+/// One lock serves all of them, so the earlier ones are over once a later one began.
+fn open_endings(history: &History, lock: Lock) -> OpenEndings {
     let attempt = history.attempts.last().map_or(0, |last| last.started);
     let backup = history.backups.last().map_or(0, |last| last.started);
-    (
-        open_ending(attempt >= backup, lock),
-        open_ending(backup >= attempt, lock),
-    )
+    let restore = history.restores.last().map_or(0, |last| last.started);
+    let last = attempt.max(backup).max(restore);
+    OpenEndings {
+        attempt: open_ending(attempt == last, lock),
+        backup: open_ending(backup == last, lock),
+        restore: open_ending(restore == last, lock),
+    }
 }
 
 fn database_of(attempt: &Attempt, may_go_on: bool) -> Database {
@@ -615,7 +635,7 @@ fn beside(
 
 /// Everything that happened, newest first, each deployment once where that is certain.
 fn entries(history: &History, lock: Lock, jobs: &[&Job]) -> Vec<Entry> {
-    let (attempt_open, backup_open) = open_endings(history, lock);
+    let opens = open_endings(history, lock);
     // The history says nothing of a drill that a later one followed, and its lock is another one.
     let drill_open = open_ending(true, Lock::Unknown);
     let open = |left: usize, last: Ending| if left == 0 { last } else { Ending::Interrupted };
@@ -625,14 +645,14 @@ fn entries(history: &History, lock: Lock, jobs: &[&Job]) -> Vec<Entry> {
     for (left, attempt) in (0..attempts.len()).rev().zip(attempts) {
         let job = deployment_of(attempts, attempt, jobs);
         known.extend(job.map(|job| job.id));
-        all.push(of_attempt(attempt, job, open(left, attempt_open)));
+        all.push(of_attempt(attempt, job, open(left, opens.attempt)));
     }
     let alone = jobs.iter().filter(|job| !known.contains(&job.id));
     all.extend(alone.map(|job| of_job(job)));
     let backups = &history.backups;
     for (left, one) in (0..backups.len()).rev().zip(backups) {
         let times = (one.started, one.finished);
-        let open = open(left, backup_open);
+        let open = open(left, opens.backup);
         all.push(beside(
             Kind::Backup,
             times,
@@ -640,6 +660,19 @@ fn entries(history: &History, lock: Lock, jobs: &[&Job]) -> Vec<Entry> {
             one.by.clone(),
             open,
         ));
+    }
+    let restores = &history.restores;
+    for (left, one) in (0..restores.len()).rev().zip(restores) {
+        let times = (one.started, one.finished);
+        let open = open(left, opens.restore);
+        all.push(Entry {
+            proven: one.proven,
+            message: Some(&one.message)
+                .filter(|message| !message.is_empty())
+                .cloned(),
+            database: Database::MayHaveChanged,
+            ..beside(Kind::Restore, times, one.succeeded, one.by.clone(), open)
+        });
     }
     let drills = &history.drills;
     for (left, one) in (0..drills.len()).rev().zip(drills) {
@@ -673,20 +706,39 @@ struct Known<'a> {
 /// nothing to choose.
 fn recovery(history: &History, known: &Known<'_>) -> Recovery {
     let last = history.attempts.last();
-    let (open, _) = open_endings(history, known.lock);
+    let open = open_endings(history, known.lock).attempt;
     let busy = known.deploying || known.lock == Lock::Held;
     let may_go_on = last.is_some_and(|last| last.ending.is_none() && open != Ending::Interrupted);
     // A rollback that is done used the restore point up, and `rollback` refuses to go further back.
     let went_back = last
         .is_some_and(|last| last.kind == Change::Rollback && last.ending == Some(Ended::Succeeded));
     let drill = history.drills.last();
+    let half = history.restore_open().is_some();
+    let mut ways = last
+        .filter(|_| !busy)
+        .map(|last| options(last, may_go_on, known.stack))
+        .unwrap_or_default();
+    if half && !busy {
+        let writer = Writer {
+            stack: known.stack,
+            first: "",
+        };
+        let note = "The last restore did not finish, so the data may be only partly there. Choose a backup from this list, \
+                    then run `orcargo restore <name>`.";
+        ways.insert(
+            0,
+            writer.choice(Way::Restore, Place::Server, "backups", note),
+        );
+    }
     Recovery {
-        active: last.and_then(|last| match last.ending? {
+        active: last.filter(|_| !half).and_then(|last| match last.ending? {
             Ended::Succeeded => Some(last.to.to_string()),
             Ended::Restored => Some(last.from.to_string()),
             Ended::Failed => None,
         }),
-        settled: last.filter(|_| !busy && !may_go_on).map(Attempt::settled),
+        settled: last
+            .filter(|_| !busy && !may_go_on)
+            .map(|last| last.settled() && !half),
         database: last.map_or(Database::Unknown, |last| database_of(last, may_go_on)),
         restore_point: last.filter(|_| !went_back).and_then(|last| last.before),
         backup: last_backup(history, known),
@@ -694,10 +746,7 @@ fn recovery(history: &History, known: &Known<'_>) -> Recovery {
             last: drill.map(|drill| drill.finished.unwrap_or(drill.started)),
             succeeded: drill.and_then(|drill| drill.succeeded),
         },
-        options: last
-            .filter(|_| !busy)
-            .map(|last| options(last, may_go_on, known.stack))
-            .unwrap_or_default(),
+        options: ways,
     }
 }
 
@@ -1034,6 +1083,7 @@ impl Entry {
             Kind::Install => format!("first start of {to}"),
             Kind::Deploy => format!("deployment of {to}"),
             Kind::Backup => "backup".to_owned(),
+            Kind::Restore => "data put back to a backup".to_owned(),
             Kind::Drill => "restore drill".to_owned(),
         };
         let _ = writeln!(

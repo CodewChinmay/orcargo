@@ -12,7 +12,10 @@ use std::time::Duration;
 use orcargo::config::{self, Stack};
 use orcargo::history::{self, DeploymentId, Ending, Event, History};
 use orcargo::machine::{Held, Machine, Output, RunError};
-use orcargo::update::{self, Database, Person, UpdateError};
+use orcargo::report::Outcome;
+use orcargo::restore_points::BackupName;
+use orcargo::status;
+use orcargo::update::{self, Database, Person, UpdateError, Wish};
 
 const RESTORE: Database = Database::Restore {
     without_backup: false,
@@ -34,6 +37,12 @@ struct Server {
     checked: Cell<bool>,
     health: Cell<&'static str>,
     backup: Cell<u64>,
+    /// What the command that lists the backups prints.
+    listed: RefCell<String>,
+    /// The backup command writes over the backup that is there.
+    overwrites: Cell<bool>,
+    /// Every step ends within the second it began in.
+    quick: Cell<bool>,
     clock: Cell<u64>,
     in_shell: Cell<bool>,
     /// Nothing was ever started here.
@@ -92,6 +101,9 @@ impl Server {
             checked: Cell::new(true),
             health: Cell::new("healthy"),
             backup: Cell::new(START - 3_600),
+            listed: RefCell::default(),
+            overwrites: Cell::new(false),
+            quick: Cell::new(false),
             clock: Cell::new(START),
             in_shell: Cell::new(false),
             empty: Cell::new(false),
@@ -277,6 +289,8 @@ impl Machine for Server {
             good(String::new())
         } else if line.contains("df -Pk") {
             good("head\n/dev/a 100 41 59 41% /\n".to_owned())
+        } else if line == "sh -c list-backups" {
+            good(self.listed.borrow().clone())
         } else if line.contains("last-backup") {
             good(self.backup.get().to_string())
         } else {
@@ -290,7 +304,9 @@ impl Machine for Server {
         variables: &[(&str, &str)],
         show: &mut dyn FnMut(&str),
     ) -> Result<bool, RunError> {
-        self.clock.set(self.clock.get() + 60);
+        if !self.quick.get() {
+            self.clock.set(self.clock.get() + 60);
+        }
         self.note(line);
         self.done.borrow_mut().push(line.to_owned());
         show("working with topsecret, made for 1.0.0");
@@ -303,7 +319,29 @@ impl Machine for Server {
         }
         match line {
             "stop" => self.running.borrow_mut().clear(),
-            "backup" | "safety" => self.backup.set(self.clock.get()),
+            "backup" | "safety" => {
+                let now = self.clock.get();
+                self.backup.set(now);
+                if self.overwrites.get() {
+                    self.listed.borrow_mut().clear();
+                }
+                let line = format!("{now} {line}-{now}.sql\n");
+                // As a script does that finds a file of this name.
+                if !self.listed.borrow().contains(&line) {
+                    self.listed.borrow_mut().push_str(&line);
+                }
+            }
+            "put-back" => {
+                let given = |wanted: &str| {
+                    let found = variables.iter().find(|(name, _)| *name == wanted);
+                    found.unwrap().1.to_owned()
+                };
+                // It is no update, and a script that asks for one must notice.
+                assert_eq!(given("ORCARGO_UPDATE"), "");
+                self.done
+                    .borrow_mut()
+                    .push(format!("from {}", given("ORCARGO_BACKUP")));
+            }
             "start" => {
                 self.done.borrow_mut().pop();
                 self.up();
@@ -405,7 +443,7 @@ environments:
     compose_file: compose.yaml
     env_file: .env
     version_setting: IMAGE
-    backup: {max_age: 26h, last_backup_command: ./last-backup.sh, command: safety}
+    backup: {max_age: 26h, last_backup_command: ./last-backup.sh, command: safety, list_command: list-backups, restore: [stop, put-back]}
     update:
       before_migrate: [pull, stop, backup]
       migrate: [migrate]
@@ -1211,4 +1249,212 @@ fn a_hold_that_begins_while_the_question_waits_still_counts() {
     )
     .unwrap();
     assert!(server.history().attempts[1].let_through.is_none());
+}
+
+fn wish(backup: &BackupName) -> Wish<'_> {
+    Wish {
+        backup,
+        made: None,
+        typed: None,
+        without_backup: false,
+    }
+}
+
+fn put_back(server: &Server, backup: &str, person: &mut Someone) -> Result<(), UpdateError> {
+    update::restore_to(&stack(), server, person, &wish(&backup.parse().unwrap()))
+}
+
+/// A server on 1.1 with a backup made there, and what was done before forgotten. Answers with its name.
+fn with_a_backup() -> (Server, String) {
+    let server = Server::new();
+    update_to(&server, "1.1").unwrap();
+    server.wait(Duration::from_mins(10));
+    // `backup::run` takes a real lock, so its two lines are written here.
+    let note = |event: &Event| history::write(&stack(), &server, event).unwrap();
+    note(&Event::BackupStarted {
+        time: server.now(),
+        by: None,
+        version: Some("1.1".parse().unwrap()),
+    });
+    server.step("safety", &[], &mut |_| {}).unwrap();
+    note(&Event::BackupFinished {
+        time: server.now(),
+        succeeded: true,
+    });
+    server.wait(Duration::from_mins(10));
+    server.done.borrow_mut().clear();
+    let name = format!("safety-{}.sql", server.backup.get());
+    (server, name)
+}
+
+#[test]
+fn a_restore_backs_up_first_and_puts_back_the_backup_that_was_asked_for() {
+    let (server, name) = with_a_backup();
+    let mut person = yes();
+    put_back(&server, &name, &mut person).unwrap();
+    assert_eq!(
+        server.did(),
+        format!("safety, stop, put-back, from {name}, up")
+    );
+    assert_eq!(*server.running.borrow(), "1.1");
+    let history = server.history();
+    let last = history.restores.last().unwrap();
+    assert_eq!((last.succeeded, last.proven), (Some(true), Some(true)));
+    assert_eq!(&*last.backup, name);
+    // The backup of what is lost is the newest one, and it is in the history with the restore.
+    assert_eq!(last.kept, Some(server.backup.get()));
+    assert!(history.restore_open().is_none());
+    assert_eq!(history.attempts.len(), 1, "it is no change of the version");
+    assert!(person.saw.contains("will be LOST"), "{}", person.saw);
+    assert!(history.text().contains("data put back to"));
+}
+
+#[test]
+fn a_backup_of_another_version_or_an_unknown_one_is_refused_before_anything_happens() {
+    let (server, _) = with_a_backup();
+    let of_update = server.listed.borrow();
+    let of_update = of_update.split_whitespace().nth(1).unwrap().to_owned();
+    for (name, words) in [
+        (
+            of_update.as_str(),
+            "it was made with 1.0, and 1.1 is in use",
+        ),
+        (of_update.as_str(), "orcargo rollback --database restore"),
+        ("other.sql", "there is no backup with the name other.sql"),
+    ] {
+        let error = put_back(&server, name, &mut yes()).unwrap_err().to_string();
+        assert!(error.contains(words), "{error}");
+        assert!(error.ends_with("Nothing was changed"), "{error}");
+    }
+    assert_eq!(server.did(), "");
+    assert_eq!(server.history().restores, Vec::new());
+}
+
+#[test]
+fn nothing_is_put_back_while_the_last_change_is_not_settled() {
+    let (server, name) = with_a_backup();
+    *server.breaks.borrow_mut() = "migrate";
+    update_to(&server, "1.2").unwrap_err();
+    server.done.borrow_mut().clear();
+    let error = put_back(&server, &name, &mut yes()).unwrap_err();
+    assert!(error.to_string().contains("is not settled"), "{error}");
+    assert_eq!(server.did(), "");
+}
+
+#[test]
+fn a_restore_needs_a_yes_and_a_backup_that_can_be_made() {
+    let (server, name) = with_a_backup();
+    let mut person = yes();
+    person.says_yes = false;
+    let refused = put_back(&server, &name, &mut person);
+    assert!(matches!(refused, Err(UpdateError::Refused)));
+    assert_eq!(server.did(), "");
+
+    *server.breaks.borrow_mut() = "safety";
+    let failed = put_back(&server, &name, &mut yes());
+    assert!(matches!(failed, Err(UpdateError::NoBackup(_))));
+    assert_eq!(server.did(), "safety");
+    assert_eq!(server.history().restores, Vec::new());
+
+    // A person can go without, when the data is too broken for a backup.
+    server.done.borrow_mut().clear();
+    let backup = name.parse().unwrap();
+    let without = Wish {
+        without_backup: true,
+        ..wish(&backup)
+    };
+    let mut person = yes();
+    update::restore_to(&stack(), &server, &mut person, &without).unwrap();
+    assert!(person.saw.contains("NO backup of it is made"));
+    assert_eq!(server.did(), format!("stop, put-back, from {name}, up"));
+    assert_eq!(server.history().restores.last().unwrap().kept, None);
+}
+
+/// A command that names its files by the second makes no second one within it, and what it reports then is
+/// the time of the first.
+#[test]
+fn a_backup_made_this_very_second_is_not_taken_for_the_one_that_keeps_what_is_lost() {
+    let (server, name) = with_a_backup();
+    server.clock.set(server.backup.get());
+    server.quick.set(true);
+    put_back(&server, &name, &mut yes()).unwrap();
+    let history = server.history();
+    let last = history.restores.last().unwrap();
+    assert!(last.kept.unwrap() > last.made, "{last:?}");
+}
+
+#[test]
+fn a_backup_that_the_new_one_wrote_over_is_noticed() {
+    let (server, name) = with_a_backup();
+    server.overwrites.set(true);
+    let error = put_back(&server, &name, &mut yes()).unwrap_err();
+    assert!(error.to_string().contains("Nothing was changed"), "{error}");
+    assert_eq!(server.did(), "safety");
+    assert_eq!(server.history().restores, Vec::new());
+}
+
+#[test]
+fn what_the_page_showed_and_what_the_person_typed_must_still_be_so() {
+    let (server, name) = with_a_backup();
+    let backup = name.parse().unwrap();
+    for wrong in [
+        Wish {
+            made: Some(START),
+            typed: Some("shop"),
+            ..wish(&backup)
+        },
+        Wish {
+            typed: Some("shoppe"),
+            ..wish(&backup)
+        },
+    ] {
+        let refused = update::restore_to(&stack(), &server, &mut yes(), &wrong);
+        assert!(matches!(refused, Err(UpdateError::NotRestored(_))));
+    }
+    assert_eq!(server.did(), "");
+    // The name was typed on the page already, so nobody is asked again.
+    let right = Wish {
+        made: Some(server.backup.get()),
+        typed: Some("shop"),
+        ..wish(&backup)
+    };
+    let mut person = yes();
+    person.says_yes = false;
+    update::restore_to(&stack(), &server, &mut person, &right).unwrap();
+}
+
+#[test]
+fn a_restore_that_failed_stops_new_versions_until_one_succeeds() {
+    let (server, name) = with_a_backup();
+    *server.breaks.borrow_mut() = "put-back";
+    let error = put_back(&server, &name, &mut yes()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("The data from before is in the backup of"),
+        "{error}"
+    );
+    let half = format!("safety-{}.sql", server.backup.get());
+    let status = status::run(&stack(), &server);
+    let finding = status
+        .findings
+        .iter()
+        .find(|finding| finding.label == "last restore");
+    assert_eq!(finding.unwrap().outcome, Outcome::Fail);
+
+    *server.breaks.borrow_mut() = "nothing";
+    server.done.borrow_mut().clear();
+    let held = update_to(&server, "1.2").unwrap_err();
+    assert!(matches!(held, UpdateError::Held(_)), "{held}");
+    assert!(held.to_string().contains("the last restore did not finish"));
+    assert_eq!(server.did(), "");
+
+    server.wait(Duration::from_mins(1));
+    put_back(&server, &name, &mut yes()).unwrap();
+    // The first of the two backups holds the good data from before; the second one what the failure left.
+    put_back(&server, &half, &mut yes()).unwrap();
+    let second = server.history().restores.get(1).unwrap().kept.unwrap();
+    let error = put_back(&server, &format!("safety-{second}.sql"), &mut yes()).unwrap_err();
+    assert!(error.to_string().contains("only partly there"), "{error}");
+    update_to(&server, "1.2").unwrap();
 }

@@ -93,6 +93,9 @@ impl Machine for Shared {
                 stderr: "2026-12-25T10:00:02.000000000Z \u{1b}[31msecond\u{1b}[0m\n".to_owned(),
             });
         }
+        if line == "sh -c ./list.sh" {
+            return Ok(good("1799999000 daily.sql\n1799990000 older.sql\n"));
+        }
         // The backup command of the settings file made one just now.
         if line == "sh -c ./last.sh" {
             return Ok(good("1800000000\n"));
@@ -177,7 +180,7 @@ fn stack(name: &str) -> Stack {
     let path = folder.join(config::FILE_NAME);
     // Only the stacks of the tests about backups can make one.
     let backup = if name.starts_with("backup") {
-        "    backup: {max_age: 26h, last_backup_command: ./last.sh, command: ./backup.sh}\n"
+        "    backup: {max_age: 26h, last_backup_command: ./last.sh, command: ./backup.sh, list_command: ./list.sh, restore: [put-back]}\n"
     } else {
         ""
     };
@@ -798,6 +801,57 @@ fn a_backup_that_fails_says_so_and_is_no_last_backup() {
 }
 
 #[test]
+fn the_page_lists_the_backups_and_puts_one_back() {
+    let docker = Arc::<Docker>::default();
+    *docker.history.lock().unwrap() = concat!(
+        r#"{"event":"started","time":1799995000,"kind":"update","from":"0.9","to":"1.0","first":1799995000,"before":null}"#,
+        "\n",
+        r#"{"event":"finished","time":1799995100,"ending":"succeeded","message":""}"#,
+        "\n"
+    )
+    .to_owned();
+    docker.steps_work.store(true, Ordering::Relaxed);
+    with_page("backup-back", &docker, |page| {
+        let points = page("stacks/0/restore-points", None).unwrap();
+        assert_eq!(points["blocked"], Value::Null);
+        assert_eq!(points["can_backup"], true);
+        let first = &points["backups"][0];
+        assert_eq!(
+            (&first["name"], &first["version"]),
+            (&"daily.sql".into(), &"1.0".into())
+        );
+        assert_eq!(first["refused"], Value::Null);
+        let why = points["backups"][1]["refused"].as_str().unwrap();
+        assert!(why.contains("made with 0.9"), "{why}");
+
+        let order = |name: &str| {
+            format!(r#"{{"do":"restore","backup":"daily.sql","made":1799999000,"name":"{name}"}}"#)
+        };
+        let refused = page("stacks/0/act", Some(&order("other"))).unwrap_err();
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+        for odd in [
+            r#"{"do":"restore","backup":"$(id)","made":1,"name":"shop"}"#,
+            r#"{"do":"restore","backup":"daily.sql","name":"shop"}"#,
+        ] {
+            let refused = page("stacks/0/act", Some(odd)).unwrap_err();
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{odd}");
+        }
+        assert_eq!(docker.did(), Vec::<String>::new());
+
+        // The steps work, but a service of this machine is always down: that is no good end.
+        let ended = act(page, &order("shop"));
+        let problem = ended["problem"].as_str().unwrap();
+        assert!(problem.contains("The restore did not finish"), "{ended}");
+        assert_eq!(docker.did()[..2], ["./backup.sh", "put-back"]);
+        let restore = &page("stacks/0/history", None).unwrap()["last_restore"];
+        assert_eq!(restore["succeeded"], false);
+        assert_eq!(restore["made"], 1_799_999_000);
+        assert_eq!(restore["kept"], 1_800_000_000);
+    });
+    drop(std::fs::remove_dir_all(stack("backup-back").folder));
+}
+
+#[test]
 fn a_stack_without_a_backup_command_refuses_before_anything_begins() {
     let docker = Arc::<Docker>::default();
     with_page("plain", &docker, |page| {
@@ -809,6 +863,8 @@ fn a_stack_without_a_backup_command_refuses_before_anything_begins() {
         let refused = page("stacks/0/act", Some(restore)).unwrap_err();
         assert_eq!(refused.status, StatusCode::CONFLICT);
         assert!(refused.message.contains("without_backup"));
+        let unknown = page("stacks/0/restore-points", None).unwrap_err();
+        assert_eq!(unknown.status, StatusCode::CONFLICT);
         assert_eq!(page("stacks/0/jobs", None).unwrap(), serde_json::json!([]));
         // An order names nothing of its own: no command, and no other field.
         for order in [

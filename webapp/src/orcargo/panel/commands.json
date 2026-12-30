@@ -559,6 +559,66 @@
     "place": "stack"
   },
   {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Which backups are there, with which version each was made, and which can be put back now",
+        "run": "backups -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "backups",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Put the data back to a backup of the version in use. A backup of the data as it is now comes first",
+        "run": "restore <backup> -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "restore",
+    "options": [
+      {
+        "about": "The name of the backup, as `orcargo backups` shows it",
+        "name": "<backup>"
+      },
+      {
+        "about": "Restore also when no backup can be made first; everything newer is lost for good",
+        "name": "--without-backup"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "Do not ask; for scripts",
+        "name": "--yes"
+      }
+    ],
+    "place": "stack"
+  },
+  {
     "changes": true,
     "examples": [
       {

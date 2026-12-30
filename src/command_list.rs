@@ -46,6 +46,8 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "update", group: "release", place: "stack", changes: true, examples: &[] },
     Entry { name: "rollback", group: "release", place: "stack", changes: true, examples: &[] },
     Entry { name: "hold", group: "release", place: "stack", changes: true, examples: &[("hold -e <environment>", "Are releases held, since when and why"),("hold \"<why>\" -e <environment>", "Let no release change the stack from now on"),("hold --end -e <environment>", "Let releases change the stack again"),("hold --server \"<why>\" -e <environment>", "From your computer: hold the releases of the server"),] },
+    Entry { name: "backups", group: "inspect", place: "stack", changes: false, examples: &[("backups -e <environment>", ""),] },
+    Entry { name: "restore", group: "release", place: "stack", changes: true, examples: &[("restore <backup> -e <environment>", ""),] },
     Entry { name: "backup", group: "release", place: "stack", changes: true, examples: &[] },
     Entry { name: "restore-drill", group: "release", place: "stack", changes: true, examples: &[] },
     Entry { name: "preview verify", group: "release", place: "stack", changes: false, examples: &[] },

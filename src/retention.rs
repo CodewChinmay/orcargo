@@ -134,6 +134,11 @@ fn files(stack: &Stack, machine: &dyn Machine) -> io::Result<Vec<Plain>> {
     }
 }
 
+/// The finished archives of a catalogue app; none when no backup was made yet.
+pub(crate) fn finished(stack: &Stack, machine: &dyn Machine) -> io::Result<Vec<Plain>> {
+    files(stack, machine).map(archives)
+}
+
 /// What the backup folder of a catalogue app holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Kept {
@@ -285,7 +290,7 @@ fn update_archive(first: u64) -> String {
     format!("update-{first}.tar")
 }
 
-fn update_number(name: &str) -> Option<u64> {
+pub(crate) fn update_number(name: &str) -> Option<u64> {
     name.strip_prefix("update-")?
         .strip_suffix(".tar")?
         .parse()
@@ -309,7 +314,7 @@ fn surplus(mut archives: Vec<Plain>, keep: Newest, held: &[String]) -> Vec<Plain
 /// Whatever the number is, these stay: the new archive, the archive that going back would put back for the last
 /// change of version, and the update archive with the highest moment in its name, which is the
 /// same one unless the history lost a line. Nothing is removed when the removal of the app has
-/// begun, while a restore drill reads an archive, or when anything that this decision rests on
+/// begun, while a restore drill reads an archive, while the last restore did not finish, or when anything that this decision rests on
 /// cannot be read. Only finished archives with a name of the backup script are removed, as
 /// regular files directly in the backup folder; a link is never followed.
 pub(crate) fn after(stack: &Stack, machine: &dyn Machine, new: New) -> Tidied {
@@ -333,6 +338,10 @@ pub(crate) fn after(stack: &Stack, machine: &dyn Machine, new: New) -> Tidied {
             "the history cannot be read, so the backup that going back needs is not known",
         );
     };
+    // The new archive can hold half of the data then, and an older one is what helps.
+    if history.restore_open().is_some() {
+        return skipped("the last restore did not finish, so an older archive may be needed");
+    }
     let Ok(files) = files(stack, machine) else {
         return skipped("the backup folder cannot be read");
     };
@@ -834,6 +843,19 @@ mod tests {
         );
         // An older Orcargo, and this one, read on past the new line.
         assert_eq!(History::read(&stack, &host).unwrap().attempts, []);
+    }
+
+    #[test]
+    fn nothing_is_removed_while_the_last_restore_did_not_finish() {
+        let stack = catalogue("half");
+        let host = Host::with(&five(), Some("2\n"));
+        host.put("history.jsonl", r#"{"event":"restore_started","time":450,"backup":"a","made":1,"version":"1.0","kept":null}"#);
+        let tidied = after(&stack, &host, New::Alone { since: 500 });
+        assert!(
+            matches!(&tidied, Tidied::Skipped(why) if why.contains("restore")),
+            "{tidied:?}"
+        );
+        assert_eq!(host.left().len(), 5);
     }
 
     #[test]

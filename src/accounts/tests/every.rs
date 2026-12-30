@@ -105,6 +105,7 @@ const TABLE: &[Line] = &[
     line("POST", "workspace/job", From(Owner, false)),
     line("POST", "workspace/reply", From(Owner, false)),
     line("GET", "stacks/*/services", From(Admin, false)),
+    line("GET", "stacks/*/restore-points", From(Operator, true)),
     line("GET", "problems", From(Viewer, true)),
     line("GET", "disk", From(Viewer, true)),
     line("POST", "disk/look", From(Operator, true)),

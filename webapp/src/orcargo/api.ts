@@ -72,6 +72,46 @@ export interface History {
   next?: number | null;
   /** The newest backup that is written down as made. Null says that none is written down, not that there is none. */
   last_backup?: Backup | null;
+  /** The last time the data went back to a backup, or was meant to. */
+  last_restore?: Restore | null;
+}
+
+/** The data went back to a backup, or was meant to. Times are seconds since 1970. */
+export interface Restore {
+  started: number;
+  finished: number | null;
+  /** Null when it was broken off, or still runs. */
+  succeeded: boolean | null;
+  /** When the backup was made that the data went back to. */
+  made: number;
+  /** The backup that was made just before; null when a person went without. */
+  kept: number | null;
+  message: string;
+  by?: Asker | null;
+}
+
+/** One backup that is there. */
+export interface RestorePoint {
+  name: string;
+  /** When it was made, in seconds since 1970. */
+  time: number;
+  bytes: number | null;
+  /** The version whose data it holds; null when that is not certain. */
+  version: string | null;
+  /** Why it cannot be put back now; null when it can. */
+  refused: string | null;
+}
+
+/** The backups that are there, newest first. */
+export interface RestorePoints {
+  version: string;
+  /** Why none can be put back now; null when some can. */
+  blocked: string | null;
+  backups: RestorePoint[];
+  /** How many older ones are not among them. */
+  left_out: number;
+  /** Whether a backup can be made first. */
+  can_backup: boolean;
 }
 
 /** A backup made by `orcargo backup`, the page, a restore or the removal of an app. Times are seconds since 1970. */
@@ -95,6 +135,7 @@ export type Order =
   | { do: "start" | "stop" | "restart"; name: string }
   | { do: "start_all" | "stop_all" | "backup" }
   | { do: "update"; version: string }
+  | { do: "restore"; backup: string; made: number; name: string; without_backup?: true }
   | { do: "rollback"; database: "keep" | "restore" | null; without_backup?: true };
 
 /** Orcargo answered, and said no. */
@@ -288,6 +329,7 @@ export const api = {
   usage: (stack: number) => ask<Usage[]>(`stacks/${stack}/usage`),
   history: (stack: number, before?: number) =>
     ask<History>(`stacks/${stack}/history${before === undefined ? "" : `?before=${before}`}`),
+  restorePoints: (stack: number) => ask<RestorePoints>(`stacks/${stack}/restore-points`),
   /** The last `lines` lines, at most 2000. */
   logs: (stack: number, name: string, lines: number) =>
     ask<LogLine[]>(`stacks/${stack}/logs?name=${name}&lines=${lines}`),

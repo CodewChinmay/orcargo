@@ -1,4 +1,5 @@
-//! `orcargo install`, `update` and `rollback`: the only commands that change a stack.
+//! `orcargo install`, `update`, `rollback` and `restore`: the commands that change the version or the data of a
+//! stack.
 //!
 //! One rule decides everything after a failure: while the database cannot have changed, the old
 //! version starts again by itself; once it may have changed, only a person decides.
@@ -18,12 +19,17 @@ use crate::machine::{Held, Machine};
 use crate::probe::{self, message_of};
 use crate::progress::{Artifact, ReleaseRef, Stage};
 use crate::report::{Outcome, Report};
+use crate::restore_points::BackupName;
 use crate::retention::{self, New};
 use crate::rules::{self, InForce, LetThrough, Reason};
 use crate::settings::Settings;
 use crate::time::utc;
 use crate::version::{self, Version, VersionError};
 use crate::{check, status};
+
+mod to_backup;
+
+pub use to_backup::{restore_to, Wish};
 
 /// A new version must stay good this long, so one that starts and then crashes does not pass.
 const STEADY: Duration = Duration::from_secs(10);
@@ -89,6 +95,9 @@ pub enum UpdateError {
     #[error("there is no backup of the database as it is now: {0}. The database was not put back and the version is the same. \
              Fix the backup, or accept with `--without-backup` that everything newer is lost for good")]
     NoBackup(String),
+    /// The backup cannot be put back.
+    #[error("{0}. Nothing was changed")]
+    NotRestored(String),
     /// Nothing could show that the new version works, and this change needs that.
     #[error("nothing could show that the application works: {UNPROVEN}. To go without, set `health.required: false`")]
     Unproven,
@@ -164,6 +173,10 @@ pub trait Person {
     }
     /// Asks to go on.
     fn agrees(&mut self, question: &str) -> bool;
+    /// Asks to go on with something that loses data, by typing the name of the stack.
+    fn types(&mut self, question: &str, _name: &str) -> bool {
+        self.agrees(question)
+    }
     /// Who asks for the change, to be written into the history; nothing when that is not known.
     fn asker(&self) -> Option<Asker> {
         None
@@ -198,6 +211,8 @@ struct Change<'a> {
     files: Option<DeploymentId>,
     /// Whether a version that only runs is not enough.
     must_prove: bool,
+    /// The backup that the steps put back, in a restore to one of them.
+    backup: Option<&'a BackupName>,
 }
 
 /// What is asked of a change beyond the version. Most of it comes with a deployment from another machine.
@@ -242,6 +257,7 @@ impl<'a> Change<'a> {
             near: false,
             files: None,
             must_prove: false,
+            backup: None,
         })
     }
 
@@ -385,7 +401,7 @@ impl<'a> Change<'a> {
         // Read again at every question: somebody can hold releases while another question waits.
         let history = History::read(self.stack, self.machine)?;
         let own = self.stack.settings.release.as_ref();
-        let refusals = rules::refusals(version, history.hold(), release.before, own);
+        let refusals = rules::refusals(version, Some(&history), release.before, own);
         match release.despite {
             _ if refusals.is_empty() => Ok(None),
             None => Err(UpdateError::Held(rules::joined(&refusals))),
@@ -470,7 +486,11 @@ impl<'a> Change<'a> {
     /// Runs the steps and stops at the first failure.
     fn steps(&mut self, lines: &[String], version: &Version) -> Result<(), String> {
         let version = version.to_string();
-        let update = self.first.to_string();
+        // A restore to a backup belongs to no update, so a script that asks for its number must not find one.
+        let update = self
+            .backup
+            .map_or_else(|| self.first.to_string(), |_| String::new());
+        let backup = self.backup.map_or("", BackupName::as_str);
         let before = self.before.map(utc).unwrap_or_default();
         for line in lines {
             self.go_on()?;
@@ -485,6 +505,7 @@ impl<'a> Change<'a> {
                     ("ORCARGO_VERSION", &version),
                     ("ORCARGO_UPDATE", &update),
                     ("ORCARGO_BEFORE", &before),
+                    ("ORCARGO_BACKUP", backup),
                 ],
                 &mut |text| {
                     let text = probe::clean(settings, text);
@@ -1002,19 +1023,25 @@ fn question(stack: &Stack, database: Database, moment: &str) -> Result<String, U
              then run `orcargo rollback --database keep`"
         )));
     }
+    if !without_backup && backup::command(stack).is_none() {
+        return Err(UpdateError::NoBackup(NO_COMMAND.to_owned()));
+    }
+    Ok(back_up_question(moment, without_backup))
+}
+
+/// What is lost when the data goes back to a moment.
+fn back_up_question(moment: &str, without_backup: bool) -> String {
     let lost = format!("verything written to the database since {moment} will be LOST");
     if without_backup {
-        Ok(format!("E{lost}, and NO backup of it is made. Go on?"))
-    } else if backup::command(stack).is_some() {
-        Ok(format!("A backup is made first. Then e{lost}. Go on?"))
+        format!("E{lost}, and NO backup of it is made. Go on?")
     } else {
-        Err(UpdateError::NoBackup(NO_COMMAND.to_owned()))
+        format!("A backup is made first. Then e{lost}. Go on?")
     }
 }
 
 /// Keeps what a restore is about to throw away. Also when an earlier try made a backup already: people may
-/// have used the stack since then.
-fn back_up_first(change: &mut Change) -> Result<(), UpdateError> {
+/// have used the stack since then. Answers with the moment of that backup.
+fn back_up_first(change: &mut Change) -> Result<u64, UpdateError> {
     change
         .person
         .show("\nMaking a backup of the database as it is now.");
@@ -1027,7 +1054,8 @@ fn back_up_first(change: &mut Change) -> Result<(), UpdateError> {
         .show(&format!("Backup made at {}.", utc(made)));
     change
         .go_on()
-        .map_err(|stopped| UpdateError::Failed(format!("{stopped}. Nothing was changed.")))
+        .map_err(|stopped| UpdateError::Failed(format!("{stopped}. Nothing was changed.")))?;
+    Ok(made)
 }
 
 /// Brings the stack back to the version before the last update.

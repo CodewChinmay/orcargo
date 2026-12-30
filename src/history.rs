@@ -11,6 +11,7 @@ use crate::asker::Asker;
 use crate::config::Stack;
 use crate::machine::Machine;
 use crate::report::{heading, table, Fit, Outcome};
+use crate::restore_points::BackupName;
 use crate::rules::{LetThrough, Reason};
 use crate::text::ProgramText;
 use crate::time::utc;
@@ -144,6 +145,9 @@ pub enum Event {
         time: u64,
         /// Who asked.
         by: Option<Asker>,
+        /// The version in the env file then; absent when that is not known, or an older Orcargo wrote it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<Version>,
     },
     /// A standalone backup ended.
     BackupFinished {
@@ -158,6 +162,34 @@ pub enum Event {
         time: u64,
         /// The names of the files in the backup folder.
         names: Vec<String>,
+    },
+    /// The data of the stack is about to go back to a backup.
+    RestoreStarted {
+        /// When.
+        time: u64,
+        /// The name of the backup.
+        backup: BackupName,
+        /// When that backup was made.
+        made: u64,
+        /// The version, which stays.
+        version: Version,
+        /// The moment of the backup that was made just before; absent when a person went without.
+        kept: Option<u64>,
+        /// Who asked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<Asker>,
+    },
+    /// A restore ended.
+    RestoreFinished {
+        /// When.
+        time: u64,
+        /// Whether the data is back and the version runs on it.
+        succeeded: bool,
+        /// Whether something showed that the version works; absent when the restore failed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proven: Option<bool>,
+        /// What went wrong, without values of settings.
+        message: String,
     },
     /// A restore drill begins: the newest archive is put back in a place of its own.
     DrillStarted {
@@ -256,6 +288,72 @@ pub struct Backup {
     pub succeeded: Option<bool>,
     /// Who asked.
     pub by: Option<Asker>,
+    /// The version in the env file then, when that was written down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<Version>,
+}
+
+/// The data of the stack went back to a backup, or was meant to. The version stayed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Restore {
+    /// When it began.
+    pub started: u64,
+    /// When it ended, absent if it was interrupted.
+    pub finished: Option<u64>,
+    /// Whether the data is back, absent if it was interrupted.
+    pub succeeded: Option<bool>,
+    /// Whether something showed that the version works on it; absent when it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proven: Option<bool>,
+    /// The name of the backup. The stack or its script gave it.
+    pub backup: ProgramText,
+    /// When that backup was made.
+    pub made: u64,
+    /// The version.
+    pub version: Version,
+    /// The moment of the backup that was made just before; absent when a person went without.
+    pub kept: Option<u64>,
+    /// What went wrong.
+    pub message: ProgramText,
+    /// Who asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Asker>,
+}
+
+impl Restore {
+    /// The restore in one sentence, without its message.
+    #[must_use]
+    pub fn sentence(&self) -> String {
+        format!("{}, {}", self.told(), utc(self.started))
+    }
+
+    fn told(&self) -> String {
+        let what = format!("data put back to {}", utc(self.made));
+        match self.succeeded {
+            Some(true) => what,
+            Some(false) => format!("{what} failed"),
+            None => format!("{what} was interrupted, or still runs"),
+        }
+    }
+
+    /// What follows the moment: the health, or what went wrong.
+    fn rest(&self) -> String {
+        match (self.succeeded, self.proven) {
+            (Some(true), Some(true)) => "; its health was verified".to_owned(),
+            (Some(true), Some(false)) => "; its health was not verified".to_owned(),
+            _ if self.message.is_empty() => String::new(),
+            _ => format!(": {}", self.message),
+        }
+    }
+
+    fn outcome(&self) -> Outcome {
+        match (self.succeeded, self.proven) {
+            (Some(true), Some(false)) => Outcome::Unknown,
+            (Some(true), _) => Outcome::Ok,
+            (Some(false), _) => Outcome::Fail,
+            (None, _) => Outcome::Warn,
+        }
+    }
 }
 
 impl Backup {
@@ -400,6 +498,9 @@ pub struct History {
     /// Standalone backups, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub backups: Vec<Backup>,
+    /// The times the data went back to a backup, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub restores: Vec<Restore>,
     /// Restore drills, oldest first. Empty means that none was written down.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub drills: Vec<Drill>,
@@ -423,6 +524,27 @@ impl History {
     #[must_use]
     pub fn hold(&self) -> Option<&Hold> {
         self.holds.last().filter(|hold| hold.ended.is_none())
+    }
+
+    /// The last restore, while it left the data in doubt: it did not succeed, and nothing that succeeded came
+    /// after it.
+    #[must_use]
+    pub fn restore_open(&self) -> Option<&Restore> {
+        self.restore_open_at(u64::MAX)
+    }
+
+    /// The same as it stood at a moment. The backup just before a restore can end in the second in which the
+    /// restore begins, and belongs to the time before it.
+    pub(crate) fn restore_open_at(&self, time: u64) -> Option<&Restore> {
+        let over = |finished: Option<u64>| finished.is_some_and(|finished| finished <= time);
+        let last = self.restores.iter().rfind(|one| one.started < time)?;
+        let good = last.succeeded == Some(true) && over(last.finished);
+        let settled = self.attempts.iter().any(|attempt| {
+            attempt.started >= last.started
+                && attempt.ending == Some(Ending::Succeeded)
+                && over(attempt.finished)
+        });
+        (!good && !settled).then_some(last)
     }
 
     /// Reads the history; without a file it is empty.
@@ -494,17 +616,21 @@ impl History {
                         last.message = message.into();
                     }
                 }
-                Event::BackupStarted { time, by } => history.backups.push(Backup {
+                Event::BackupStarted { time, by, version } => history.backups.push(Backup {
                     started: time,
                     finished: None,
                     succeeded: None,
                     by,
+                    version,
                 }),
                 Event::BackupFinished { time, succeeded } => {
                     if let Some(last) = history.backups.last_mut() {
                         last.finished = Some(time);
                         last.succeeded = Some(succeeded);
                     }
+                }
+                Event::RestoreStarted { .. } | Event::RestoreFinished { .. } => {
+                    history.note_restore(event);
                 }
                 // Kept in the file for whoever asks what went away; it is no change of a version.
                 Event::BackupsRemoved { .. } => {}
@@ -536,6 +662,45 @@ impl History {
         history
     }
 
+    /// The start or the end of a restore.
+    fn note_restore(&mut self, event: Event) {
+        match event {
+            Event::RestoreStarted {
+                time,
+                backup,
+                made,
+                version,
+                kept,
+                by,
+            } => self.restores.push(Restore {
+                started: time,
+                finished: None,
+                succeeded: None,
+                proven: None,
+                backup: String::from(backup).into(),
+                made,
+                version,
+                kept,
+                message: ProgramText::default(),
+                by,
+            }),
+            Event::RestoreFinished {
+                time,
+                succeeded,
+                proven,
+                message,
+            } => {
+                if let Some(last) = self.restores.last_mut() {
+                    last.finished = Some(time);
+                    last.succeeded = Some(succeeded);
+                    last.proven = proven;
+                    last.message = message.into();
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn end_hold(&mut self, time: u64, by: Option<&Asker>) {
         if let Some(open) = self.holds.last_mut().filter(|hold| hold.ended.is_none()) {
             open.ended = Some(time);
@@ -546,20 +711,22 @@ impl History {
     /// The history as text for a pipe or a file, newest first.
     #[must_use]
     pub fn text(&self) -> String {
-        if self.attempts.is_empty() && self.backups.is_empty() && self.holds.is_empty() {
-            return "Nothing was updated yet.\n".to_owned();
-        }
-        self.newest_first(
+        let events = self.newest_first(
             |attempt| (attempt.started, attempt.sentence()),
             |backup| (backup.started, backup.sentence()),
+            |restore| {
+                let line = restore.sentence() + &restore.rest();
+                (restore.started, line)
+            },
             |hold| {
                 let line = format!("{}, {}", hold.told(), utc(hold.started));
                 (hold.started, line)
             },
-        )
-        .into_iter()
-        .map(|(_, line)| line + "\n")
-        .collect()
+        );
+        if events.is_empty() {
+            return "Nothing was updated yet.\n".to_owned();
+        }
+        events.into_iter().map(|(_, line)| line + "\n").collect()
     }
 
     /// The history as a table for a terminal, newest first, with the head of every report.
@@ -582,6 +749,10 @@ impl History {
                 let what = backup.told().to_owned();
                 (backup.started, (backup.outcome(), what))
             },
+            |restore| {
+                let what = restore.told() + &restore.rest();
+                (restore.started, (restore.outcome(), what))
+            },
             |hold| (hold.started, (Outcome::Ok, hold.told())),
         );
         if events.is_empty() {
@@ -603,11 +774,12 @@ impl History {
         text
     }
 
-    /// The changes, backups and holds together, each as the caller wants it beside its moment.
+    /// The changes, backups, restores and holds together, each as the caller wants it beside its moment.
     fn newest_first<T>(
         &self,
         attempt: impl Fn(&Attempt) -> (u64, T),
         backup: impl Fn(&Backup) -> (u64, T),
+        restore: impl Fn(&Restore) -> (u64, T),
         hold: impl Fn(&Hold) -> (u64, T),
     ) -> Vec<(u64, T)> {
         let mut events: Vec<_> = self
@@ -615,6 +787,7 @@ impl History {
             .iter()
             .map(attempt)
             .chain(self.backups.iter().map(backup))
+            .chain(self.restores.iter().map(restore))
             .chain(self.holds.iter().map(hold))
             .collect();
         events.sort_by_key(|(time, _)| *time);

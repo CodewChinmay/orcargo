@@ -15,12 +15,13 @@ use serde_json::json;
 use crate::addresses::AddressBook;
 use crate::asker::{Asker, Caller, Role};
 use crate::config::Stack;
-use crate::history::{Attempt, Backup, History};
+use crate::history::{Attempt, Backup, History, Restore};
 use crate::job::{self, Job, Jobs, Order, Origin};
 use crate::lock;
 use crate::machine::Machine;
 use crate::probe::{self, message_of};
 use crate::report::Report;
+use crate::restore_points::{self, PointsError, RestorePoints};
 use crate::stacks::{Listed, State};
 use crate::store::Number;
 use crate::text::{self, ProgramText};
@@ -44,6 +45,8 @@ const MOST_PER_STACK_WITH_ACCOUNTS: usize = 4;
 const OF_ONE_PERSON_PER_STACK: usize = 2;
 /// How many changes one answer about the history holds.
 const HISTORY_PAGE: usize = 50;
+/// How many backups to choose from one answer holds.
+const POINTS: usize = 100;
 /// The most that one answer about a change holds of what it showed, in bytes.
 const JOB_BYTES: usize = 256 * 1024;
 /// A watched stack that was not looked at for this many times the time between two looks is behind,
@@ -553,6 +556,7 @@ impl<M: Machine + Sync> Panel<M> {
             )),
             ("GET", "usage") => ready.usage(),
             ("GET", "services") => ready.services(),
+            ("GET", "restore-points") => ready.restore_points(),
             ("GET", "history") => ready.history(ask.query),
             ("GET", "logs") => ready.logs(ask.query),
             // A deployment is seen and answered by an owner of the workspace only.
@@ -856,6 +860,33 @@ impl<M: Machine + Sync> Ready<M> {
         text_of(&all)
     }
 
+    /// The newest backups that are there, and which of them can be put back now.
+    fn restore_points(&self) -> Answer {
+        #[derive(Serialize)]
+        struct Page {
+            #[serde(flatten)]
+            list: RestorePoints,
+            /// How many older ones are not among them.
+            left_out: usize,
+            /// Whether a backup can be made first.
+            can_backup: bool,
+        }
+        let mut list = restore_points::list(&self.stack, &self.machine).map_err(|error| {
+            let status = match error {
+                PointsError::NotKnown | PointsError::NoVersion => StatusCode::CONFLICT,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            refuse(status, error.to_string())
+        })?;
+        let left_out = list.backups.len().saturating_sub(POINTS);
+        list.backups.truncate(POINTS);
+        text_of(&Page {
+            list,
+            left_out,
+            can_backup: backup::command(&self.stack).is_some(),
+        })
+    }
+
     fn usage(&self) -> Answer {
         let containers = self.containers()?;
         let running: Vec<&str> = containers
@@ -875,6 +906,8 @@ impl<M: Machine + Sync> Ready<M> {
             /// The newest backup that was made by itself and written down as made. Nothing means
             /// that none is written down, not that there is no backup.
             last_backup: Option<&'a Backup>,
+            /// The last time the data went back to a backup, or was meant to.
+            last_restore: Option<&'a Restore>,
         }
         let history =
             History::read(&self.stack, &self.machine).map_err(|error| failed(error.to_string()))?;
@@ -891,6 +924,7 @@ impl<M: Machine + Sync> Ready<M> {
                 .iter()
                 .rev()
                 .find(|backup| backup.succeeded == Some(true)),
+            last_restore: history.restores.last(),
         })
     }
 
@@ -968,6 +1002,12 @@ impl<M: Machine + Sync> Ready<M> {
             return Err(refuse(
                 StatusCode::BAD_REQUEST,
                 "`without_backup` goes only with a restore",
+            ));
+        }
+        if order.names_another(&self.stack.name) {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "the name that was typed is not the name of this stack",
             ));
         }
         if order.is_restore()

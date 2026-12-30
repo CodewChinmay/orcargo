@@ -61,7 +61,16 @@ orcargo update 1.1.1               # the migration works; after one minute Orcar
 orcargo rollback --database restore
 ```
 
-## 5. A failure before the database is touched
+## 5. Back to a backup of the same version
+
+```sh
+orcargo backup                         # one more dump, with the data as it is now
+docker compose exec db psql -U demo -d demo -c "INSERT INTO notes (body) VALUES ('a mistake')"
+orcargo backups                        # which dumps are there, and which can be put back now
+orcargo restore manual-1800000000.sql  # a name from that list; type orcargo-demo. The mistake is gone
+```
+
+## 6. A failure before the database is touched
 
 Make the backup fail, by putting a file where its folder belongs:
 

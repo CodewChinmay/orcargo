@@ -93,6 +93,8 @@ Sizes are written like `500MB` or `10GB`, times like `30s`, `5m`, `26h` or `7d`.
 | `health.certificate.address_setting` | The name of a setting in the env file that holds the public address | The certificate of `health.url` |
 | `backup.max_age` | The oldest the last backup may be | Required in `backup` |
 | `backup.command` | Makes a backup when you run `orcargo backup`, and before a restore | Backups on demand are unavailable, and a restore needs `--without-backup` |
+| `backup.list_command` | Lists the backups that are there, one on each line: when it was made in seconds since 1970, a space, and its name | `orcargo backups` knows none |
+| `backup.restore` | The steps that [put one backup back](updates.md#back-to-a-backup-of-your-choice), named by `ORCARGO_BACKUP`; needs `list_command`, `version_setting` and `env_file` | No `orcargo restore` |
 | `backup.schedule` | The times of the day, in UTC, at which `serve` or `watch` [makes a backup by itself](alerts.md#backups-on-a-schedule); needs `backup.command` and `watch` | A backup is made only when somebody orders it |
 | `backup.last_backup_command` | Prints the time of the last backup in seconds since 1970 | Required in `backup` |
 | `version_setting` | The name of the setting in the env file that holds the version | No updates |

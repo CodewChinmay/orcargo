@@ -1,9 +1,13 @@
 #!/bin/sh
-# Puts the database back as it was before the update.
+# Puts the database back: to the dump that `orcargo restore` names, or as it was before the update.
 set -eu
 cd "$(dirname "$0")"
 
-dump=backups/update-${ORCARGO_UPDATE:?is set by orcargo}.sql
+if [ -n "${ORCARGO_BACKUP:-}" ]; then
+  dump=backups/$ORCARGO_BACKUP
+else
+  dump=backups/update-${ORCARGO_UPDATE:?is set by orcargo}.sql
+fi
 [ -s "$dump" ] || { echo "there is no $dump" >&2; exit 1; }
 # A new, empty database, so nothing the newer version added stays behind.
 docker compose exec -T db dropdb -U demo --force demo

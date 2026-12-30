@@ -1,14 +1,17 @@
 //! A backup made on demand, with the same lock as a version change.
 
+use std::time::Duration;
+
 use thiserror::Error;
 
 use crate::asker::Asker;
-use crate::config::Stack;
+use crate::config::{BackupConfig, Stack};
 use crate::history::{self, Event, HistoryError};
 use crate::lock::{self, LockError};
 use crate::machine::Machine;
 use crate::retention::{self, New};
-use crate::{catalogue, probe, status};
+use crate::settings::Settings;
+use crate::{catalogue, probe, status, version};
 
 /// Why a backup could not run or be verified.
 #[derive(Debug, Error)]
@@ -79,6 +82,23 @@ pub(crate) fn then_tidy(
     Ok(Made { time, tidied })
 }
 
+/// Waits until the second of the newest backup is over. A backup has its time in seconds, and often its name
+/// too: a command that finds a file of this second can leave it as it is, and the old backup would then be taken
+/// for the new one.
+fn leave_the_second_of_the_last(backup: &BackupConfig, machine: &dyn Machine, settings: &Settings) {
+    // Without a backup before this one there is nothing to mix up.
+    let Ok(last) = status::backup_time(backup, machine, settings) else {
+        return;
+    };
+    // Once is enough for a real clock; twice, as a pretend one can stand still.
+    for _ in 0..2 {
+        if machine.now() != last {
+            return;
+        }
+        machine.wait(Duration::from_secs(1));
+    }
+}
+
 pub(crate) fn under_lock(
     stack: &Stack,
     machine: &dyn Machine,
@@ -92,8 +112,20 @@ pub(crate) fn under_lock(
         .as_ref()
         .ok_or(BackupError::NoCommand)?;
     let settings = probe::settings(stack, machine).map_err(BackupError::Settings)?;
+    leave_the_second_of_the_last(backup, machine, &settings);
     let started = machine.now();
-    history::write(stack, machine, &Event::BackupStarted { time: started, by })?;
+    // Without a version the backup is as good, and only `restore` cannot be sure of it.
+    let version = stack
+        .settings
+        .version_setting
+        .as_ref()
+        .and_then(|setting| version::current(&settings, setting).ok());
+    let begun = Event::BackupStarted {
+        time: started,
+        by,
+        version,
+    };
+    history::write(stack, machine, &begun)?;
     // A backup script can write the data itself, so its output never enters the history.
     let flags = [("ORCARGO_FINAL_BACKUP", if final_backup { "1" } else { "0" })];
     let result = match machine.step(command, &flags, &mut |_| {}) {

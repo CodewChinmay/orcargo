@@ -20,6 +20,8 @@ ready, how the stack is doing, and brings it safely to another version.
 | `orcargo logs` | What the services write, in one order and with secrets hidden: search it, follow it, or read it since the last update, here or on a server | No |
 | `orcargo disk` | What uses the disk of this machine: Docker's totals, and the images that no container uses, with those a stack still needs | No |
 | `orcargo backup` | Make a backup now with your own command, and check that a new one is reported | Runs that command |
+| `orcargo backups` | Which backups are there, of which version, and which can be put back now | No |
+| `orcargo restore <name>` | Put the data back to one of them, with a backup first; the version stays | Yes |
 | `orcargo hold "<why>"` | Hold releases: no new version changes the stack until `orcargo hold --end` | A line in the history |
 | `orcargo restore-drill` | Restore the latest backup of a catalogue app beside it, and look whether it answers | A test container and volume, removed after |
 | `orcargo update <version>` | Check, back up, migrate, start, and wait until the new version is healthy | Yes |

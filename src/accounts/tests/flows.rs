@@ -940,16 +940,24 @@ fn only_an_owner_who_gave_the_password_again_may_put_a_database_back() {
     let otto = world.add(&ann, "otto", Operator);
     let adam = world.add(&ann, "adam", Admin);
     let (key, _) = world.key(&ann, Operator);
+    let to_backup = json!({ "do": "restore", "backup": "a.sql", "made": 1, "name": "shop", "without_backup": true })
+        .to_string();
     for who in [&otto.token, &adam.token, &key] {
         // Written in another way it is the same order.
-        for body in [&restore, &restore.replace("restore", "r\\u0065store")] {
+        for body in [
+            &restore,
+            &restore.replace("restore", "r\\u0065store"),
+            &to_backup,
+        ] {
             let reply = order(who, body);
             assert_eq!(reply.status, 403, "{}", reply.body);
         }
     }
     world.clock.fetch_add(3600, Ordering::SeqCst);
-    let reply = order(&ann.token, &restore);
-    assert_eq!(reply.json(), json!({ "needs": "confirm" }));
+    for body in [&restore, &to_backup] {
+        let reply = order(&ann.token, body);
+        assert_eq!(reply.json(), json!({ "needs": "confirm" }));
+    }
     assert_eq!(Jobs::of(&world.folder.stack()).last().unwrap(), 0);
 
     world.ok("POST", "me/confirm", &ann, &json!({ "password": PASSWORD }));
