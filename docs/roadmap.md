@@ -218,15 +218,20 @@ Two more points of the backup milestone came before the builds; the milestones a
 
 ## 0.15.0: backups on another machine
 
-The last point of the backup milestone came before the builds, which moved to 0.16.0.
+The last point of the backup milestone came before the builds, which moved to a later version.
 
 - [x] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
   *Proof:* with a real S3 server and a key that may not delete, a panel and its app were deleted with everything. The panel came back from
   its file, and the data of the app from the storage.
   *Missing:* a check of what the storage holds by itself.
+
+## 0.16.0: one storage for the panel
+
+This finished the copies before the builds, which moved to 0.17.0.
+
 - [x] **7.7** One storage for the panel: `serve` sends a backup of the panel itself every day, and the backups of its catalogue apps. An owner sets it up on the page. `core` `server` `page`
 
-## 0.16.0: your code, built
+## 0.17.0: your code, built
 
 - [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
   on a small machine; a newer request takes the place of one that waits. `build`
@@ -249,7 +254,7 @@ The last point of the backup milestone came before the builds, which moved to 0.
 - [ ] **6.10** Connect GitHub with one click, and choose repositories from a list. `build`
 - [ ] **6.11** New app, build output as it happens, and versions on the page. `page`
 
-## 0.17.0: daily work and trouble
+## 0.18.0: daily work and trouble
 
 - [ ] **8.1** Named tasks of an app, such as clearing a cache, from the terminal and the page; also at fixed times. `core`
 - [ ] **8.2** Alerts by webhook and email, beside Telegram; a message when a change ends. `core`
@@ -261,7 +266,7 @@ The last point of the backup milestone came before the builds, which moved to 0.
 - [ ] **8.6** A restart from the page ends when the service is healthy, or says that it is not. `core`
 - [ ] **8.7** Protect an app with a password, or open it to some addresses only. `gateway`
 
-## 0.18.0: reach
+## 0.19.0: reach
 
 - [ ] **9.1** `orcargo open <server>` opens the tunnel and the panel. `server`
 - [ ] **9.2** The panel under a public name: only by choice, through the gateway, on a name no app can take, with the second
