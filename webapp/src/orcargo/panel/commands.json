@@ -775,6 +775,10 @@
       {
         "about": "The folder with the Compose files",
         "name": "<folder>"
+      },
+      {
+        "about": "Use just this file name in the folder for the default environment",
+        "name": "--compose-file <file>"
       }
     ],
     "place": "project"

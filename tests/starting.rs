@@ -347,6 +347,32 @@ fn every_compose_file_is_an_environment_of_its_own() {
 }
 
 #[test]
+fn a_named_compose_file_is_the_only_environment() {
+    let folder = Folder::with(&["stack.yml", "compose.yaml", "compose.dev.yaml", ".env"]);
+    let written = init::run_with_file(Path::new(FOLDER), Some("stack.yml"), &folder).unwrap();
+    let settings = accepted(&folder.settings().unwrap());
+    let mut environments = settings.environments();
+    let (name, environment) = environments.next().unwrap();
+    assert_eq!(name, "default");
+    assert_eq!(environment.compose_file, Path::new("stack.yml"));
+    assert_eq!(environment.env_file.as_deref(), Some(Path::new(".env")));
+    assert!(environments.next().is_none());
+    assert!(written.left_out.is_empty(), "{}", written.text());
+    let commands = folder.commands.borrow();
+    assert_eq!(commands.len(), 1);
+    assert!(commands[0].contains("-f /srv/shop/stack.yml "));
+}
+
+#[test]
+fn a_missing_named_file_does_not_fall_back_to_a_standard_one() {
+    let folder = Folder::with(&["compose.yaml"]);
+    let error = init::run_with_file(Path::new(FOLDER), Some("stack.yml"), &folder).unwrap_err();
+    assert!(error.to_string().contains("stack.yml"), "{error}");
+    assert!(folder.commands.borrow().is_empty());
+    assert!(folder.settings().is_none());
+}
+
+#[test]
 fn an_env_file_that_is_not_there_yet_is_named_and_said() {
     let folder = Folder::with(&["compose.yaml", ".env.sample"]);
     let written = folder.run_init().unwrap();
