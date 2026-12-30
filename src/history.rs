@@ -205,6 +205,20 @@ pub enum Event {
         /// Whether the restored copy worked.
         succeeded: bool,
     },
+    /// The backups are about to be copied to the storage.
+    CopyStarted {
+        /// When.
+        time: u64,
+        /// Who asked.
+        by: Option<Asker>,
+    },
+    /// Copying them ended.
+    CopyFinished {
+        /// When.
+        time: u64,
+        /// Whether the copy is complete.
+        succeeded: bool,
+    },
     /// From here on no release may change the stack.
     HoldStarted {
         /// When.
@@ -291,6 +305,19 @@ pub struct Backup {
     /// The version in the env file then, when that was written down.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<Version>,
+}
+
+/// The backups were sent to the storage, or were meant to be.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Copied {
+    /// When it began.
+    pub started: u64,
+    /// When it ended, absent if it was interrupted.
+    pub finished: Option<u64>,
+    /// Whether the copy is complete, absent if it was interrupted.
+    pub succeeded: Option<bool>,
+    /// Who asked.
+    pub by: Option<Asker>,
 }
 
 /// The data of the stack went back to a backup, or was meant to. The version stayed.
@@ -504,6 +531,9 @@ pub struct History {
     /// Restore drills, oldest first. Empty means that none was written down.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub drills: Vec<Drill>,
+    /// Copies of the backups that were sent to the storage, oldest first.
+    #[serde(default)]
+    pub copies: Vec<Copied>,
     /// The times in which releases were held, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<Hold>,
@@ -646,6 +676,9 @@ impl History {
                         last.succeeded = Some(succeeded);
                     }
                 }
+                Event::CopyStarted { .. } | Event::CopyFinished { .. } => {
+                    history.note_copy(event);
+                }
                 Event::HoldStarted { time, by, reason } => {
                     history.end_hold(time, by.as_ref());
                     history.holds.push(Hold {
@@ -695,6 +728,25 @@ impl History {
                     last.succeeded = Some(succeeded);
                     last.proven = proven;
                     last.message = message.into();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The start or the end of a copy to the storage.
+    fn note_copy(&mut self, event: Event) {
+        match event {
+            Event::CopyStarted { time, by } => self.copies.push(Copied {
+                started: time,
+                finished: None,
+                succeeded: None,
+                by,
+            }),
+            Event::CopyFinished { time, succeeded } => {
+                if let Some(last) = self.copies.last_mut() {
+                    last.finished = Some(time);
+                    last.succeeded = Some(succeeded);
                 }
             }
             _ => {}

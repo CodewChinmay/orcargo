@@ -18,6 +18,7 @@ use crate::act::{self, Action};
 use crate::asker::Asker;
 use crate::backup;
 use crate::config::Stack;
+use crate::copies;
 use crate::deploy::{Plan, Server};
 use crate::history;
 use crate::lock;
@@ -819,13 +820,20 @@ pub fn work(
     let by = jobs.read(number)?.by;
     let mut recorder = Recorder::new(jobs, machine, number, file, by);
     let result = order.carry_out(stack, machine, &mut recorder);
+    let copy = result.is_ok() && matches!(order, Order::Change(ChangeOrder::Backup {}));
     write(
         file,
         &Event::Ended {
             time: machine.now(),
             problem: result.err(),
         },
-    )
+    )?;
+    if copy {
+        // After the end, so that a slow line holds up no other change. How it went is in the history, and
+        // `status` and the alerts tell it.
+        drop(copies::after(stack, machine, recorder.asker()));
+    }
+    Ok(())
 }
 
 /// Deploys from a terminal, and writes it down as a change of the stack, so a page shows it too. The

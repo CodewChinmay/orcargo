@@ -91,7 +91,7 @@ impl Keep {
     }
 }
 
-fn folder(stack: &Stack) -> PathBuf {
+pub(crate) fn folder(stack: &Stack) -> PathBuf {
     stack.folder.join(FOLDER)
 }
 

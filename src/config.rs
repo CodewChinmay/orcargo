@@ -1,7 +1,7 @@
 //! The settings file, `orcargo.yaml`.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use std::num::NonZeroU16;
 
@@ -89,6 +89,14 @@ pub enum ConfigError {
         /// The environment.
         environment: String,
         /// What is missing.
+        reason: &'static str,
+    },
+    /// The settings of the copies cannot be right.
+    #[error("the backups of `{environment}` cannot be copied: {reason}")]
+    Copy {
+        /// The environment.
+        environment: String,
+        /// What is wrong.
         reason: &'static str,
     },
     /// The settings of a restore drill are not complete.
@@ -381,6 +389,12 @@ impl Environment {
                 reason,
             });
         }
+        if let Some(reason) = self.cannot_copy() {
+            return Err(ConfigError::Copy {
+                environment: name.to_owned(),
+                reason,
+            });
+        }
         if let Some(reason) = self.cannot_drill() {
             return Err(ConfigError::Drill {
                 environment: name.to_owned(),
@@ -417,6 +431,24 @@ impl Environment {
             Some("`backup.list_command` is missing, so there is nothing to choose from")
         } else if self.version_setting.is_none() || self.env_file.is_none() {
             Some("`version_setting` or `env_file` is missing, and a backup is put back only while its version runs")
+        } else {
+            None
+        }
+    }
+
+    /// What is wrong with the copies; nothing when none are set.
+    fn cannot_copy(&self) -> Option<&'static str> {
+        let copy = self.backup.as_ref()?.copy.as_ref()?;
+        let named = |path: &Path| {
+            path.components()
+                .any(|part| matches!(part, Component::Normal(_)))
+        };
+        if !named(&copy.folder) {
+            Some("`backup.copy.folder` must be a folder with nothing but backups in it, such as `backups`")
+        } else if !named(&copy.env_file) {
+            Some("`backup.copy.env_file` must name the file with the storage and its keys")
+        } else if copy.env_file.starts_with(&copy.folder) {
+            Some("`backup.copy.env_file` is inside `backup.copy.folder`, so the passphrase would go into the copies it opens")
         } else {
             None
         }
@@ -547,8 +579,20 @@ pub struct BackupConfig {
     pub restore: Vec<String>,
     /// How `orcargo restore-drill` proves that the newest backup can be put back.
     pub drill: Option<DrillConfig>,
+    /// Where the backups are copied to after each good one.
+    pub copy: Option<CopyConfig>,
     /// When `watch` or `serve` makes a backup by itself, as times of the day in UTC.
     pub schedule: Option<Times>,
+}
+
+/// The copies of the backups in S3 storage.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CopyConfig {
+    /// The file with the address of the storage, its keys and the passphrase of the copies.
+    pub env_file: PathBuf,
+    /// The folder that `backup.command` writes into. All of it is copied.
+    pub folder: PathBuf,
 }
 
 /// How the newest backup is tried in a copy, beside the stack.
