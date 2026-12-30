@@ -48,6 +48,8 @@ fi
 /// The service of an app from code.
 const APP: &str = "app";
 const QUICK: Duration = Duration::from_secs(30);
+/// Docker looks at every file that the app wrote.
+const MANY_FILES: Duration = Duration::from_mins(10);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Files {
@@ -157,10 +159,12 @@ impl Move {
             return begun.go_on(stack, machine, person);
         }
         begun.old.write(stack, machine).map_err(wrong)?;
+        // The old files and the old container belong together, so this is as before the move, started or not.
+        Self::end(stack, machine)?;
         if begun.ran {
             compose::control(machine, "start", &begun.container).map_err(wrong)?;
         }
-        Self::end(stack, machine)
+        Ok(())
     }
 
     fn old_stands(&self, stack: &Stack, machine: &dyn Machine) -> Result<bool, String> {
@@ -191,20 +195,21 @@ impl Move {
         settings: &Settings,
         why: &str,
     ) -> UpdateError {
-        let back = self.old.write(stack, machine).and_then(|()| {
-            if self.ran {
-                compose::control(machine, "start", &self.container)
-            } else {
-                Ok(())
-            }
-        });
+        if let Err(second) = self.old.write(stack, machine) {
+            return UpdateError::Failed(format!(
+                "{why}; and the files from before are not back: {second}. The same command tries again."
+            ));
+        }
+        if let Err(error) = Self::end(stack, machine) {
+            return error;
+        }
+        let back = if self.ran {
+            compose::control(machine, "start", &self.container)
+        } else {
+            Ok(())
+        };
         UpdateError::Failed(match back {
-            Ok(()) => {
-                if let Err(error) = Self::end(stack, machine) {
-                    return error;
-                }
-                format!("{why}. The app is as it was before.")
-            }
+            Ok(()) => format!("{why}. The app is as it was before."),
             Err(second) => format!(
                 "{why}; then the app did not start again: {}. Its container still has the data: do not remove it. \
                  The same command tries again.",
@@ -222,9 +227,9 @@ fn app_of(stack: &Stack, machine: &dyn Machine) -> Result<Option<Container>, Str
         .find(|one| one.service == APP && !one.name.contains("-app-run-")))
 }
 
-fn asked(machine: &dyn Machine, args: &[&str]) -> Result<String, String> {
+fn asked(machine: &dyn Machine, args: &[&str], limit: Duration) -> Result<String, String> {
     let output = machine
-        .run("docker", args, QUICK)
+        .run("docker", args, limit)
         .map_err(|error| error.to_string())?;
     if output.success {
         Ok(output.stdout)
@@ -238,7 +243,7 @@ fn within(path: &str, folder: &str) -> bool {
     Path::new(path).starts_with(folder)
 }
 
-/// Whether a volume that is not the app's own stands at or below this folder, as `VOLUME` in a Dockerfile makes one.
+/// Whether a volume that is not the app's own stands at, below or above this folder, as `VOLUME` in a Dockerfile makes one.
 fn has_other_volume(
     machine: &dyn Machine,
     app: &Container,
@@ -247,9 +252,9 @@ fn has_other_volume(
 ) -> Result<bool, String> {
     let format = "{{range .Mounts}}{{println .Destination}}{{end}}";
     let args = ["container", "inspect", "--format", format, &app.name];
-    Ok(asked(machine, &args)?
-        .lines()
-        .any(|place| within(place, folder.as_str()) && place != own.as_str()))
+    Ok(asked(machine, &args, QUICK)?.lines().any(|place| {
+        place != own.as_str() && (within(place, folder.as_str()) || within(folder.as_str(), place))
+    }))
 }
 
 /// Places in a container that hold nothing of value, or that Docker itself writes.
@@ -270,16 +275,17 @@ const PASSING: [&str; 11] = [
 /// What the app wrote in the files of its container, which go with it. A folder is left out when something in it is
 /// named.
 fn written(machine: &dyn Machine, app: &Container) -> Result<Vec<String>, String> {
-    let changes = asked(machine, &["container", "diff", &app.name])?;
+    let changes = asked(machine, &["container", "diff", &app.name], MANY_FILES)?;
     let mut paths: Vec<&str> = changes
         .lines()
         .filter_map(|line| line.strip_prefix("A ").or_else(|| line.strip_prefix("C ")))
         .collect();
     paths.sort_unstable();
+    // The paths are in order, so what is below a folder begins where the folder with its `/` would stand.
     let folder = |path: &str| {
-        paths
-            .iter()
-            .any(|other| *other != path && within(other, path))
+        let below = format!("{path}/");
+        let at = paths.partition_point(|other| *other < below.as_str());
+        paths.get(at).is_some_and(|other| other.starts_with(&below))
     };
     Ok(paths
         .iter()
@@ -743,8 +749,10 @@ mod tests {
         );
         // What is beside the volume would go with the container.
         machine.mounts.set("/store\n/volume\n");
-        let error = machine.set(&data("/volume")).unwrap_err();
-        assert!(error.to_string().contains("would be lost"), "{error}");
+        for folder in ["/volume", "/volume/below"] {
+            let error = machine.set(&data(folder)).unwrap_err();
+            assert!(error.to_string().contains("would be lost"), "{error}");
+        }
         machine.wrote.set("C /new\nA /new/notes\n");
         let before = machine.files();
         let error = machine.set(&data("/new")).unwrap_err();

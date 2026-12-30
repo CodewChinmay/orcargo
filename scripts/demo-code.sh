@@ -167,6 +167,9 @@ inside 'echo first >/data/notes; chown 1000:1000 /data/notes; chmod 600 /data/no
 
 say "a data folder that the app does not have"
 orcargo 2 build blog "$work/code" --data /nowhere
+said "will be LOST"
+said "/data/notes"
+orcargo 2 build blog "$work/code" --data /nowhere --yes
 said "has no folder /nowhere"
 expect "version served" one "$(page)"
 expect "the notes" first "$(inside 'cat /data/notes')"
