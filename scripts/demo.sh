@@ -223,8 +223,8 @@ expect "migrations" "$applied" "$(migrations)"
 
 say "putting the data back to a backup of the same version"
 orcargo 0 backup
-chosen=$(ls backups/manual-*.sql | tail -n 1)
-chosen=${chosen#backups/}
+chosen=$(./backups.sh | sort -n | tail -n 1)
+chosen=${chosen#* }
 note fifth
 orcargo 0 backups
 said "$chosen"

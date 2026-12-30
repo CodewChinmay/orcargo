@@ -247,6 +247,8 @@ afterEach(() => {
   history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  // A test that fails must not leave the next one with its hidden tab.
+  vi.restoreAllMocks();
 });
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -720,6 +722,8 @@ describe("the menu and the roles", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await signedIn("operator", "#/stacks/3");
     await screen.findByText("shop-app-1");
+    // The last of the first questions: it is asked once the history is there.
+    await waitFor(() => expect(sent("GET stacks/3/restore-points")).toHaveLength(1));
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const before = asked.length;
     await act(() => vi.advanceTimersByTimeAsync(90_000));
