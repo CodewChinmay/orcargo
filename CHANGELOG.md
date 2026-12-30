@@ -5,11 +5,29 @@ break something, and says so here.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-30
+
+Your backups on another machine, sealed.
+
+**Before you upgrade:**
+
+- Nothing breaks. Orcargo 0.14.0 and older refuse a settings file with `backup.copy`, so a server needs this version first. `deploy`
+  brings it along with `--program <file>`.
+- `history --json` has the new field `copies`; no field went away. The database of the data folder and the API did not change.
+
+**New:**
+
 - `orcargo copies` sends every good backup to S3 storage, sealed with a passphrase, and brings it back. It works for catalogue apps, and with
-  `backup.copy` for your own stacks. Orcargo never removes a copy, so the key on the server needs no right to delete one. `status` and the
-  alerts say when a copy failed or is missing. See [copies of backups in S3](https://github.com/faridlab/orcargo/blob/main/docs/guide/copies.md).
-  Orcargo 0.14.0 and older refuse a settings file with `backup.copy`, so a server needs this version first.
-- `history --json` has `copies`; no field went away.
+  `backup.copy` for your own stacks. `status` and the alerts say when a copy failed or is missing.
+  See [copies of backups in S3](https://github.com/faridlab/orcargo/blob/v0.15.0/docs/guide/copies.md).
+- Orcargo never removes a copy, so the key on the server needs no right to delete one. The storage grows until you tidy it from another
+  computer; the guide says how.
+
+**Not in it yet:** the backup of the panel itself is not sent, and the storage is set up in the terminal, not on the page. It was tried with
+a storage server of our own, not with Amazon S3.
+
+**Better:**
+
 - The install script gives up a download where nothing arrives for 20 seconds, and says so. It waited without end before.
 
 ## [0.14.0] - 2026-12-30
