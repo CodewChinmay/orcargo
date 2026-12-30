@@ -233,11 +233,12 @@ This finished the copies before the builds, which moved to 0.17.0.
 
 ## 0.17.0: your code, built
 
-- [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
+- [x] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
   on a small machine; a newer request takes the place of one that waits. `build`
   *Proof:* a build that takes all memory is stopped, and the apps that run go on.
 - [ ] **6.2** Build an app from a folder you send: `orcargo create blog .`, or a zip file in the browser. What `.gitignore`
   names and `.env` files are not sent. `build`
+  *Done: the folder, on the machine of the panel. Missing: the zip file in the browser.*
 - [ ] **6.3** Code from any Git server, with a deploy key or a token that may only read. Fetching runs in a small container,
   and the secret is never an argument of a program. `build`
   *Proof:* the token is in no job file, no log and no list of processes.

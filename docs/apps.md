@@ -1,6 +1,6 @@
 # Apps made by Orcargo
 
-The image, Compose and catalogue sources make the same kind of stack. The panel seals the
+The image, code, Compose and catalogue sources make the same kind of stack. The panel seals the
 generated documents in its store and writes `compose.yaml`, `.env` and `orcargo.yaml` in a private
 folder under its data folder. The folder receives a fresh name, independent of the name shown in
 the list. The stack appears in the list and activity once the three files have been written.
@@ -34,9 +34,54 @@ earlier tag again. Three things to know:
   image, so no update or going back is offered for it. To move on, make a new app from another
   reference.
 
+## Start from code in a folder
+
+On the machine of the panel, with a `Dockerfile` in the folder of your app:
+
+```sh
+orcargo create blog .
+```
+
+Orcargo makes the app, builds its image here and starts it. It is on the list from the first moment, so when the build fails its output stays
+on the page of the app, and `orcargo build blog .` tries again. Give it an address as any other app; the port is the one your program
+listens on.
+
+A new version later:
+
+```sh
+orcargo build blog .
+```
+
+This changes nothing that runs. It names the version, such as `20261230-143012` (the moment it was asked for, in UTC), and the
+`orcargo update` command that starts it. **Update** on the page takes the same version. Going back starts an earlier one, without a build.
+As for an app from an image, no backup is made: Orcargo does not know where your app keeps its data.
+
+**What goes into the build** is a copy of the folder, without:
+
+- what `.gitignore` names, there and in the folders below it, and in the folders above when they are in the same Git repository;
+- the `.git` folder;
+- every `.env` file, `.envrc` and `.env.*`, except `.env.example` and `.env.sample`. The output names them. An image keeps what is copied into
+  it, so give the app its settings [as variables](#set-app-variables).
+
+A secret in a file with another name is not recognised: name it in `.gitignore`. `.dockerignore` works too. A folder of more than 1 GB is refused.
+
+**What a build may use:**
+
+- **Memory:** half of the machine, or what you give with `--memory 2GB`. It counts for all steps together. A build that needs more is stopped,
+  and the apps that run go on.
+- **Time:** 30 minutes.
+- **One build at a time** on a machine. Another one waits, and of two that wait for the same app only the newest is built.
+
+Builds run in a container of their own, `buildx_buildkit_orcargo-build0`, with BuildKit from Docker Hub. It is privileged, because it
+makes containers itself, so **build only code that you trust**. It runs only during a build. It needs the buildx plugin of Docker
+(`docker buildx version`; the package is `docker-buildx-plugin`).
+
+Nothing removes the images of older versions or what the builder keeps to be faster next time. `orcargo disk` shows the images. `docker buildx prune
+--builder orcargo-build` empties what the builder keeps, and `docker buildx rm orcargo-build` removes it; the next build makes it again.
+
 ## After a restart of the machine
 
-The app of an image and of the catalogue has `restart: unless-stopped`. Docker starts it again
+The app of an image, of code and of the catalogue has `restart: unless-stopped`. Docker starts it again
 after the machine or Docker restarts, and also when the app ends by itself. An app that you, an
 update or a backup stopped stays stopped. A new version that ends as soon as it starts is started
 again and again by Docker until you go back or stop it; the update reports that it did not become
@@ -71,7 +116,7 @@ Once registered, open the app in the panel and choose **Start**, or run `docker 
 in its folder.
 
 Use the adoption flow for projects that use includes, separate env or configuration files,
-or local builds.
+or build images from a Compose file.
 
 ## Start from the catalogue
 
@@ -156,7 +201,7 @@ On a managed app, an owner can add, replace or remove variables. The panel shows
 and marks the secret ones. It saves the value to the app's private `.env` and seals it in the
 store. The activity records the variable name. Start or update the app to apply the change.
 
-An image app passes these variables to its service. In an imported Compose file, reference
+An app of an image or of code passes these variables to its service. In an imported Compose file, reference
 them for interpolation or give a service `env_file: .env`. Keep ordinary Compose variable
 precedence in mind when setting variables in the host shell.
 

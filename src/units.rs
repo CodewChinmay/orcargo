@@ -37,6 +37,18 @@ const TIME_UNITS: [(&str, u64); 4] = [("s", 1), ("m", 60), ("h", 3_600), ("d", 8
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Bytes(pub u64);
 
+impl Bytes {
+    /// The size as people read it, where less than a megabyte is worth telling.
+    #[must_use]
+    pub fn with_kilobytes(self) -> String {
+        if self.0 < 1_000_000 {
+            format!("{} KB", self.0.div_ceil(1000))
+        } else {
+            self.to_string()
+        }
+    }
+}
+
 impl std::str::FromStr for Bytes {
     type Err = UnitError;
 

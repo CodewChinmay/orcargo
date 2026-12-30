@@ -836,9 +836,7 @@ pub fn work(
     Ok(())
 }
 
-/// Deploys from a terminal, and writes it down as a change of the stack, so a page shows it too. The
-/// terminal alone answers its question. A file that cannot be written is said once in the terminal and
-/// stops nothing. `deploy` gets the number of the change, when it has one, and the person to follow.
+/// Deploys from a terminal, as [`in_terminal`].
 ///
 /// # Errors
 /// Those of `deploy`.
@@ -849,26 +847,49 @@ pub fn deploy_in_terminal<E: Display>(
     version: &Version,
     deploy: impl FnOnce(Option<u64>, &mut dyn Person) -> Result<(), E>,
 ) -> Result<(), E> {
+    in_terminal(stack, machine, person, &deployment(version), deploy)
+}
+
+/// Builds a version from a terminal, as [`in_terminal`].
+///
+/// # Errors
+/// Those of `build`.
+pub fn build_in_terminal<E: Display>(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+    build: impl FnOnce(&mut dyn Person) -> Result<(), E>,
+) -> Result<(), E> {
+    let title = format!("Build {version}");
+    in_terminal(stack, machine, person, &title, |_, person| build(person))
+}
+
+/// Does something in a terminal, and writes it down as a change of the stack, so a page shows it too. The
+/// terminal alone answers its question. A file that cannot be written is said once in the terminal and
+/// stops nothing. `act` gets the number of the change, when it has one, and the person to follow.
+fn in_terminal<E: Display>(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    title: &str,
+    act: impl FnOnce(Option<u64>, &mut dyn Person) -> Result<(), E>,
+) -> Result<(), E> {
     let jobs = Jobs::of(stack);
     let by = person.asker();
     let begun = lock::make_folder(stack)
         .map_err(|error| error.to_string())
         .and_then(|()| {
-            jobs.begin(
-                &deployment(version),
-                machine.now(),
-                by.as_ref(),
-                Origin::Terminal,
-            )
-            .map_err(|error| error.to_string())
+            jobs.begin(title, machine.now(), by.as_ref(), Origin::Terminal)
+                .map_err(|error| error.to_string())
         });
     let (number, file) = match begun {
         Ok(begun) => begun,
         Err(error) => {
             person.show(&format!(
-                "The panel will not show this deployment, as it cannot be written down: {error}"
+                "The panel will not show this change, as it cannot be written down: {error}"
             ));
-            return deploy(None, person);
+            return act(None, person);
         }
     };
     let mut both = InTerminal {
@@ -876,7 +897,7 @@ pub fn deploy_in_terminal<E: Display>(
         recorder: Recorder::new(jobs, machine, number, &file, by),
         told: false,
     };
-    let result = deploy(Some(number), &mut both);
+    let result = act(Some(number), &mut both);
     both.record(|recorder| {
         recorder.write(&Event::Ended {
             time: machine.now(),
@@ -886,7 +907,7 @@ pub fn deploy_in_terminal<E: Display>(
     result
 }
 
-/// The person at a terminal, whose deployment is written down as well.
+/// The person at a terminal, whose change is written down as well.
 struct InTerminal<'a> {
     terminal: &'a mut dyn Person,
     recorder: Recorder<'a>,
@@ -899,9 +920,8 @@ impl InTerminal<'_> {
         write(&mut self.recorder);
         if self.recorder.incomplete && !self.told {
             self.told = true;
-            self.terminal.show(
-                "The panel may show this deployment only in part: its file cannot be written.",
-            );
+            self.terminal
+                .show("The panel may show this change only in part: its file cannot be written.");
         }
     }
 }
@@ -914,6 +934,14 @@ impl Person for InTerminal<'_> {
     fn show(&mut self, line: &str) {
         self.terminal.show(line);
         self.record(|recorder| recorder.show(line));
+    }
+
+    fn changes(&mut self) {
+        self.terminal.changes();
+    }
+
+    fn stopped(&mut self) -> bool {
+        self.terminal.stopped()
     }
 
     fn agrees(&mut self, question: &str) -> bool {

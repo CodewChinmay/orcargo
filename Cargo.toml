@@ -45,6 +45,9 @@ serde = { version = "1", features = ["derive"] }
 serde-saphyr = "3.1"
 serde_json = "1"
 thiserror = "2"
+# What `.gitignore` names, as Git reads it, in the folder of an app that is built. From the authors of ripgrep; a
+# server need not have Git for it.
+ignore = "0.4"
 # How many columns of a terminal a character takes, so that reports fit it. Already built for the
 # messages about the settings file.
 unicode-width = "0.2"
