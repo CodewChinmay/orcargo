@@ -373,6 +373,18 @@ fn a_missing_named_file_does_not_fall_back_to_a_standard_one() {
 }
 
 #[test]
+fn a_path_in_place_of_a_file_name_is_refused_with_what_to_give() {
+    let folder = Folder::with(&["compose.yaml"]);
+    let error =
+        init::run_with_file(Path::new(FOLDER), Some("./compose.yaml"), &folder).unwrap_err();
+    assert!(
+        error.to_string().contains("only the name of a file"),
+        "{error}"
+    );
+    assert!(folder.settings().is_none());
+}
+
+#[test]
 fn an_env_file_that_is_not_there_yet_is_named_and_said() {
     let folder = Folder::with(&["compose.yaml", ".env.sample"]);
     let written = folder.run_init().unwrap();

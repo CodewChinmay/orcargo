@@ -45,7 +45,7 @@ pub enum InitError {
     )]
     NoComposeFile(PathBuf),
     /// The requested file is not in the folder.
-    #[error("no file named {file} in {folder}")]
+    #[error("no file named {file} in {folder}; give only the name of a file in that folder, without a path")]
     MissingComposeFile {
         /// The file name given to `--compose-file`.
         file: String,
