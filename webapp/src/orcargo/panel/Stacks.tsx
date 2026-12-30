@@ -807,7 +807,7 @@ export function StackPage({
         />
       )}
       {app && stack.from_code ? (
-        <Code key={`code/${stack.number}`} stack={stack} changes={changes} />
+        <Code key={`code/${stack.number}`} stack={stack} changes={changes} change={route.change} />
       ) : null}
       {app ? <Variables key={stack.number} number={stack.number} /> : null}
       {stack && atLeast(me.role, "admin") ? (

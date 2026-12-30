@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::{backup, version, Change, History, Kind, Machine, Person, Stack, UpdateError};
-use crate::code_app::{DataFolder, Entries};
+use crate::code_app::{DataFolder, Entries, EntryError};
 use crate::compose::Container;
 use crate::history::{self, Attempt};
 use crate::probe::{self, message_of};
@@ -338,8 +338,14 @@ pub fn entries(stack: &Stack, machine: &dyn Machine) -> Result<Entries, UpdateEr
     Ok(Entries::read(&files.compose, &files.settings)?)
 }
 
+/// The answers that a move of the data was bringing when it was cut off.
+pub(crate) fn moving_to(stack: &Stack, machine: &dyn Machine) -> Option<Entries> {
+    let begun: Move = serde_json::from_str(&machine.read(&mark(stack)).ok()?).ok()?;
+    Entries::read(&begun.new.compose, &begun.new.settings).ok()
+}
+
 /// Gives an app from code these answers. The lock of the stack must be held. Answers with the new settings, or with
-/// nothing when it had these already.
+/// nothing when it had these already. With `was`, only when the app still says that.
 ///
 /// # Errors
 /// Why nothing was changed, or what failed and how things stand.
@@ -348,6 +354,7 @@ pub fn set_entries(
     machine: &dyn Machine,
     person: &mut dyn Person,
     new: &Entries,
+    was: Option<&Entries>,
 ) -> Result<Option<Stack>, UpdateError> {
     if crate::act::removal_started(stack, machine) {
         return Err(UpdateError::Removing);
@@ -358,6 +365,9 @@ pub fn set_entries(
     let now = Entries::read(&old.compose, &old.settings)?;
     if now == *new {
         return Ok(None);
+    }
+    if was.is_some_and(|was| *was != now) {
+        return Err(EntryError::Meanwhile.into());
     }
     let files = Files {
         compose: new.compose(),
@@ -600,7 +610,7 @@ mod tests {
         }
 
         fn set(&self, new: &Entries) -> Result<Option<Stack>, UpdateError> {
-            set_entries(&self.stack(), self, &mut Quiet, new)
+            set_entries(&self.stack(), self, &mut Quiet, new, None)
         }
 
         fn did(&self) -> String {
@@ -761,6 +771,40 @@ mod tests {
         assert_eq!(machine.files(), before);
         let error = machine.set(&Entries::default()).unwrap_err();
         assert!(error.to_string().contains("not taken away"), "{error}");
+    }
+
+    #[test]
+    fn what_somebody_else_said_meanwhile_is_not_written_over() {
+        let machine = Pretend::new("meanwhile");
+        let with = |health: &str| Entries {
+            health: Some(health.to_owned().try_into().unwrap()),
+            ..Entries::default()
+        };
+        machine.set(&with("3000/")).unwrap();
+        let before = machine.files();
+        let set = |new: &Entries, was: &Entries| {
+            set_entries(&machine.stack(), &machine, &mut Quiet, new, Some(was))
+        };
+        let error = set(&with("4000/"), &Entries::default()).unwrap_err();
+        assert!(error.to_string().contains("changed meanwhile"), "{error}");
+        assert_eq!(machine.files(), before);
+        // Sent twice, such as after a move that was cut off: it is what the app says already.
+        assert!(set(&with("3000/"), &Entries::default()).unwrap().is_none());
+        set(&with("4000/"), &with("3000/")).unwrap().unwrap();
+    }
+
+    #[test]
+    fn a_build_that_is_done_starts_by_what_the_app_says_then() {
+        let machine = Pretend::new("built");
+        machine.state.set(None);
+        // What the build began with had no steps for a first start; the files have them by now.
+        let mut began = machine.stack();
+        began.settings.install.clear();
+        let version = "1".parse().unwrap();
+        let old = crate::build::start(&began, &machine, &mut Quiet, &version).unwrap_err();
+        assert!(matches!(old, UpdateError::NoInstall), "{old}");
+        let new = crate::job::start_built(&began, &machine, &mut Quiet, &version).unwrap_err();
+        assert_eq!(new, UpdateError::NotReady.to_string());
     }
 
     #[test]

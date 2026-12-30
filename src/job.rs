@@ -46,6 +46,8 @@ const INTERRUPTED: &str = "it stopped in the middle; look at the state of the st
 const DEPLOY: &str = "Deploy ";
 /// How the title of a build begins; its version follows.
 const BUILD: &str = "Build ";
+/// The title of setting what an app from code says about itself.
+const ENTRIES: &str = "Set data folder, command and health page";
 /// What is shown when an app from code said something new about itself, and when it did not.
 const KEEPS_THEM: &str = "The app keeps these answers from now on.";
 const HAD_THEM: &str = "The app had these answers already.";
@@ -90,6 +92,8 @@ pub enum ChangeOrder {
     Entries {
         /// All of it, as it is from now on.
         entries: Entries,
+        /// What the page showed before. When it is something else by now, nothing is written over.
+        was: Entries,
     },
     /// `orcargo update`.
     Update {
@@ -209,9 +213,7 @@ impl Order {
             Self::Act(Action::StartAll) => "Start everything".to_owned(),
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
             Self::Change(ChangeOrder::Build { version, .. }) => format!("{BUILD}{version}"),
-            Self::Change(ChangeOrder::Entries { .. }) => {
-                "Set data folder, command and health page".to_owned()
-            }
+            Self::Change(ChangeOrder::Entries { .. }) => ENTRIES.to_owned(),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Deploy { version, .. }) => deployment(version),
             Self::Change(ChangeOrder::Rollback {
@@ -262,8 +264,8 @@ impl Order {
             Self::Change(ChangeOrder::Build { version, .. }) => {
                 start_built(stack, machine, person, version)
             }
-            Self::Change(ChangeOrder::Entries { entries }) => {
-                let changed = update::set_entries(stack, machine, person, entries)
+            Self::Change(ChangeOrder::Entries { entries, was }) => {
+                let changed = update::set_entries(stack, machine, person, entries, Some(was))
                     .map_err(|error| error.to_string())?;
                 person.show(changed.map_or(HAD_THEM, |_| KEEPS_THEM));
                 Ok(())
@@ -375,7 +377,7 @@ fn built(
 }
 
 /// Starts the version that was built, under the lock.
-fn start_built(
+pub(crate) fn start_built(
     stack: &Stack,
     machine: &dyn Machine,
     person: &mut dyn Person,
@@ -540,6 +542,12 @@ impl Job {
     #[must_use]
     pub fn is_build(&self) -> bool {
         self.title.starts_with(BUILD)
+    }
+
+    /// Whether it sets what an app from code says about itself. It can lose files, so only an owner answers it.
+    #[must_use]
+    pub fn is_entries(&self) -> bool {
+        self.title == ENTRIES
     }
 
     /// The version that it deploys to a server.

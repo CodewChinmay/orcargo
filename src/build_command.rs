@@ -178,7 +178,7 @@ impl Code {
         }
         let _lock = lock::change(stack)?;
         let entries = self.entries(update::entries(stack, &machine)?)?;
-        let changed = update::set_entries(stack, &machine, terminal, &entries)?;
+        let changed = update::set_entries(stack, &machine, terminal, &entries, None)?;
         if changed.is_some() {
             terminal.show("The app keeps these answers from now on.");
         }

@@ -284,7 +284,8 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
     let blog = page.of("POST apps/code", "apps/code", &ann, &code);
     let path = format!("stacks/{}/entries", blog["number"]);
     page.of("GET stacks/<id>/entries", &path, &ann, &Value::Null);
-    page.of("POST stacks/<id>/entries", &path, &ann, &entries);
+    let edit = json!({ "entries": entries, "was": entries });
+    page.of("POST stacks/<id>/entries", &path, &ann, &edit);
     page.git(&ann);
     let path = format!("stacks/{}/variables", app["number"]);
     page.of(

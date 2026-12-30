@@ -565,9 +565,10 @@ impl<M: Machine + Sync> Panel<M> {
         machine: &dyn Machine,
         who: &Asker,
         entries: Entries,
+        was: Entries,
     ) -> Result<u64, Refusal> {
         lock::make_folder(stack).map_err(|error| failed(error.to_string()))?;
-        let order = Order::Change(job::ChangeOrder::Entries { entries });
+        let order = Order::Change(job::ChangeOrder::Entries { entries, was });
         begin_order(&Jobs::of(stack), stack, machine, &self.launch, who, &order)
     }
 
@@ -661,7 +662,7 @@ impl<M: Machine + Sync> Panel<M> {
                     .map_err(unreadable)?,
             ),
             ("POST", "act") => ready.begin(&self.launch, &ask.caller.asker, ask.body),
-            ("POST", "reply") => ready.reply(&ask.caller.asker, ask.body),
+            ("POST", "reply") => ready.reply(ask.caller, ask.body),
             _ => Err(unknown()),
         }
     }
@@ -1150,7 +1151,7 @@ impl<M: Machine + Sync> Ready<M> {
         text_of(&json!({ "id": id }))
     }
 
-    fn reply(&self, asker: &Asker, body: &str) -> Answer {
+    fn reply(&self, caller: &Caller, body: &str) -> Answer {
         let reply: Reply =
             object(body).ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "this is not an answer"))?;
         let job = self.jobs().read(reply.job).map_err(unreadable_or_unknown)?;
@@ -1158,7 +1159,13 @@ impl<M: Machine + Sync> Ready<M> {
         if !job.is_of_stack() {
             return Err(unknown());
         }
-        self.answer_job(asker, &reply)
+        if job.is_entries() && caller.role < Role::Owner {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "only an owner answers this question, as files of the app can be lost",
+            ));
+        }
+        self.answer_job(&caller.asker, &reply)
     }
 
     fn answer_job(&self, asker: &Asker, reply: &Reply) -> Answer {

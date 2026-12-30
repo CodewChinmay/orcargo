@@ -1914,7 +1914,7 @@ describe("an app from code", () => {
     server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
     server["GET stacks/3/variables"] = [];
     server["GET stacks/3/git"] = { git: null };
-    server["GET stacks/3/entries"] = { data: null, before: null, health: null };
+    server["GET stacks/3/entries"] = { data: null, before: null, health: null, moving: null };
     server["POST stacks/3/entries"] = refused(400, "give the data folder as a full path");
     await signedIn("owner", "#/stacks/3");
     await screen.findByText("Not set: no backup is made");
@@ -1922,7 +1922,7 @@ describe("an app from code", () => {
     expect(dialog().getByText(/without a backup/)).toBeTruthy();
     fireEvent.click(dialog().getByRole("button", { name: "Close" }));
     click("Make new versions safe…");
-    expect(dialog().getByText(/Nothing that runs stops now/)).toBeTruthy();
+    await screen.findByText(/Nothing that runs stops now/);
     type("Data folder (optional)", "data", dialog());
     expect(dialog().getByText(/The app stops while its data moves/)).toBeTruthy();
     submit("Save");
@@ -1931,10 +1931,58 @@ describe("an app from code", () => {
     type("Data folder (optional)", "/data", dialog());
     submit("Save");
     await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/5"));
+    const none = { data: null, before: null, health: null };
     expect(sent("POST stacks/3/entries")[1]?.body).toEqual({
-      data: "/data",
-      before: null,
-      health: null,
+      entries: { ...none, data: "/data" },
+      was: none,
+    });
+  });
+
+  it("shows what was saved also when the change ended before anybody looked", async () => {
+    const now = { data: "/data", before: null, health: null, moving: null };
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: null };
+    server["GET stacks/3/entries"] = now;
+    server["POST stacks/3/entries"] = () => {
+      server["GET stacks/3/entries"] = { ...now, before: "./migrate" };
+      server["GET stacks/3/job"] = {
+        id: 5,
+        title: "Set data folder, command and health page",
+        started: 1,
+        finished: 2,
+        running: false,
+        question: null,
+        lines: [],
+        next: 0,
+        problem: null,
+      };
+      return { id: 5 };
+    };
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click(await screen.findByRole("button", { name: "Change these…" }));
+    await screen.findByText(/Nothing that runs stops now/);
+    type("Command before a start (optional)", "./migrate", dialog());
+    submit("Save");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/5"));
+    await screen.findByText("./migrate");
+  });
+
+  it("finishes a move of its data that was cut off", async () => {
+    const none = { data: null, before: null, health: null };
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: null };
+    server["GET stacks/3/entries"] = { ...none, moving: { ...none, data: "/data" } };
+    server["POST stacks/3/entries"] = { id: 6 };
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click(await screen.findByRole("button", { name: "Finish the move…" }));
+    expect(screen.queryByRole("button", { name: "Make new versions safe…" })).toBeNull();
+    submit("Finish the move");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/6"));
+    expect(sent("POST stacks/3/entries")[0]?.body).toEqual({
+      entries: { ...none, data: "/data" },
+      was: none,
     });
   });
 
@@ -1942,10 +1990,12 @@ describe("an app from code", () => {
     server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
     server["GET stacks/3/variables"] = [];
     server["GET stacks/3/git"] = { git: null };
-    server["GET stacks/3/entries"] = { data: "/data", before: null, health: null };
+    server["GET stacks/3/entries"] = { data: "/data", before: null, health: null, moving: null };
     await signedIn("owner", "#/stacks/3");
     fireEvent.click(await screen.findByRole("button", { name: "Change these…" }));
-    expect(dialog().getByLabelText<HTMLInputElement>(/^Data folder/).required).toBe(true);
+    await waitFor(() =>
+      expect(dialog().getByLabelText<HTMLInputElement>(/^Data folder/).required).toBe(true),
+    );
     cleanup();
     server["GET stacks/3/entries"] = refused(409, "the Compose file was changed by hand");
     await signedIn("owner", "#/stacks/3");

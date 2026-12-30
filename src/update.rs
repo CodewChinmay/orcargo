@@ -33,7 +33,7 @@ mod entries;
 mod to_backup;
 
 pub use entries::{entries, set_entries};
-pub(crate) use entries::{moving, KEEPS_ITS_FOLDER};
+pub(crate) use entries::{moving, moving_to, KEEPS_ITS_FOLDER};
 pub use to_backup::{restore_to, Wish};
 
 /// A new version must stay good this long, so one that starts and then crashes does not pass.

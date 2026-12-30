@@ -24,6 +24,23 @@ pub(super) struct Answers {
     health: Option<String>,
 }
 
+/// What the page sends to change them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Edit {
+    entries: Answers,
+    /// What the page showed before, so that a change of somebody else is not written over.
+    was: Answers,
+}
+
+#[derive(Serialize)]
+struct Shown {
+    #[serde(flatten)]
+    now: Answers,
+    /// What a move of the data was bringing when it was cut off. Nothing starts the app until it is sent again.
+    moving: Option<Answers>,
+}
+
 impl TryFrom<Answers> for Entries {
     type Error = EntryError;
 
@@ -55,11 +72,15 @@ pub(super) fn given(answers: Option<Answers>) -> Result<Entries, Refusal> {
 }
 
 fn unread(error: &UpdateError) -> Refusal {
-    let status = match error {
-        UpdateError::Entries(_) => StatusCode::CONFLICT,
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    };
-    refuse(status, error.to_string())
+    if matches!(error, UpdateError::Entries(_)) {
+        return refuse(StatusCode::CONFLICT, error.to_string());
+    }
+    // Names files of this machine.
+    eprintln!("orcargo: {error}");
+    refuse(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "the files of this app cannot be read; the log of the panel says why",
+    )
 }
 
 impl Accounts {
@@ -67,9 +88,12 @@ impl Accounts {
     pub(super) fn entries(&self, request: &Request<'_>, number: Number) -> Answer {
         nothing(request.body)?;
         let stack = self.app_of_code(number)?;
-        let now =
-            update::entries(&stack, self.messenger.as_ref()).map_err(|error| unread(&error))?;
-        text(&Answers::from(now))
+        let machine = self.messenger.as_ref();
+        let now = update::entries(&stack, machine).map_err(|error| unread(&error))?;
+        text(&Shown {
+            now: now.into(),
+            moving: update::moving_to(&stack, machine).map(Into::into),
+        })
     }
 
     /// Begins to change that. It can move the data of the app, so it is a change as any other.
@@ -88,15 +112,19 @@ impl Accounts {
             }
             Ok(actor)
         })?;
-        let entries = given(Some(read(request.body)?))?;
+        let Edit { entries, was } = read(request.body)?;
+        let (entries, was) = (given(Some(entries))?, given(Some(was))?);
         let stack = self.app_of_code(number)?;
         let machine = self.messenger.as_ref();
         // Said before anything is written down. The change decides it again under the lock.
         let now = update::entries(&stack, machine).map_err(|error| unread(&error))?;
+        if now != was {
+            return Err(unread(&EntryError::Meanwhile.into()));
+        }
         if now.data.is_some() && entries.data.is_none() {
             return Err(bad(&update::KEEPS_ITS_FOLDER));
         }
-        let id = panel.set_entries(&stack, machine, &actor, entries)?;
+        let id = panel.set_entries(&stack, machine, &actor, entries, was)?;
         text(&serde_json::json!({ "id": id }))
     }
 }

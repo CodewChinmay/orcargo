@@ -436,7 +436,7 @@ A request that says it is larger is closed without an answer, as every request t
 A confirmed owner makes an app of the code that was sent, which needs a `Dockerfile`. It is built and started in a change of its own: `id` is
 its number, for `GET stacks/<number>/job`. `410` when the file is not here any more: send it again. A name that is refused does not use the file up.
 
-`entries` can be left out. It says what makes a new version safe, with the fields of [`POST stacks/<id>/entries`](#post-stacksidentries).
+`entries` can be left out. It says what makes a new version safe, with the `entries` of [`POST stacks/<id>/entries`](#post-stacksidentries).
 
 ```json request
 {"name":"blog","upload":"0123456789abcdef0123456789abcdef"}
@@ -468,23 +468,25 @@ Without `upload`, so with `{}`, the newest commit of the Git server of the app i
 ### `GET stacks/<id>/entries`
 
 What an app from code says about itself, for an owner; `null` is not said. `409` for an app that was not made from code, and for one whose
-`orcargo.yaml` or `compose.yaml` was changed by hand.
+`orcargo.yaml` or `compose.yaml` was changed by hand. `moving` is `null`, or the three answers that a move of the data was bringing when it was
+cut off. Nothing starts the app then until they are sent again.
 
 ```json answer
-{"data":"/data","before":"./migrate","health":"3000/health"}
+{"data":"/data","before":"./migrate","health":"3000/health","moving":null}
 ```
 
 ### `POST stacks/<id>/entries`
 
 A confirmed owner sets all three; one that is `null` or left out is taken away. `data` is the folder in the container that holds the data, `before`
-a command that runs in the new version before it starts, and `health` the port and path of a page that answers while the app works. `400` when
-one of them cannot be used, and when a data folder would be taken away: it can only become another one.
+a command that runs in the new version before it starts, and `health` the port and path of a page that answers while the app works. `was` is what
+`GET` answered: when the app says something else by now, the answer is `409` and nothing is written over. `400` when one of them cannot be used, and
+when a data folder would be taken away: it can only become another one.
 
 The answer is the number of a change, because a new data folder moves the data of the app into a volume: the app stops for it. The change asks
-before files outside that folder go. See [what makes a new version safe](apps.md#start-from-code-in-a-folder).
+before files outside that folder go, and only an owner can answer that. See [what makes a new version safe](apps.md#start-from-code-in-a-folder).
 
 ```json request
-{"data":"/data","before":"./migrate","health":"3000/health"}
+{"entries":{"data":"/data","before":"./migrate","health":"3000/health"},"was":{"data":null,"before":null,"health":null}}
 ```
 
 ```json answer

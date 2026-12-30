@@ -599,7 +599,7 @@ fn an_important_act_asks_for_the_password_again_after_10_minutes() {
         (
             "POST",
             format!("stacks/{stack}/entries"),
-            json!({ "data": "/data" }),
+            json!({ "entries": { "data": "/data" }, "was": {} }),
         ),
         (
             "POST",
