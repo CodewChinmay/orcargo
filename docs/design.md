@@ -218,12 +218,15 @@ how it is used; here is why it is so.
   so a build cannot replace an image of somebody else.
 - **The code is copied before the wait for another build,** so the version is the code of the moment it was asked for. The copy is private and
   removed after.
-- **A zip file goes to an address of its own, and is built by a second request.** Every other address takes a little JSON, and that limit stays.
-  This one lets in owners with a fresh password only, takes one file at a time, writes it to the disk as it comes and never holds it in memory. The
+- **A zip file goes to an address of its own, and is built by a second request.** Every other address takes a little JSON, and that limit
+  stays. This one lets in owners only, takes one file at a time, writes it to the disk as it comes and never holds it in memory. The
   second request names the file that was kept, so a name that is refused does not cost sending the file again. A file belongs to who sent
-  it, a newer one takes its place, and a start of the panel removes what waits.
-- **A zip file is unpacked as if a stranger made it.** The size is counted while it is unpacked, because what the file says about itself can be a
-  lie. A name or a link that leads outside is refused, and links are made last, so no file is written through one.
+  it, a newer one takes its place, and a start of the panel removes what waits. The password is asked for by the second request, which is
+  the one that runs something.
+- **A zip file is unpacked as if a stranger made it.** The size is counted while it is unpacked, because what the file says about itself can
+  be a lie. Folders count like files, because one short name can stand for hundreds. The files in its list are counted before the list is
+  read. A name that leads outside is refused, and links are made last, so no file is written through one. A `.gitignore` is read here and
+  not in the builder with its limit, so it may be no link and not be long.
 - **A version from the browser is started too,** after a question. In a terminal the next command does that; on the page there would only be one
   more button.
 - **Env files are left out by name and not by content.** A search for secrets would miss some and look like a promise.

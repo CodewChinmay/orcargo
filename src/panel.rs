@@ -496,7 +496,10 @@ impl<M: Machine + Sync> Panel<M> {
         nothing_runs(&jobs, &order)?;
         lock::make_folder(stack).map_err(|error| failed(error.to_string()))?;
         claim(&file)?;
-        begin_order(&jobs, stack, machine, &self.launch, who, &order)
+        begin_order(&jobs, stack, machine, &self.launch, who, &order).inspect_err(|_| {
+            // Nobody will build it. The reason that is told is why it did not begin.
+            drop(std::fs::remove_file(&file));
+        })
     }
 
     /// The same for an app that is there.

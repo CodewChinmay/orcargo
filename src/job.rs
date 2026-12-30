@@ -242,6 +242,7 @@ impl Order {
         let _lock = lock::change(stack).map_err(|error| error.to_string())?;
         match self {
             Self::Change(ChangeOrder::Build { version }) => {
+                build::still_wanted(stack, machine, version).map_err(|error| error.to_string())?;
                 build::start(stack, machine, person, version).map_err(|error| error.to_string())
             }
             Self::Act(action) => {

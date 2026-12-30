@@ -127,7 +127,10 @@ pub(crate) fn claim(data: &Path, person: i64, id: &str, to: &Path) -> Result<(),
     let from = place(data, person, id)?;
     // Holds the name, so that two builds of the same second do not take each other's file.
     File::create_new(to)?;
-    std::fs::rename(from, to)?;
+    std::fs::rename(from, to).inspect_err(|_| {
+        // Only the empty file from above. The error that is told is the first one.
+        drop(std::fs::remove_file(to));
+    })?;
     Ok(())
 }
 

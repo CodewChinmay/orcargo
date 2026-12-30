@@ -552,6 +552,11 @@ describe("a form of a link that was left before it was sent", () => {
     send("Save and sign in");
     await waitFor(() => expect(sent("POST link")).not.toHaveLength(0));
     expect(sessionStorage.length).toBe(0);
+    // It is tried again after a second. That must not reach the requests of the next test.
+    server["POST link"] = { token: "s2", device: "d2" };
+    await waitFor(() => expect(localStorage.getItem("orcargo.session")).toBe("s2"), {
+      timeout: 5_000,
+    });
   });
 });
 
@@ -730,7 +735,7 @@ describe("the menu and the roles", () => {
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const before = asked.length;
     await act(() => vi.advanceTimersByTimeAsync(90_000));
-    expect(asked).toHaveLength(before);
+    expect(asked.slice(before).map((one) => one.what)).toEqual([]);
     hidden.mockRestore();
   });
 

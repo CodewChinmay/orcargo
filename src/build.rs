@@ -242,6 +242,8 @@ impl Drop for Work {
 
 /// Where the copies of the code stand, by the version that they become.
 const WORK: &str = "build-";
+/// The file with the newest version of an app that a build was asked for.
+const NEXT: &str = "build.next";
 
 /// Where the zip file with the code of a version stands until it is built.
 pub(crate) fn zip_file(stack: &Stack, version: &Version) -> PathBuf {
@@ -318,6 +320,29 @@ pub(crate) fn start(
     }
 }
 
+/// Whether a newer build of the app was asked for. One from the future is of a clock that was wrong.
+fn newer(machine: &dyn Machine, next: &Path, ticket: &str) -> bool {
+    let now = version_at(machine.now()).map(|now| now.to_string());
+    std::fs::read_to_string(next)
+        .is_ok_and(|newest| *newest > *ticket && now.is_none_or(|now| newest <= now))
+}
+
+/// Whether this version is still the newest that was asked for, before it is started.
+///
+/// # Errors
+/// When a newer one was asked for while this one was built.
+pub(crate) fn still_wanted(
+    stack: &Stack,
+    machine: &dyn Machine,
+    version: &Version,
+) -> Result<(), BuildError> {
+    let next = history::folder(stack).join(NEXT);
+    if newer(machine, &next, &version.to_string()) {
+        return Err(BuildError::Superseded);
+    }
+    Ok(())
+}
+
 /// Waits until no other build runs on this machine. Of the builds of one app that wait, only the newest goes on.
 fn turn(
     machine: &dyn Machine,
@@ -332,7 +357,7 @@ fn turn(
     };
     let ticket = version.to_string();
     // A build that was asked for earlier can get here later, when it had more to copy.
-    if std::fs::read_to_string(next).is_ok_and(|newest| newest > ticket) {
+    if newer(machine, next, &ticket) {
         return Err(BuildError::Superseded);
     }
     std::fs::write(next, &ticket).map_err(wrong(next))?;
@@ -401,6 +426,8 @@ pub fn run(
     person: &mut dyn Person,
 ) -> Result<(), BuildError> {
     let not_code = || BuildError::NotCode(stack.name.clone());
+    // It goes away however this ends.
+    let _sent = matches!(code, Code::Zip).then(|| Sent(zip_file(stack, version)));
     let env = stack
         .settings
         .env_file
@@ -429,7 +456,7 @@ pub fn run(
             taken.left_out.join(", ")
         ));
     }
-    let _turn = turn(machine, data, &folder.join("build.next"), version, person)?;
+    let _turn = turn(machine, data, &folder.join(NEXT), version, person)?;
     tidy(&folder, version);
     let memory = memory(machine, wanted)?;
     prepare(machine, memory)?;
@@ -663,6 +690,28 @@ mod tests {
 
     fn version(text: &str) -> Version {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_version_is_not_started_after_a_newer_one_was_asked_for() {
+        let folder = Folder::new("wanted");
+        // Its clock says that it is the first second of 1970.
+        let machine = Pretend::new(&folder.0);
+        let wanted = |newest: &str| {
+            let stack = folder.stack();
+            std::fs::create_dir_all(history::folder(&stack)).unwrap();
+            std::fs::write(history::folder(&stack).join(NEXT), newest).unwrap();
+            still_wanted(&stack, &machine, &version("19691231-235900"))
+        };
+        assert!(wanted("19691231-235900").is_ok());
+        assert!(matches!(
+            wanted("19691231-235930"),
+            Err(BuildError::Superseded)
+        ));
+        assert!(
+            wanted("20300101-000000").is_ok(),
+            "the clock was wrong then"
+        );
     }
 
     #[test]

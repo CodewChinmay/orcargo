@@ -2,7 +2,7 @@
 //! fill the disk.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read as _};
+use std::io::{self, BufRead as _, BufReader, Read as _, Seek as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
@@ -12,8 +12,13 @@ use zip::ZipArchive;
 
 use crate::source::{DOCKERFILE, MOST};
 
-/// More files than this is nearly always a folder of packages.
+/// More files and folders than this is nearly always a folder of packages.
 const MOST_FILES: usize = 100_000;
+/// How each file begins in the list of a zip file.
+const FILE_IN_LIST: [u8; 4] = *b"PK\x01\x02";
+/// The rules of Git in a zip file, all together. They are read into memory.
+const MOST_RULES: u64 = 1_000_000;
+const RULES: &str = ".gitignore";
 /// The longest path that a link may lead to.
 const LONGEST_LINK: u64 = 4_096;
 /// What a Mac adds to every zip file.
@@ -29,8 +34,11 @@ pub enum UnzipError {
     #[error("the zip file is refused: `{0}` leads out of its folder")]
     Outside(String),
     /// Too many files.
-    #[error("the zip file is refused: it holds more than {MOST_FILES} files")]
+    #[error("the zip file is refused: it holds more than {MOST_FILES} files and folders")]
     TooMany,
+    /// Rules of Git that cannot be read safely.
+    #[error("the zip file is refused: `{0}` is a link, or the rules in such files are too long")]
+    Rules(String),
     /// Too much.
     #[error("the zip file is refused: it holds more than {MOST} when it is taken apart")]
     TooLarge,
@@ -57,11 +65,17 @@ fn at(path: &Path) -> impl FnOnce(io::Error) -> UnzipError + '_ {
 /// # Errors
 /// Why it cannot be used. What was written until then stays.
 pub fn open(zip: &Path, to: &Path) -> Result<PathBuf, UnzipError> {
-    let mut archive = ZipArchive::new(File::open(zip).map_err(at(zip))?)?;
-    if archive.len() > MOST_FILES {
+    let mut file = File::open(zip).map_err(at(zip))?;
+    if marks(&mut file).map_err(at(zip))? > MOST_FILES {
         return Err(UnzipError::TooMany);
     }
+    let mut archive = ZipArchive::new(file)?;
     let mut left = MOST.0;
+    let mut rules_left = MOST_RULES;
+    let mut places = Places {
+        top: to,
+        left: MOST_FILES,
+    };
     let mut links = Vec::new();
     for number in 0..archive.len() {
         let mut entry = archive.by_index(number)?;
@@ -74,11 +88,19 @@ pub fn open(zip: &Path, to: &Path) -> Result<PathBuf, UnzipError> {
         }
         let target = to.join(&place);
         if entry.is_dir() {
-            std::fs::create_dir_all(&target).map_err(at(&target))?;
+            places.folder(&target)?;
             continue;
         }
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(at(parent))?;
+            places.folder(parent)?;
+        }
+        places.one()?;
+        let are_rules = target
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case(RULES));
+        let refused = || UnzipError::Rules(place.display().to_string());
+        if are_rules && entry.is_symlink() {
+            return Err(refused());
         }
         if entry.is_symlink() {
             let mut leads = String::new();
@@ -100,12 +122,63 @@ pub fn open(zip: &Path, to: &Path) -> Result<PathBuf, UnzipError> {
         let mut limited = (&mut entry).take(left.saturating_add(1));
         let bytes = io::copy(&mut limited, &mut file).map_err(at(&target))?;
         left = left.checked_sub(bytes).ok_or(UnzipError::TooLarge)?;
+        if are_rules {
+            rules_left = rules_left.checked_sub(bytes).ok_or_else(refused)?;
+        }
     }
     // Last, when every folder is there: until now no name could go through a link.
     for (target, leads) in links {
         std::os::unix::fs::symlink(leads, &target).map_err(at(&target))?;
     }
     Ok(code_in(to))
+}
+
+/// How many files the lists in a zip file can name at most. What it says about their number can be a lie, and
+/// reading a list takes memory for each one.
+fn marks(file: &mut File) -> io::Result<usize> {
+    let mut reader = BufReader::with_capacity(1 << 16, &mut *file);
+    let mark = u32::from_be_bytes(FILE_IN_LIST);
+    let (mut last, mut found) = (0_u32, 0_usize);
+    loop {
+        let part = reader.fill_buf()?;
+        if part.is_empty() {
+            break;
+        }
+        for byte in part {
+            last = last << 8 | u32::from(*byte);
+            found = found.saturating_add(usize::from(last == mark));
+        }
+        let length = part.len();
+        reader.consume(length);
+    }
+    file.rewind()?;
+    Ok(found)
+}
+
+/// The files and folders that may still be made. A short name can stand for hundreds of folders.
+struct Places<'a> {
+    top: &'a Path,
+    left: usize,
+}
+
+impl Places<'_> {
+    fn one(&mut self) -> Result<(), UnzipError> {
+        self.left = self.left.checked_sub(1).ok_or(UnzipError::TooMany)?;
+        Ok(())
+    }
+
+    /// Makes a folder and those above it that are missing. No link is there yet.
+    fn folder(&mut self, path: &Path) -> Result<(), UnzipError> {
+        let missing: Vec<&Path> = path
+            .ancestors()
+            .take_while(|folder| *folder != self.top && !folder.is_dir())
+            .collect();
+        for folder in missing.into_iter().rev() {
+            self.one()?;
+            std::fs::create_dir(folder).map_err(at(folder))?;
+        }
+        Ok(())
+    }
 }
 
 /// The folder itself, or the only one in it.
@@ -234,6 +307,45 @@ pub(crate) mod tests {
         let bytes = zip.finish().unwrap().into_inner();
         assert!(bytes.len() < 10_000_000);
         assert!(matches!(folder.open(&bytes), Err(UnzipError::TooLarge)));
+    }
+
+    #[test]
+    fn folders_count_like_files() {
+        let folder = Folder::new("folders");
+        let deep = "a/".repeat(100);
+        let mut zip = ZipWriter::new(io::Cursor::new(Vec::new()));
+        for first in 0..=MOST_FILES / 100 {
+            zip.start_file(format!("{first}/{deep}b"), SimpleFileOptions::default())
+                .unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        assert!(matches!(folder.open(&bytes), Err(UnzipError::TooMany)));
+    }
+
+    #[test]
+    fn too_many_files_are_refused_before_their_list_is_read() {
+        let folder = Folder::new("many");
+        // Only the marks of a list, so reading it would fail in another way, or not at all.
+        let mut bytes = FILE_IN_LIST.repeat(MOST_FILES);
+        bytes.extend(zipped(&[("Dockerfile", "x")]));
+        assert!(matches!(folder.open(&bytes), Err(UnzipError::TooMany)));
+    }
+
+    #[test]
+    fn rules_of_git_are_a_small_file() {
+        let options = SimpleFileOptions::default();
+        for name in [".gitignore", "web/.GitIgnore"] {
+            let folder = Folder::new("rules-link");
+            let mut zip = ZipWriter::new(io::Cursor::new(Vec::new()));
+            zip.add_symlink(name, "/dev/zero", options).unwrap();
+            let bytes = zip.finish().unwrap().into_inner();
+            assert!(matches!(folder.open(&bytes), Err(UnzipError::Rules(_))));
+        }
+        // Together, as each one alone stays under the limit.
+        let folder = Folder::new("rules-long");
+        let half = "x".repeat(600_000);
+        let bytes = zipped(&[("a/.gitignore", &half), ("b/.gitignore", &half)]);
+        assert!(matches!(folder.open(&bytes), Err(UnzipError::Rules(_))));
     }
 
     #[test]
