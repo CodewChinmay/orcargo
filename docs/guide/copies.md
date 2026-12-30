@@ -37,6 +37,8 @@ Write no quotes: they would become a part of the value. Do not put this file int
         folder: backups          # what `command` writes into, and nothing else
 ```
 
+Orcargo older than 0.15.0 refuses a settings file with `backup.copy`.
+
 A catalogue app needs no setting: Orcargo knows its folder. Give it the file in the next step.
 
 **4. Make the repository and send the first copy:**

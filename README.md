@@ -93,7 +93,7 @@ brew install faridlab/tap/orcargo
 ```
 
 On a server, the script compares the checksum of the program and puts it in `/usr/local/bin`, or in `~/.local/bin` when you may not
-write there. `ORCARGO_VERSION=0.14.0` before `sh` takes that version.
+write there. `ORCARGO_VERSION=0.15.0` before `sh` takes that version.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/faridlab/orcargo/main/scripts/install.sh | sh

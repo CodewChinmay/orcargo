@@ -216,7 +216,16 @@ Two more points of the backup milestone came before the builds; the milestones a
   session is refused, and the app gets its data back from its own archive.
   *Missing:* a backup by itself from `serve`, removing older files, and one made on the page.
 
-## 0.15.0: your code, built
+## 0.15.0: backups on another machine
+
+The last point of the backup milestone came before the builds, which moved to 0.16.0.
+
+- [x] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
+  *Proof:* with a real S3 server and a key that may not delete, a panel and its app were deleted with everything. The panel came back from
+  its file, and the data of the app from the storage.
+  *Missing:* setting it up on the page, the backup of the panel itself, and a check of what the storage holds by itself.
+
+## 0.16.0: your code, built
 
 - [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
   on a small machine; a newer request takes the place of one that waits. `build`
@@ -238,13 +247,6 @@ Two more points of the backup milestone came before the builds; the milestones a
 - [ ] **6.9** Apps without a Dockerfile, for a few languages first. `build`
 - [ ] **6.10** Connect GitHub with one click, and choose repositories from a list. `build`
 - [ ] **6.11** New app, build output as it happens, and versions on the page. `page`
-
-## 0.16.0: backups on another machine
-
-- [x] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
-  *Proof:* with a real S3 server and a key that may not delete, a panel and its app were deleted with everything. The panel came back from
-  its file, and the data of the app from the storage.
-  *Missing:* setting it up on the page, the backup of the panel itself, and a check of what the storage holds by itself.
 
 ## 0.17.0: daily work and trouble
 
