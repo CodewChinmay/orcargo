@@ -12,10 +12,11 @@ import { type Look, useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { AddressLink } from "./AddressLinks";
 import { BackupsKept } from "./BackupsKept";
-import { listed, NewVersion, useZip, ZipField } from "./Code";
+import { buildFromGit, Code, listed, useZip, ZipField } from "./Code";
 import { CopyCommand, shellArgument } from "./Commands";
 import type { Observations } from "./environment/observations";
 import { Field, Problem, useSending } from "./fields";
+import { GitFields, gitButton, useGit } from "./Git";
 import { go, type Route } from "./route";
 import { atLeast } from "./session";
 import { type Address, addressesOf } from "./states";
@@ -109,7 +110,7 @@ export function Stacks({
           onBegun={(app) => {
             setCreating(undefined);
             stacks.again();
-            go(`stacks/${app.number}/change/${app.id}`);
+            go(`stacks/${app.number}${app.id === undefined ? "" : `/change/${app.id}`}`);
           }}
         />
       ) : null}
@@ -294,28 +295,42 @@ function NewApp({
   );
 }
 
-/** The code of an app as a zip file: it is built and started at once. */
+/** An app from a zip file or a Git server. It is built and started at once, unless a new key has to be added first. */
 function NewAppFromCode({
   onClose,
   onBegun,
 }: {
   onClose: () => void;
-  onBegun: (app: { number: number; id: number }) => void;
+  /** Without `id` nothing is built yet: the page of the app says what is next. */
+  onBegun: (app: { number: number; id?: number }) => void;
 }) {
   const [name, setName] = useState("");
+  const [from, setFrom] = useState<"zip" | "git">("zip");
   const zip = useZip();
+  const git = useGit();
+  const fromZip = async () => {
+    const app = await zip.use((upload) =>
+      send<{ number: number; id: number }>("apps/code", "POST", { name, upload }),
+    );
+    await listed(app.number);
+    onBegun(app);
+  };
+  const fromGit = async (place: object) => {
+    const { number, key } = await send<{ number: number; key: string | null }>("apps/git", "POST", {
+      name,
+      git: place,
+    });
+    await listed(number);
+    // The app is there. When its build does not begin, trying again here would make a second one.
+    const id = key ? undefined : await buildFromGit(number).catch(() => undefined);
+    onBegun({ number, id });
+  };
   return (
     <ActWindow
       title="New app from code"
-      yes="Build and start"
+      yes={from === "zip" ? "Build and start" : gitButton(git, "Build and start")}
       onClose={onClose}
-      work={async () => {
-        const app = await zip.use((upload) =>
-          send<{ number: number; id: number }>("apps/code", "POST", { name, upload }),
-        );
-        await listed(app.number);
-        onBegun(app);
-      }}
+      work={() => (from === "zip" ? fromZip() : git.use(fromGit))}
     >
       <Field
         label="App name"
@@ -325,11 +340,38 @@ function NewAppFromCode({
         required
         data-first
       />
-      <ZipField zip={zip} />
+      <fieldset className={s.choices}>
+        <legend>Where the code is</legend>
+        {(
+          [
+            ["zip", "A zip file", "You send it from this device."],
+            [
+              "git",
+              "A Git server",
+              "Orcargo fetches the newest commit, now and for later versions.",
+            ],
+          ] as const
+        ).map(([value, title, use]) => (
+          <label key={value} className={s.pick}>
+            <input
+              type="radio"
+              name="from"
+              value={value}
+              checked={from === value}
+              onChange={() => setFrom(value)}
+            />
+            <span>
+              <strong>{title}</strong>
+              <span className={s.quiet}>{use}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {from === "zip" ? <ZipField zip={zip} /> : <GitFields git={git} />}
       <p className={s.quiet}>
         Orcargo builds the code on this machine and starts the app. When it needs settings, add them
-        as variables on its page and send the code again. Orcargo makes no backup of an app made
-        from code.
+        as variables on its page and build it again. Orcargo makes no backup of an app made from
+        code.
       </p>
     </ActWindow>
   );
@@ -757,7 +799,7 @@ export function StackPage({
           onChangeClosed={() => go(`stacks/${stack.number}`)}
         />
       )}
-      {app && stack.from_code ? <NewVersion key={`code/${stack.number}`} stack={stack} /> : null}
+      {app && stack.from_code ? <Code key={`code/${stack.number}`} stack={stack} /> : null}
       {app ? <Variables key={stack.number} number={stack.number} /> : null}
       {stack && atLeast(me.role, "admin") ? (
         <section className={s.careful} aria-labelledby="careful">

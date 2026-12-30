@@ -13,6 +13,7 @@ mod code;
 mod copies;
 mod every;
 mod flows;
+mod git;
 mod shapes;
 
 use std::fmt::Write as _;
@@ -194,6 +195,17 @@ impl Machine for Messenger {
     fn run(&self, program: &str, args: &[&str], _: Duration) -> Result<Output, RunError> {
         assert_eq!(program, "docker", "a secret would be in the arguments");
         self.restic.calls.lock().unwrap().push(args.join(" "));
+        // The container with Git: the key of a server, and a new key.
+        let git = [("ssh-keyscan", git::SCAN), ("-f /secret/key", git::KEY)];
+        for (word, says) in git {
+            if args.iter().any(|arg| arg.contains(word)) {
+                return Ok(Output {
+                    success: true,
+                    stdout: says.to_owned(),
+                    stderr: String::new(),
+                });
+            }
+        }
         Ok(Output {
             success: true,
             stdout: (*self.restic.look.lock().unwrap()).to_owned(),

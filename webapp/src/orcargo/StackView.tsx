@@ -239,7 +239,7 @@ export function StackView({
           </p>
           <p>
             {last.kind === "install" && stack.from_code
-              ? "Fix the reported cause, then send the code again with “New version from a zip file”, or run orcargo build on this machine."
+              ? "Fix the reported cause, then build a new version under “Code”, or run orcargo build on this machine."
               : last.kind === "install"
                 ? "Fix the reported cause, then retry the first deployment from the workspace or run install again on the stack host."
                 : mayOperate

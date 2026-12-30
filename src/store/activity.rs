@@ -89,6 +89,8 @@ what! {
     StackRemoved = "stack_removed",
     /// An app variable was set or taken out.
     AppVariable = "app_variable",
+    /// Where an app takes its code from was set.
+    GitSet = "git_set",
     /// How many backup archives an app keeps was chosen.
     BackupsKept = "backups_kept",
     /// When backups of an app are made by themselves was chosen.

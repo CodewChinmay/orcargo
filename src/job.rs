@@ -21,6 +21,7 @@ use crate::build::{self, Code};
 use crate::config::Stack;
 use crate::copies;
 use crate::deploy::{Plan, Server};
+use crate::git::Source;
 use crate::history;
 use crate::lock;
 use crate::machine::Machine;
@@ -76,6 +77,9 @@ pub enum ChangeOrder {
     Build {
         /// Which one it becomes.
         version: Version,
+        /// The newest commit of the Git server of the app is built, and not a file.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        git: bool,
     },
     /// `orcargo update`.
     Update {
@@ -190,7 +194,7 @@ impl Order {
             Self::Act(Action::Restart { name }) => format!("Restart {name}"),
             Self::Act(Action::StartAll) => "Start everything".to_owned(),
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
-            Self::Change(ChangeOrder::Build { version }) => format!("{BUILD}{version}"),
+            Self::Change(ChangeOrder::Build { version, .. }) => format!("{BUILD}{version}"),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Deploy { version, .. }) => deployment(version),
             Self::Change(ChangeOrder::Rollback {
@@ -232,16 +236,13 @@ impl Order {
         machine: &dyn Machine,
         person: &mut dyn Person,
     ) -> Result<(), String> {
-        if let Self::Change(ChangeOrder::Build { version }) = self {
-            // An app made in the panel stands in its data folder.
-            let data = stack.folder.parent().unwrap_or(&stack.folder);
-            build::run(stack, machine, data, Code::Zip, version, None, person)
-                .map_err(|error| error.to_string())?;
+        if let Self::Change(ChangeOrder::Build { version, git }) = self {
+            built(stack, machine, person, version, *git)?;
         }
         // Not before: a build changes nothing that runs.
         let _lock = lock::change(stack).map_err(|error| error.to_string())?;
         match self {
-            Self::Change(ChangeOrder::Build { version }) => {
+            Self::Change(ChangeOrder::Build { version, .. }) => {
                 build::still_wanted(stack, machine, version).map_err(|error| error.to_string())?;
                 build::start(stack, machine, person, version).map_err(|error| error.to_string())
             }
@@ -329,6 +330,26 @@ impl Order {
             }
         }
     }
+}
+
+/// Builds a version of an app made in the panel, from its Git server or from the file that was sent.
+fn built(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+    git: bool,
+) -> Result<(), String> {
+    let source = if git {
+        let source = Source::of(stack, machine).map_err(|error| error.to_string())?;
+        Some(source.ok_or("this app has no Git server any more")?)
+    } else {
+        None
+    };
+    let code = source.as_ref().map_or(Code::Zip, Code::Git);
+    // Such an app stands in the data folder of the panel.
+    let data = stack.folder.parent().unwrap_or(&stack.folder);
+    build::run(stack, machine, data, code, version, None, person).map_err(|error| error.to_string())
 }
 
 /// The name of a deployment of this version.

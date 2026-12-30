@@ -8,7 +8,7 @@ use super::Accounts;
 use crate::apps;
 use crate::build;
 use crate::machine::{Local, Machine};
-use crate::panel::{refuse, unknown, Panel, Refusal};
+use crate::panel::{refuse, unknown, Panel, Refusal, Sent};
 use crate::store::{AccessError, Number};
 use crate::uploads::{self, Piece, UploadError};
 use crate::version::Version;
@@ -25,7 +25,8 @@ struct NewApp {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewVersion {
-    upload: String,
+    /// Without a file, the newest commit of the Git server of the app is built.
+    upload: Option<String>,
 }
 
 fn upload_refusal(error: &UploadError) -> Refusal {
@@ -46,7 +47,7 @@ impl Accounts {
         text(&serde_json::json!({ "upload": id }))
     }
 
-    fn next_version(&self) -> Result<Version, Refusal> {
+    pub(super) fn next_version(&self) -> Result<Version, Refusal> {
         build::version_at(self.now().0).ok_or_else(|| {
             refuse(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -94,7 +95,7 @@ impl Accounts {
                 &Local::new(stack.folder.clone()),
                 actor,
                 version,
-                claim,
+                Sent::File(Box::new(claim)),
             )
         });
         let id = begun.map_err(|why| Refusal {
@@ -107,7 +108,7 @@ impl Accounts {
         text(&serde_json::json!({ "number": app.number, "id": id }))
     }
 
-    /// Begins to build a new version of an app from the code that was sent.
+    /// Begins to build a new version of an app from the code that was sent, or from its Git server.
     pub(super) fn version_from_code<M: Machine + Sync>(
         &self,
         panel: &Panel<M>,
@@ -125,12 +126,19 @@ impl Accounts {
         })?;
         let NewVersion { upload } = read(request.body)?;
         let person = actor.person().ok_or_else(unknown)?;
-        uploads::check(&self.data, person, &upload).map_err(|error| upload_refusal(&error))?;
-        let version = self.next_version()?;
-        let claim = |to: &std::path::Path| {
-            uploads::claim(&self.data, person, &upload, to).map_err(|error| upload_refusal(&error))
+        let sent = match &upload {
+            None => Sent::Git,
+            Some(upload) => {
+                uploads::check(&self.data, person, upload)
+                    .map_err(|error| upload_refusal(&error))?;
+                Sent::File(Box::new(move |to| {
+                    uploads::claim(&self.data, person, upload, to)
+                        .map_err(|error| upload_refusal(&error))
+                }))
+            }
         };
-        let id = panel.build_app(number, &actor, version, claim)?;
+        let version = self.next_version()?;
+        let id = panel.build_app(number, &actor, version, sent)?;
         text(&serde_json::json!({ "id": id }))
     }
 }

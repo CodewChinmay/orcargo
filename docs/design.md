@@ -237,7 +237,8 @@ how it is used; here is why it is so.
   Docker, which would keep a copy of a new key and of the code. An address with a token in it is refused, because addresses are shown.
 - **Every app has a key of its own.** A key of a person mostly opens all of their repositories and may write.
 - **A person agrees to the key of an SSH server once.** To trust it unseen would let somebody in between choose the code that runs here. For
-  `https` the certificate says who it is; `http` is refused.
+  `https` the certificate says who it is; `http` is refused. The page sends back the fingerprint that the person saw, and the server is
+  asked again: another key then means no app and no change.
 - **Env files are left out by name and not by content.** A search for secrets would miss some and look like a promise.
 
 ## Watching production

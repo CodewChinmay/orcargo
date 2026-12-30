@@ -92,6 +92,9 @@ pub enum GitError {
     /// A token that cannot be sent.
     #[error("the token must be one line of letters, digits and signs, without spaces")]
     Token,
+    /// A token for a server that takes a key.
+    #[error("a token is for an address with `https`; this one gets a key of its own")]
+    NoToken,
     /// The server gave no key.
     #[error("{0} does not answer with a key of SSH: is the address right, and can this machine reach it?")]
     Silent(String),
@@ -113,20 +116,23 @@ pub enum GitError {
         source: std::io::Error,
     },
     /// The file with the address is not what Orcargo wrote.
-    #[error("{0} is not a file of this Orcargo; give the address again with `orcargo build <app> --git <address>`")]
+    #[error("{0} is not a file of this Orcargo; give the address again, on the page of the app or with `orcargo build <app> --git <address>`")]
     Unreadable(PathBuf),
     /// The server lets nobody in without a token, or not with this one.
-    #[error("the Git server lets nobody read the code this way: is the address right? When the code is private, give a token that may only read it with `--git <address> --token`")]
+    #[error("the Git server lets nobody read the code this way: is the address right? When the code is private, the app needs a token that may only read it: give one with the address, on the page of the app or with `--git <address> --token`")]
     Closed,
     /// The server does not know the key.
-    #[error("the Git server does not take the key of this app. Add it there as a deploy key that may only read:\n\n{0}\n")]
+    #[error("the Git server does not take the key of this app. Add it there as a deploy key that may only read.\n\nIts public half is:\n{0}\n")]
     KeyRefused(String),
     /// Another server answers, or the same with a new key.
-    #[error("the Git server shows another key than the one you agreed to, so nothing was fetched. When its owner says that the key changed, look at it again with `--git <address>`")]
+    #[error("the Git server shows another key than the one you agreed to, so nothing was fetched. When its owner says that the key changed, give the address again, on the page of the app or with `--git <address>`, and look at the new one")]
     OtherServer,
     /// Another command gave the app another address.
     #[error("another address was given for this app meanwhile, so nothing was fetched")]
     Replaced,
+    /// The server shows another key than a moment ago, or nobody said that it is the right one.
+    #[error("the Git server shows another key than the one you agreed to; look at it again")]
+    NotAgreed,
     /// No such branch.
     #[error("the Git server has no branch {0}")]
     NoBranch(String),
@@ -231,7 +237,7 @@ impl TryFrom<String> for Address {
         }) {
             return Err(GitError::Address(
                 "…".to_owned(),
-                "it holds a password or a token; leave that out and use `--token`",
+                "it holds a password or a token; leave that out and give the token by itself (in a terminal: `--token`)",
             ));
         }
         let wrong = |why| GitError::Address(given.clone(), why);
@@ -417,21 +423,10 @@ impl Key {
         machine: &dyn Machine,
         address: &Address,
     ) -> Result<Option<Self>, GitError> {
-        let _pair = hold(stack)?;
-        // A file that is not readable is about to be replaced.
-        let source = match Source::of(stack, machine) {
-            Err(GitError::Unreadable(_)) => None,
-            source => source?,
-        };
-        let same = source.filter(|source| source.address == *address);
-        let Some(public) = same.and_then(|source| source.public_key) else {
-            return Ok(None);
-        };
-        let path = history::folder(stack).join(SECRET);
-        let private = machine.read(&path).map_err(at(&path))?;
-        Ok(Some(Self {
-            public,
-            private: Secret::from(private.into_bytes()),
+        let kept = kept_secret(stack, machine, address)?;
+        Ok(kept.and_then(|(source, private)| {
+            let public = source.public_key?;
+            Some(Self { public, private })
         }))
     }
 }
@@ -461,6 +456,60 @@ pub enum Access {
     Token(Secret),
     /// A key for a server with SSH, and the key of that server.
     Key(Key, Shown),
+}
+
+impl Access {
+    /// What lets an app read at `address`, for a person who agreed to the server with this fingerprint, and whether that
+    /// is a new key. What the app `stack` has for the same address stays when nothing new is given.
+    pub(crate) fn agreed(
+        machine: &dyn Machine,
+        stack: Option<&Stack>,
+        address: &Address,
+        token: Option<Secret>,
+        fingerprint: Option<&str>,
+    ) -> Result<(Self, bool), GitError> {
+        let Some(server) = server_key(machine, address)? else {
+            let kept = match (&token, stack) {
+                (None, Some(stack)) => kept_secret(stack, machine, address)?,
+                _ => None,
+            };
+            let token = token.or(kept.map(|(_, token)| token));
+            return Ok((token.map_or(Self::Open, Self::Token), false));
+        };
+        if token.is_some() {
+            return Err(GitError::NoToken);
+        }
+        if fingerprint != Some(server.fingerprint.as_str()) {
+            return Err(GitError::NotAgreed);
+        }
+        let kept = match stack {
+            Some(stack) => Key::kept(stack, machine, address)?,
+            None => None,
+        };
+        let new = kept.is_none();
+        let key = kept.map_or_else(|| new_key(machine), Ok)?;
+        Ok((Self::Key(key, server), new))
+    }
+}
+
+/// The key or the token that this app has for this address already, and where it belongs to.
+fn kept_secret(
+    stack: &Stack,
+    machine: &dyn Machine,
+    address: &Address,
+) -> Result<Option<(Source, Secret)>, GitError> {
+    let _pair = hold(stack)?;
+    // A file that is not readable is about to be replaced.
+    let source = match Source::of(stack, machine) {
+        Err(GitError::Unreadable(_)) => None,
+        source => source?,
+    };
+    let Some(source) = source.filter(|source| source.address == *address) else {
+        return Ok(None);
+    };
+    let path = history::folder(stack).join(SECRET);
+    let secret = machine.read(&path).map_err(at(&path))?;
+    Ok((!secret.is_empty()).then(|| (source, Secret::from(secret.into_bytes()))))
 }
 
 /// Where the code of an app comes from.
@@ -512,6 +561,13 @@ impl Source {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(at(&path)(error)),
         }
+    }
+
+    /// Whether the app has a token for its server.
+    pub(crate) fn has_token(&self, stack: &Stack, machine: &dyn Machine) -> Result<bool, GitError> {
+        let path = history::folder(stack).join(SECRET);
+        let empty = machine.read(&path).map_err(at(&path))?.is_empty();
+        Ok(self.public_key.is_none() && !empty)
     }
 
     /// Keeps where the code comes from, with what lets the app read it, in two files for their owner only.

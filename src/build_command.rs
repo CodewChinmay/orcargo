@@ -131,7 +131,7 @@ impl Code {
             return Ok(None);
         };
         if self.token && address.needs_key() {
-            bail!("a token is for an address with `https`; this one gets a key of its own");
+            return Err(git::GitError::NoToken.into());
         }
         if let Some(stack) = stack {
             if !build::is_from_code(stack, machine)? {

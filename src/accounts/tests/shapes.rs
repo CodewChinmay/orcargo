@@ -215,6 +215,22 @@ impl Page {
         self.of("DELETE alerts", "alerts", ann, &null);
     }
 
+    /// An app from a Git server: the key of the server, the app, and another address later.
+    fn git(&mut self, ann: &Member) {
+        let look = json!({ "address": super::git::OPEN });
+        self.of("POST git/look", "git/look", ann, &look);
+        let look = json!({ "address": super::git::CLOSED });
+        self.of("POST git/look", "git/look", ann, &look);
+        let place = json!({
+            "address": super::git::CLOSED, "branch": "main", "token": null, "fingerprint": super::git::FINGERPRINT
+        });
+        let app = json!({ "name": "notes", "git": place });
+        let made = self.of("POST apps/git", "apps/git", ann, &app);
+        let path = format!("stacks/{}/git", made["number"]);
+        self.of("GET stacks/<id>/git", &path, ann, &Value::Null);
+        self.of("POST stacks/<id>/git", &path, ann, &place);
+    }
+
     /// The storage for the copies: set, read, sent to and removed.
     fn copies(&mut self, ann: &Member) {
         let null = Value::Null;
@@ -265,6 +281,7 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
     page.seen.insert("POST uploads".to_owned());
     let code = json!({ "name": "blog", "upload": sent.json()["upload"] });
     page.of("POST apps/code", "apps/code", &ann, &code);
+    page.git(&ann);
     let path = format!("stacks/{}/variables", app["number"]);
     page.of(
         "POST stacks/<id>/variables",
@@ -315,6 +332,7 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
         .filter(|(method, pattern, ..)| {
             method == axum::http::Method::DELETE
                 || pattern.ends_with("/variables")
+                || pattern.ends_with("/git")
                 || pattern.ends_with("/backups")
                 || pattern.ends_with("/backup-times")
                 || !(pattern.starts_with("stacks") || *pattern == "problems")
