@@ -214,7 +214,7 @@ Two more points of the backup milestone came before the builds; the milestones a
 - [x] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
   *Proof:* with a real Docker, a panel and its app were deleted with everything, then brought back: the owner signs in, an old
   session is refused, and the app gets its data back from its own archive.
-  *Missing:* a backup by itself from `serve`, removing older files, and one made on the page.
+  *Missing:* removing older files, and one made on the page. By itself, `serve` sends one to a storage (7.7).
 
 ## 0.15.0: backups on another machine
 
@@ -223,7 +223,9 @@ The last point of the backup milestone came before the builds, which moved to 0.
 - [x] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
   *Proof:* with a real S3 server and a key that may not delete, a panel and its app were deleted with everything. The panel came back from
   its file, and the data of the app from the storage.
-  *Missing:* setting it up on the page, the backup of the panel itself, and a check of what the storage holds by itself.
+  *Missing:* a check of what the storage holds by itself.
+- [x] **7.7** One storage for the panel: `serve` sends a backup of the panel itself every day, and the backups of its catalogue apps. `core` `server`
+  *Missing:* setting it up on the page.
 
 ## 0.16.0: your code, built
 

@@ -15,6 +15,7 @@ use thiserror::Error;
 
 use crate::apps::FOLDER_PREFIX;
 use crate::gateway::file::FILE as GATEWAY;
+use crate::panel_copies::STORAGE;
 use crate::secret::{self, Place, SealError, Secret, Vault};
 use crate::store::{self, Copy, Store, StoreError, Taken, VaultError, DATABASE};
 
@@ -172,13 +173,33 @@ impl std::fmt::Debug for Backup {
 /// # Errors
 /// Why there is no backup; a file that was begun is removed.
 pub fn make(data: &Path, to: &Path, passphrase: &Secret, now: u64) -> Result<Made, Error> {
+    write(data, to, passphrase, now, false)
+}
+
+/// The same for a file that leaves the machine at once, so it may be in the data folder until then.
+pub(crate) fn make_to_send(
+    data: &Path,
+    to: &Path,
+    passphrase: &Secret,
+    now: u64,
+) -> Result<Made, Error> {
+    write(data, to, passphrase, now, true)
+}
+
+fn write(
+    data: &Path,
+    to: &Path,
+    passphrase: &Secret,
+    now: u64,
+    may_be_inside: bool,
+) -> Result<Made, Error> {
     if String::from_utf8_lossy(passphrase.expose()).chars().count() < SHORTEST {
         return Err(Error::Short);
     }
     let mut store = Store::existing(data)?.ok_or_else(|| Error::NoPanel(data.to_owned()))?;
     let root = data.canonicalize().map_err(at(data))?;
     let to = to.canonicalize().map_err(at(to))?;
-    if to.starts_with(&root) {
+    if !may_be_inside && to.starts_with(&root) {
         return Err(Error::Inside(to));
     }
     // The list first: an app that is made meanwhile has files that no list names, and never the other way.
@@ -269,7 +290,7 @@ fn belongs(path: &str) -> bool {
     let app = path.split_once('/').is_some_and(|(folder, _)| {
         folder.starts_with(FOLDER_PREFIX) && folder.len() > FOLDER_PREFIX.len()
     });
-    plain && (app || path == GATEWAY)
+    plain && (app || path == GATEWAY || path == STORAGE)
 }
 
 impl Backup {
@@ -399,6 +420,7 @@ struct Found {
 
 impl Found {
     fn look(&mut self, root: &Path) -> Result<(), Error> {
+        self.take(root, &root.join(STORAGE))?;
         for (name, path) in entries(root)? {
             if name == GATEWAY {
                 self.take(root, &path)?;

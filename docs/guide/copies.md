@@ -52,6 +52,28 @@ orcargo copies send
 `init` uses a repository that is there already. Several stacks can share one: each sees its own copies only, by the name of the stack and
 the environment. Two servers with the same names need a `RESTIC_REPOSITORY` each.
 
+## One storage for the whole panel
+
+With [`orcargo serve`](servers.md), give the storage to the panel once, in place of each app. Use the `ORCARGO_DATA` of the panel, and `sudo` for
+a service that runs as root:
+
+```sh
+orcargo panel copies init --env-file copy.env
+```
+
+From then on, `serve` sends without anybody asking:
+
+- **a backup of the panel itself,** every day, sealed with the passphrase in `RESTIC_PASSWORD`. See
+  [what is in it](stacks.md#back-up-the-panel). The first goes within a minute.
+- **the good backups of every catalogue app** that has no storage of its own. `serve` makes no backup of an app for this: set
+  [the times](alerts.md#backups-on-a-schedule) for that.
+
+What could not be sent is tried again each hour, and the chat of the panel is told. `orcargo panel copies send` sends the panel now, `list`
+shows what is there, and `stop` ends it: the copies in the storage stay. Orcargo keeps the file with the storage in the data folder of the
+panel, for its owner only. Your own stacks still name theirs in `backup.copy`.
+
+Two panels need a `RESTIC_REPOSITORY` each.
+
 ## What happens then
 
 After every good backup that `orcargo backup`, the panel or [a schedule](alerts.md#backups-on-a-schedule) made, the folder is sent. An
@@ -77,8 +99,15 @@ orcargo copies fetch                # the newest one, or: orcargo copies fetch 7
 The backups go into their folder again. What is there already stays, and nothing is there by half when the connection breaks. Then
 continue as with every backup: `orcargo backups` and [`orcargo restore`](updates.md#back-to-a-backup-of-your-choice).
 
-**On a new machine,** first bring [the panel](stacks.md#bring-a-panel-back) back: its backup holds the files of catalogue apps, with the file for the
-storage. Then run `orcargo copies fetch` in the folder of each app, start the app and restore. For your own stack, bring `orcargo.yaml`,
+**On a new machine,** you need the file with the storage, so keep it and its passphrase where the server cannot take them along. Bring the panel
+back from the storage:
+
+```sh
+orcargo panel copies fetch . --env-file copy.env
+orcargo panel restore panel-1800000000.orcargo      # the passphrase is RESTIC_PASSWORD
+```
+
+It holds the files of catalogue apps, and the file for the storage. [Bring a panel back](stacks.md#bring-a-panel-back) has the details. Then run `orcargo copies fetch` in the folder of each app, start the app and restore. For your own stack, bring `orcargo.yaml`,
 its env file and `copy.env`. Orcargo restores only a backup whose version is in the history of the stack; without that history, run
 your restore script yourself.
 

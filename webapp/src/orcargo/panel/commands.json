@@ -1214,6 +1214,98 @@
     "changes": true,
     "examples": [
       {
+        "about": "Try the storage and keep it. From then on `serve` sends a backup of the panel every day, and the good backups of the catalogue apps that have no storage of their own",
+        "run": "panel copies init --env-file <file>"
+      }
+    ],
+    "group": "manage",
+    "name": "panel copies init",
+    "options": [
+      {
+        "about": "The file with the storage and its keys",
+        "name": "--env-file <file>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Make a backup of the panel now and send it",
+        "run": "panel copies send"
+      }
+    ],
+    "group": "manage",
+    "name": "panel copies send",
+    "options": [],
+    "place": "panel"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Which backups of the panel are in the storage",
+        "run": "panel copies list"
+      }
+    ],
+    "group": "manage",
+    "name": "panel copies list",
+    "options": [
+      {
+        "about": "The file with the storage and its keys, where no panel is",
+        "name": "--env-file <file>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "The newest backup of the panel",
+        "run": "panel copies fetch <folder>"
+      },
+      {
+        "about": "On a new machine, where no panel is yet",
+        "run": "panel copies fetch <folder> --env-file <file>"
+      }
+    ],
+    "group": "manage",
+    "name": "panel copies fetch",
+    "options": [
+      {
+        "about": "The folder for it, which must be there",
+        "name": "<folder>"
+      },
+      {
+        "about": "The name of the copy, as `orcargo panel copies list` shows it; otherwise the newest",
+        "name": "<copy>"
+      },
+      {
+        "about": "The file with the storage and its keys, where no panel is",
+        "name": "--env-file <file>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Send no more copies and remove the file with the storage here. The copies stay in the storage",
+        "run": "panel copies stop"
+      }
+    ],
+    "group": "manage",
+    "name": "panel copies stop",
+    "options": [],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
         "about": "Make the gateway and start it: names such as `shop.localhost` for your stacks. Asks first",
         "run": "gateway install"
       }

@@ -5,6 +5,13 @@ break something, and says so here.
 
 ## [Unreleased]
 
+- `orcargo panel copies init --env-file <file>` gives the panel one S3 storage. From then on `serve` sends a sealed backup of the panel itself every
+  day, and the good backups of every catalogue app that has no storage of its own. What failed is tried again each hour, and the chat of the
+  panel is told. On a new machine, `orcargo panel copies fetch <folder> --env-file <file>` gets the panel back for `orcargo panel restore`.
+  See [one storage for the whole panel](https://github.com/faridlab/orcargo/blob/main/docs/guide/copies.md#one-storage-for-the-whole-panel).
+- A backup of a panel with such a storage opens with this version or newer only.
+- The size of a small copy is told in KB; it said "0 MB" before.
+
 ## [0.15.0] - 2026-12-30
 
 Your backups on another machine, sealed.

@@ -15,12 +15,15 @@ use std::time::{Duration, Instant};
 use crate::accounts::Accounts;
 use crate::act;
 use crate::addresses::AddressBook;
+use crate::asker::Asker;
 use crate::config::Stack;
+use crate::copies;
 use crate::http::{self, Identity};
 use crate::job;
 use crate::lock;
 use crate::machine::Machine;
 use crate::panel::{Launch, Panel, Site};
+use crate::panel_copies;
 use crate::stacks::{self, Listed};
 use crate::store::{Number, Store, StoreError};
 use crate::text::ProgramText;
@@ -236,7 +239,7 @@ struct Watching<M> {
 /// Reads the list again and again, and keeps one watcher for every stack that wants one.
 fn supervise<M>(
     data: &Path,
-    panel: &Panel<M>,
+    panel: &Arc<Panel<M>>,
     machine: &dyn Fn(&Stack) -> M,
     reread: Duration,
     apps: Option<&Apps>,
@@ -245,6 +248,18 @@ fn supervise<M>(
     M: Machine + Send + Sync + 'static,
 {
     let mut watchers: Vec<Watching<M>> = Vec::new();
+    let copier = apps.and_then(|apps| {
+        let own = panel_copies::own(data);
+        let machine = machine(&own);
+        let (panel, apps) = (panel.clone(), apps.clone());
+        let (stop, stopped) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("copies".to_owned())
+            .spawn(move || copy_until(&own, &machine, &panel, &apps, &stopped))
+            .map(|thread| (stop, thread))
+            .inspect_err(|error| log(&format!("no copies are sent: {error}")))
+            .ok()
+    });
     let mut said = None;
     loop {
         match read(data) {
@@ -272,9 +287,73 @@ fn supervise<M>(
     for watching in &mut watchers {
         watching.stop = None;
     }
+    let copier = copier.map(|(stop, thread)| {
+        drop(stop);
+        thread
+    });
     let until = Instant::now() + LAST;
     while watchers.iter().any(|one| !one.thread.is_finished()) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
+    }
+    if let Some(thread) = copier {
+        finish(&thread);
+    }
+}
+
+/// Sends the backup of the panel and what its apps are behind with, until told to stop. A panic ends one try only.
+fn copy_until<M: Machine + Sync>(
+    own: &Stack,
+    machine: &M,
+    panel: &Panel<M>,
+    apps: &Apps,
+    stopped: &mpsc::Receiver<()>,
+) {
+    let mut watcher = Watcher::of_app(own, machine);
+    loop {
+        let tried = catch_unwind(AssertUnwindSafe(|| {
+            send_copies(own, machine, panel);
+            if let Ok(chat) = apps.chat() {
+                watcher.tell_through(chat);
+            }
+            let finding = panel_copies::finding(own, machine);
+            for line in watcher.look_only_at(finding.as_ref()) {
+                log(&format!("panel: {line}"));
+            }
+        }));
+        if tried.is_err() {
+            log("panel: sending the copies broke off");
+        }
+        if !matches!(
+            stopped.recv_timeout(apps.every),
+            Err(RecvTimeoutError::Timeout)
+        ) {
+            return;
+        }
+    }
+}
+
+fn send_copies<M: Machine + Sync>(own: &Stack, machine: &M, panel: &Panel<M>) {
+    if panel_copies::due(own, machine) {
+        match panel_copies::send(own, machine, Some(Asker::Schedule)) {
+            Ok(_) => log("panel: a backup of the panel was sent to the storage"),
+            Err(error) => log(&format!("panel: {error}")),
+        }
+    }
+    for site in panel.sites() {
+        let Some(ready) = site.ready.as_ref().ok().filter(|_| site.managed) else {
+            continue;
+        };
+        if !copies::behind(&ready.stack, &ready.machine)
+            || act::removed(&ready.stack, &ready.machine)
+        {
+            continue;
+        }
+        let sent = copies::send(&ready.stack, &ready.machine, Some(Asker::Schedule));
+        let line = match sent {
+            Ok(_) => "its backups were sent to the storage".to_owned(),
+            Err(error) => error.to_string(),
+        };
+        log(&format!("{} {}: {line}", site.number, site.name));
     }
 }
 

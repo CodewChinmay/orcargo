@@ -106,6 +106,11 @@ fn a_lost_panel_comes_back_whole_and_with_nobody_signed_in() {
     let (mut store, app) = place.panel();
     std::fs::create_dir(app.join("backups")).unwrap();
     std::fs::write(app.join("backups/manual.A1234567"), "a large archive").unwrap();
+    // The storage for copies comes along, so the panel sends again once it is back.
+    let storage = place.data().join(".orcargo/panel");
+    std::fs::create_dir_all(&storage).unwrap();
+    std::fs::write(storage.join("backup-copy.env"), "RESTIC_PASSWORD=x").unwrap();
+    std::fs::write(storage.join("history.jsonl"), "{}\n").unwrap();
     // The panel still has the database open, and what it wrote last is only in the log.
     let made = place.backup(100);
     assert_eq!(rights(&made.path), 0o600);
@@ -126,6 +131,8 @@ fn a_lost_panel_comes_back_whole_and_with_nobody_signed_in() {
         APP_SECRET
     );
     assert!(app.join(".orcargo/default/history.jsonl").exists());
+    assert_eq!(rights(&storage.join("backup-copy.env")), 0o600);
+    assert!(!storage.join("history.jsonl").exists());
     for left_out in ["backups", ".orcargo/default/lock"] {
         assert!(!app.join(left_out).exists(), "{left_out}");
     }

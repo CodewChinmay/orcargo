@@ -1,15 +1,15 @@
 //! The command line of `orcargo copies`: the backups in S3 storage.
 
 use std::os::unix::fs::MetadataExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{bail, Context as _};
 use clap::Subcommand;
 use orcargo::asker::Asker;
-use orcargo::copies::{self, CopyError, Sent};
-use orcargo::units::Bytes;
+use orcargo::copies::{self, Copy, CopyError, Sent};
 
+use crate::panel_command::size;
 use crate::{open, print, Place};
 
 #[derive(Subcommand)]
@@ -46,22 +46,13 @@ pub(crate) fn run(action: Action) -> anyhow::Result<ExitCode> {
             let set = set.and_then(|backup| backup.copy.as_ref());
             let named = set.map(|copy| stack.path(&copy.env_file));
             if let Some(path) = file.as_ref().or(named.as_ref()) {
-                let found = std::fs::metadata(path)
-                    .with_context(|| format!("cannot read {}", path.display()))?;
-                if found.mode() & 0o077 != 0 {
-                    bail!(
-                        "other accounts can read the keys in it; make the file yours alone: chmod 600 {}",
-                        path.display()
-                    );
-                }
+                private(path)?;
             }
             let new = copies::init(&stack, &machine, file.as_deref())?;
-            print(if new {
-                "The repository is made. "
-            } else {
-                "The repository was there already and opens. "
-            })?;
-            print("Send the first copy with `orcargo copies send`.\n\nWithout the passphrase in RESTIC_PASSWORD nobody can open the copies, also not you. Keep it somewhere else than on this machine.\n")?;
+            print(&prepared(
+                new,
+                "Send the first copy with `orcargo copies send`.",
+            ))?;
         }
         Action::Send(place) => {
             let (stack, machine) = open(&place)?;
@@ -76,16 +67,7 @@ pub(crate) fn run(action: Action) -> anyhow::Result<ExitCode> {
             if found.is_empty() {
                 print("No copy of this stack is in the storage yet.\n")?;
             }
-            for copy in found {
-                let held = copy.summary.as_ref().map_or_else(String::new, |held| {
-                    format!("  {}, {}", files(held.files), Bytes(held.bytes))
-                });
-                print(&format!(
-                    "{}  {} UTC{held}\n",
-                    copy.short(),
-                    copy.shown_time()
-                ))?;
-            }
+            print(&listed(&found))?;
         }
         Action::Fetch { copy, place } => {
             let (stack, machine) = open(&place)?;
@@ -110,8 +92,46 @@ pub(crate) fn run(action: Action) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The file holds keys, so nobody else may read it.
+pub(crate) fn private(path: &Path) -> anyhow::Result<()> {
+    let found =
+        std::fs::metadata(path).with_context(|| format!("cannot read {}", path.display()))?;
+    if found.mode() & 0o077 != 0 {
+        bail!(
+            "other accounts can read the keys in it; make the file yours alone: chmod 600 {}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn prepared(new: bool, next: &str) -> String {
+    let repository = if new {
+        "The repository is made."
+    } else {
+        "The repository was there already and opens."
+    };
+    format!(
+        "{repository} {next}\n\nWithout the passphrase in RESTIC_PASSWORD nobody can open the copies, also not \
+         you. Keep it somewhere else than on this machine.\n"
+    )
+}
+
+pub(crate) fn listed(copies: &[Copy]) -> String {
+    let lines: Vec<String> = copies
+        .iter()
+        .map(|copy| {
+            let held = copy.summary.as_ref().map_or_else(String::new, |held| {
+                format!("  {}, {}", files(held.files), size(held.bytes))
+            });
+            format!("{}  {} UTC{held}\n", copy.short(), copy.shown_time())
+        })
+        .collect();
+    lines.concat()
+}
+
 /// What did not work is 1; what could not even begin is told like every other error.
-fn failed(error: CopyError) -> anyhow::Result<ExitCode> {
+pub(crate) fn failed(error: CopyError) -> anyhow::Result<ExitCode> {
     match error {
         CopyError::Broken(_) | CopyError::Refused(_) | CopyError::Empty(_) => {
             eprintln!("orcargo: {error}");
@@ -134,7 +154,7 @@ pub(crate) fn told(sent: &Sent) -> String {
     format!(
         "Copied to the storage: {}, {}, of which {} were new.\n",
         files(sent.files),
-        Bytes(sent.bytes),
-        Bytes(sent.new_bytes)
+        size(sent.bytes),
+        size(sent.new_bytes)
     )
 }

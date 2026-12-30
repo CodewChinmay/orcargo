@@ -35,6 +35,7 @@ ready, how the stack is doing, and brings it safely to another version.
 | `orcargo serve` | The panel for every stack of the machine, with accounts, apps and alerts | Yes, when somebody orders it |
 | `orcargo setup-link`, `reset-password` | A one-time link for the first account, or for a new password | The accounts of the panel |
 | `orcargo panel backup <folder>`, `panel restore <file>` | One sealed file with the accounts, the list, the key and the files of the apps, and putting it back | A new file; a restore only where no panel is |
+| `orcargo panel copies init`, `send`, `list`, `fetch`, `stop` | A backup of the panel every day in S3 storage, with the backups of its catalogue apps, and getting one back on a new machine | Adds copies there; `fetch` writes over nothing |
 | `orcargo service` | Make `orcargo serve` start with the machine, with systemd or launchd | The service only |
 | `orcargo gateway` | Names such as `http://shop.localhost` or `https://shop.example.com` for your stacks, through one Caddy container | The gateway and its networks |
 | `orcargo tunnel` | Open a private database port of a server on your laptop, over SSH | No |
