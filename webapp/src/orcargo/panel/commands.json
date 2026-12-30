@@ -406,6 +406,58 @@
     "changes": true,
     "examples": [
       {
+        "about": "An app of the panel from the Dockerfile in this folder",
+        "run": "create <name> <folder>"
+      }
+    ],
+    "group": "release",
+    "name": "create",
+    "options": [
+      {
+        "about": "The name of the new app",
+        "name": "<name>"
+      },
+      {
+        "about": "The folder with the code and its Dockerfile",
+        "name": "<folder>"
+      },
+      {
+        "about": "The most memory the build may use, such as 2GB; half of the machine when it is not given",
+        "name": "--memory <size>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Then start it with orcargo update",
+        "run": "build <app> <folder>"
+      }
+    ],
+    "group": "release",
+    "name": "build",
+    "options": [
+      {
+        "about": "The app, by its name or its number in `orcargo stacks`",
+        "name": "<app>"
+      },
+      {
+        "about": "The folder with the code and its Dockerfile",
+        "name": "<folder>"
+      },
+      {
+        "about": "The most memory the build may use, such as 2GB; half of the machine when it is not given",
+        "name": "--memory <size>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
         "about": "The first start on a new server: check, run the first steps, wait until healthy",
         "run": "install <version> -e <environment>"
       }

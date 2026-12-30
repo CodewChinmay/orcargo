@@ -197,7 +197,28 @@ stops during an update. What improves is that no step is forgotten and a failure
   its first change began.
 - **Whether a deployment still runs is asked by its number,** which is in the command of its process. The number of a process
   alone can belong to another program after a restart.
-- **One stack, one server.** Several servers, building images, DNS and firewalls stay out.
+- **One stack, one server.** Several servers, DNS and firewalls stay out.
+
+## Building an app
+
+`orcargo create` and `orcargo build` make an image from the `Dockerfile` of a folder. [Apps](apps.md#start-from-code-in-a-folder) says
+how it is used; here is why it is so.
+
+- **The builder is our own container of BuildKit, with a limit on its memory.** `docker build --memory` was tried with a step that takes 900 MB
+  and a limit of 256 MB. Docker 27.5 said nothing and let it have all. Docker 29.10 held the limit, but for each step by itself, and steps run
+  side by side. A builder with a limit stopped it on both, while another container went on.
+- **The price is a privileged container.** BuildKit needs that to make containers. So it is stopped after every build. After a kill of
+  Orcargo itself it stays up until the next build ends.
+- **A build that takes too long is ended by stopping the builder.** Ending only the program that asked would let the build go on inside.
+- **A step can hide that it was killed.** When it ignores that a program in it ended, the build goes on. So the limit protects the
+  machine; it does not prove that a build had enough.
+- **A build changes nothing that runs,** so it does not take the lock of the stack, and an update can run beside it. The result is an image
+  with a tag that is the version, and the ordinary `install`, `update` and `rollback` do the rest.
+- **The images have names that no registry has** (`orcargo-code/<random>`), with `pull_policy: never`. Orcargo only ever writes a tag under that name,
+  so a build cannot replace an image of somebody else.
+- **The code is copied before the wait for another build,** so the version is the code of the moment it was asked for. The copy is private and
+  removed after.
+- **Env files are left out by name and not by content.** A search for secrets would miss some and look like a promise.
 
 ## Watching production
 
@@ -445,7 +466,7 @@ The server writes down what it did, and this machine what it sent. `src/timeline
 
 A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
 `orcargo.yaml`. After a backup or an update of a catalogue app that was made and verified, the older archives
-go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-backups) says what never goes. Builds will run the same way.
+go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-backups) says what never goes. A build is written down the same way; today it is ordered in a terminal only.
 
 ### One program for every stack
 

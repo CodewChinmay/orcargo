@@ -221,11 +221,7 @@ fn copies(action: Copies, data: &Path) -> anyhow::Result<ExitCode> {
 
 /// A length for a person; most of these files are smaller than a megabyte.
 pub(crate) fn size(bytes: u64) -> String {
-    if bytes < 1_000_000 {
-        format!("{} KB", bytes.div_ceil(1000))
-    } else {
-        Bytes(bytes).to_string()
-    }
+    Bytes(bytes).with_kilobytes()
 }
 
 fn described(contents: &Contents) -> String {
