@@ -224,8 +224,7 @@ The last point of the backup milestone came before the builds, which moved to 0.
   *Proof:* with a real S3 server and a key that may not delete, a panel and its app were deleted with everything. The panel came back from
   its file, and the data of the app from the storage.
   *Missing:* a check of what the storage holds by itself.
-- [x] **7.7** One storage for the panel: `serve` sends a backup of the panel itself every day, and the backups of its catalogue apps. `core` `server`
-  *Missing:* setting it up on the page.
+- [x] **7.7** One storage for the panel: `serve` sends a backup of the panel itself every day, and the backups of its catalogue apps. An owner sets it up on the page. `core` `server` `page`
 
 ## 0.16.0: your code, built
 

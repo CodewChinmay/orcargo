@@ -70,6 +70,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/restore_drill.rs`, `src/restore_drill/own.rs` | `restore-drill`: the newest backup in a copy beside the stack. `own.rs` decides what of a service the copy may have; it never takes over a volume, a port or a network |
 | `src/copies.rs`, `src/copies_command.rs` | `copies`: the backups in S3 storage, with restic in a helper container. It never removes a copy, and only `init` makes a repository |
 | `src/panel_copies.rs` | The storage of a panel: `serve` sends a backup of the panel there every day, and the backups of catalogue apps without a storage of their own |
+| `src/accounts/copies.rs`, `src/store/copies.rs`, `webapp/src/orcargo/panel/Copies.tsx` | The same storage from the page: its addresses, who may set it, its card in Settings |
 | `src/backup.rs`, `src/retention.rs` | A backup on demand; how many archives a catalogue app keeps, and which older ones go |
 | `src/version.rs` | The version in the env file |
 | `src/watch.rs`, `src/telegram.rs` | `watch`: what is a problem, what was told; sending it |

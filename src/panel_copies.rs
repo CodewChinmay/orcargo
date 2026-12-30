@@ -7,6 +7,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use serde::Deserialize;
 use thiserror::Error;
 
 use crate::apps::FOLDER_PREFIX;
@@ -17,7 +18,7 @@ use crate::history::{self, History, HistoryError};
 use crate::lock::LockError;
 use crate::machine::Machine;
 use crate::panel_backup;
-use crate::report::Finding;
+use crate::report::{Finding, Outcome};
 use crate::units::Length;
 
 /// The file with the storage, from the data folder. A backup of the panel takes it along.
@@ -26,6 +27,8 @@ pub(crate) const STORAGE: &str = ".orcargo/panel/backup-copy.env";
 const HOST: &str = "panel";
 /// Where the backup is written until it is sent.
 const WORK: &str = "copy";
+/// The file with a storage that is being tried.
+const TRIED: &str = "backup-copy.new.env";
 /// The time between two backups of the panel.
 const EVERY: Duration = Duration::from_hours(24);
 /// How old the last one may be. One that failed was tried again by then.
@@ -92,7 +95,14 @@ fn target(env: PathBuf, folder: PathBuf) -> Target {
         env,
         folder,
         host: HOST.to_owned(),
+        since: None,
     }
+}
+
+/// The history of the copies in the storage that is set now.
+fn history_now(own: &Stack, machine: &dyn Machine) -> Result<History, HistoryError> {
+    let since = copies::kept_since(machine, &copies::choice_file(own));
+    copies::history_since(own, machine, since)
 }
 
 /// Looks whether the storage in this file can be used, makes the repository when there is none, and keeps the
@@ -223,7 +233,7 @@ pub fn fetch(
 #[must_use]
 pub fn due(own: &Stack, machine: &dyn Machine) -> bool {
     set(own, machine)
-        && History::read(own, machine).is_ok_and(|history| wanted_now(&history, machine.now()))
+        && history_now(own, machine).is_ok_and(|history| wanted_now(&history, machine.now()))
 }
 
 fn wanted_now(history: &History, now: u64) -> bool {
@@ -240,7 +250,174 @@ fn wanted_now(history: &History, now: u64) -> bool {
 /// How the copies of the panel stand; nothing without a storage. The storage is not asked.
 #[must_use]
 pub fn finding(own: &Stack, machine: &dyn Machine) -> Option<Finding> {
-    set(own, machine).then(|| copies::finding_of_panel(own, machine, MAX_AGE))
+    if !set(own, machine) {
+        return None;
+    }
+    Some(match history_now(own, machine) {
+        Ok(history) => copies::finding_of_panel(own, machine, &history, MAX_AGE),
+        Err(_) => Finding::new(
+            copies::LABEL,
+            Outcome::Unknown,
+            "the history cannot be read",
+        ),
+    })
+}
+
+/// How the copies of the panel stand, for the page.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Standing {
+    /// When the last good one was sent; nothing before the first.
+    pub(crate) sent: Option<u64>,
+    /// Whether one is being sent now.
+    pub(crate) sending: bool,
+    /// What is wrong, when something is.
+    pub(crate) problem: Option<String>,
+}
+
+/// Nothing without a storage. The storage is not asked.
+pub(crate) fn standing(own: &Stack, machine: &dyn Machine) -> Option<Standing> {
+    let finding = finding(own, machine)?;
+    let history = history_now(own, machine).unwrap_or_default();
+    let good = history
+        .copies
+        .iter()
+        .rfind(|copy| copy.succeeded == Some(true));
+    Some(Standing {
+        sent: good.and_then(|copy| copy.finished),
+        sending: copies::sending(own, machine),
+        problem: (finding.outcome != Outcome::Ok).then(|| finding.detail.into_string()),
+    })
+}
+
+/// A storage as a person gives it on the page.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Given {
+    address: String,
+    bucket: String,
+    folder: String,
+    #[serde(default)]
+    region: String,
+    key: String,
+    secret: String,
+    passphrase: String,
+}
+
+impl Given {
+    /// The file with the storage.
+    ///
+    /// # Errors
+    /// Which field cannot be right, without what was in it.
+    pub(crate) fn file(&self) -> Result<String, &'static str> {
+        let address = self.address.trim_end_matches('/');
+        let host = address
+            .strip_prefix("https://")
+            .or_else(|| address.strip_prefix("http://"));
+        let word = |text: &str, more: &[u8]| {
+            !text.is_empty()
+                && text.len() <= 200
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || more.contains(&byte))
+        };
+        if !host.is_some_and(|host| word(host, b".-:[]")) {
+            return Err("the address must be like https://s3.eu-central-1.amazonaws.com, without the bucket");
+        }
+        if !word(&self.bucket, b".-_") {
+            return Err("the bucket must be its name alone: letters, digits, dots and hyphens");
+        }
+        let part = |part: &str| word(part, b".-_") && part != "." && part != "..";
+        if !self.folder.split('/').all(part) {
+            return Err("the folder must be a name such as my-server: letters, digits, dots, hyphens, and / between names");
+        }
+        if !self.region.is_empty() && !word(&self.region, b"-") {
+            return Err("the region must be like eu-central-1, or empty");
+        }
+        let plain = |text: &str| {
+            !text.is_empty()
+                && text.len() <= 512
+                && text.bytes().all(|byte| byte.is_ascii_graphic())
+        };
+        if !plain(&self.key) || self.key.starts_with(['"', '\'']) {
+            return Err("the access key cannot be right: it has a space, a quote or another character that no key has");
+        }
+        if !plain(&self.secret) || self.secret.starts_with(['"', '\'']) {
+            return Err("the secret key cannot be right: it has a space, a quote or another character that no key has");
+        }
+        let passphrase = &self.passphrase;
+        if passphrase.chars().count() < copies::SHORTEST || passphrase.len() > 1024 {
+            return Err("the passphrase needs at least 12 characters");
+        }
+        if passphrase.trim() != passphrase
+            || passphrase.starts_with(['"', '\''])
+            || passphrase.chars().any(char::is_control)
+        {
+            return Err("the passphrase may not begin with a quote, nor begin or end with a space");
+        }
+        let mut text = format!(
+            "RESTIC_REPOSITORY=s3:{address}/{}/{}\nRESTIC_PASSWORD={passphrase}\nAWS_ACCESS_KEY_ID={}\nAWS_SECRET_ACCESS_KEY={}\n",
+            self.bucket, self.folder, self.key, self.secret
+        );
+        if !self.region.is_empty() {
+            text.push_str("AWS_DEFAULT_REGION=");
+            text.push_str(&self.region);
+            text.push('\n');
+        }
+        Ok(text)
+    }
+}
+
+/// A storage that answered and opens, and is not kept yet. Its file goes away with this.
+pub(crate) struct Tried {
+    file: PathBuf,
+    _lock: std::fs::File,
+    /// Whether a new repository was made in it.
+    pub(crate) new: bool,
+}
+
+/// Tries a storage: looks whether it can be used, and makes the repository when there is none.
+///
+/// # Errors
+/// Why it cannot be used.
+pub(crate) fn try_out(own: &Stack, machine: &dyn Machine, text: &str) -> Result<Tried, CopyError> {
+    let lock = copies::hold(own)?;
+    let file = history::folder(own).join(TRIED);
+    let wrong = |error: std::io::Error| CopyError::Storage {
+        path: file.clone(),
+        reason: error.to_string(),
+    };
+    // A program that was killed may have left one; the lock is held.
+    match std::fs::remove_file(&file) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(wrong(error)),
+        _ => {}
+    }
+    machine.create_private(&file, text).map_err(wrong)?;
+    let mut tried = Tried {
+        file,
+        _lock: lock,
+        new: false,
+    };
+    let target = target(tried.file.clone(), own.folder.clone());
+    tried.new = Storage::new(machine, target)?.prepare()?;
+    Ok(tried)
+}
+
+impl Tried {
+    /// From now on the panel sends its copies there.
+    ///
+    /// # Errors
+    /// When the file cannot be written.
+    pub(crate) fn keep(self, own: &Stack, machine: &dyn Machine) -> Result<bool, CopyError> {
+        copies::keep(machine, &self.file, &copies::choice_file(own))?;
+        Ok(self.new)
+    }
+}
+
+impl Drop for Tried {
+    fn drop(&mut self) {
+        // It holds keys, and is private. The next try removes one that stays.
+        drop(std::fs::remove_file(&self.file));
+    }
 }
 
 #[cfg(test)]
@@ -250,7 +427,6 @@ mod tests {
     use super::*;
     use crate::copies::tests::{Host, STORAGE as FILE};
     use crate::history::Event;
-    use crate::report::Outcome;
     use crate::secret::Secret;
     use crate::store::Store;
     use crate::watch::Watcher;
@@ -374,6 +550,85 @@ mod tests {
         send(own, host, None).unwrap();
         assert_eq!(look(), "");
         assert!(look().contains("🟢 backup copy: over"));
+    }
+
+    #[test]
+    fn another_storage_gets_its_first_copy_at_once_and_the_same_one_does_not() {
+        let world = World::new("other");
+        let (own, host) = (&world.own, &world.host);
+        world.init().unwrap();
+        send(own, host, None).unwrap();
+        world.init().unwrap();
+        assert!(!due(own, host) && standing(own, host).unwrap().sent.is_some());
+        host.clock.set(500);
+        host.set.set(400);
+        assert!(due(own, host));
+        let now = standing(own, host).unwrap();
+        assert_eq!((now.sent, now.sending, now.problem), (None, false, None));
+    }
+
+    type Change = fn(&mut Given);
+
+    fn given(change: impl FnOnce(&mut Given)) -> Result<String, &'static str> {
+        let mut given = Given {
+            address: "https://s3.example.com/".to_owned(),
+            bucket: "copies".to_owned(),
+            folder: "my-server".to_owned(),
+            region: "eu-central-1".to_owned(),
+            key: "server".to_owned(),
+            secret: "server/secret+1=".to_owned(),
+            passphrase: "words of a passphrase".to_owned(),
+        };
+        change(&mut given);
+        given.file()
+    }
+
+    #[test]
+    fn what_a_person_gives_makes_a_file_that_restic_reads_or_is_refused_without_being_said_back() {
+        let text = given(|_| ()).unwrap();
+        assert!(text.starts_with("RESTIC_REPOSITORY=s3:https://s3.example.com/copies/my-server\n"));
+        assert!(text.ends_with("AWS_DEFAULT_REGION=eu-central-1\n"));
+        assert!(!given(|one| one.region.clear()).unwrap().contains("REGION"));
+        let wrong: [(&str, Change); 11] = [
+            ("address", |one| one.address = "s3.example.com".to_owned()),
+            ("address", |one| {
+                one.address = "https://s3.example.com/x".to_owned();
+            }),
+            ("address", |one| {
+                one.address = "https://a:b@s3.example.com".to_owned();
+            }),
+            ("bucket", |one| one.bucket = "a/b".to_owned()),
+            ("folder", |one| one.folder = "../other".to_owned()),
+            ("folder", |one| one.folder.clear()),
+            ("region", |one| one.region = "a\nLD_PRELOAD=x".to_owned()),
+            ("access key", |one| one.key = "a\nRESTIC_X=y".to_owned()),
+            ("secret key", |one| one.secret = "a b".to_owned()),
+            ("passphrase", |one| one.passphrase = "short".to_owned()),
+            ("passphrase", |one| one.passphrase.push_str("\nRESTIC_X=y")),
+        ];
+        for (word, change) in wrong {
+            let why = given(change).unwrap_err();
+            assert!(why.contains(word), "{word}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_storage_that_was_tried_is_kept_only_when_asked_to() {
+        let world = World::new("tried");
+        let (own, host) = (&world.own, &world.host);
+        let file = history::folder(own).join(TRIED);
+        host.looks.replace(vec!["12"]);
+        assert!(try_out(own, host, FILE).is_err());
+        assert!(!file.exists() && !set(own, host));
+        host.looks.replace(vec!["0"]);
+        let tried = try_out(own, host, FILE).unwrap();
+        let rights = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(rights & 0o777, 0o600);
+        drop(tried);
+        assert!(!file.exists() && !set(own, host));
+        let tried = try_out(own, host, FILE).unwrap();
+        assert!(!tried.keep(own, host).unwrap());
+        assert!(!file.exists() && set(own, host));
     }
 
     #[test]

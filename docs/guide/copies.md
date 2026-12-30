@@ -54,7 +54,11 @@ the environment. Two servers with the same names need a `RESTIC_REPOSITORY` each
 
 ## One storage for the whole panel
 
-With [`orcargo serve`](servers.md), give the storage to the panel once, in place of each app. Use the `ORCARGO_DATA` of the panel, and `sudo` for
+With [`orcargo serve`](servers.md), give the storage to the panel once, in place of each app. An owner does this in the page, under
+**Settings**, "Copies in S3 storage": Orcargo tries the storage first and keeps only one that opens. The card then shows when the last
+copy arrived, sends one now, and stops it.
+
+In a terminal it is the same. Use the `ORCARGO_DATA` of the panel, and `sudo` for
 a service that runs as root:
 
 ```sh

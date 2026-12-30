@@ -107,6 +107,12 @@ what! {
     AlertsRemoved = "alerts_removed",
     /// A test message to that chat was asked for.
     AlertsTested = "alerts_tested",
+    /// The storage for the copies of the panel and its apps was set.
+    CopiesSet = "copies_set",
+    /// That storage was taken away.
+    CopiesRemoved = "copies_removed",
+    /// A copy of the panel was asked for.
+    CopySent = "copy_sent",
 }
 
 impl What {

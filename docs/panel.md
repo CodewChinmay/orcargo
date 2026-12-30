@@ -45,6 +45,8 @@ Both are the same server and the same rules. They differ in one part: what answe
 | Remove the containers of a managed app: after its final backup, or without one when it has no backup command and the owner says so | | | | yes |
 | See whether somebody is told of problems in the apps made in the panel | yes | yes | yes | yes |
 | Set, test and remove the chat that is told | | | | yes |
+| See whether copies go to S3 storage, and when the last one arrived | yes | yes | yes | yes |
+| Set and remove that storage; send a copy now | | | | yes |
 | Invite, change and remove viewers and operators; end their keys | | | yes | yes |
 | The same for admins and owners | | | | yes |
 
@@ -55,6 +57,10 @@ Both are the same server and the same rules. They differ in one part: what answe
   input and never as an argument, and are in no answer, no activity entry and no log line. A failed test answers with a word
   and advice of the panel's own, not with what Telegram said. *Proof:* tests set an invented token, make Telegram and
   `curl` say it back, and look for it in every answer, in the text for the log, and in the files of the database.
+- **The storage for copies is a secret of the panel,** and stands in a file of the data folder that only its owner reads, because Docker
+  reads it from there. Its address, keys and passphrase are in no answer, no activity entry, no log line and no argument. Whoever may set it
+  decides where the accounts of the panel go, so it takes an owner and a fresh password. A new one is kept only after it opened.
+  *Proof:* tests set an invented secret and look for it in the answers, the activity and the arguments of Docker.
 - **A viewer sees no text of programs:** no logs, and in status, history, activity and problems only how something ended, with
   "The details are for operators." instead. The numbers that Orcargo
   counts itself stay: how full the disk is and when the last backup was made. A failed migration can name a customer. Such text has a type of its own in the code, and one
@@ -154,7 +160,7 @@ sending release files. SSH runs without prompts and requires a known host key.
   The page sends it in a header: a cookie would go to every port of this machine. "Last used" is written at most once an hour, so
   the 7 days can be up to an hour shorter.
 - **Important acts ask for the password again,** and the code when there is one, after 10 minutes: people, roles, making a key, the
-  authenticator, taking a stack off, adding, giving and removing an address, setting and removing the chat of the alerts, putting a
+  authenticator, taking a stack off, adding, giving and removing an address, setting and removing the chat of the alerts, setting and removing the storage for copies, putting a
   database back, and starting a deployment. This belongs to the session, and signing in counts. Five wrong ones end the session; a right one
   never does: no more are checked at once than may still be wrong, and one too many is told to try again. Taking away
   your own access (a key, another session) never asks. Changing your password always asks for the old one, and the code when there
@@ -261,6 +267,9 @@ the list of stacks; a page of folders has no addresses.
 | `GET alerts` | viewer | yes | Whether a chat is set for the alerts of the apps made in the panel, and since when. Never the token or the chat |
 | `POST alerts`, `DELETE alerts` | owner | no | Set the bot token and the chat, sealed in the database; remove them. Requires a fresh confirmation |
 | `POST alerts/test` | owner | no | Send one test message, at most once in 30 seconds. A failure says what to do next |
+| `GET copies` | viewer | yes | Whether an S3 storage is set for the copies of the panel, when the last one arrived, and what is wrong. Never the address or a key |
+| `POST copies`, `DELETE copies` | owner | no | Try and set the storage; remove it, which leaves the copies there. Requires a fresh confirmation |
+| `POST copies/send` | owner | no | Send a backup of the panel now |
 | `GET addresses` | viewer | yes | Every address and its state, and the gateway; without text of programs for a viewer |
 | `POST addresses`, `DELETE addresses/<id>`, `POST addresses/give` | admin | no | Add, remove, give a free name to a stack that waits. See [addresses](addresses.md) |
 | `POST addresses/<id>/look` | operator | yes | Look again now |

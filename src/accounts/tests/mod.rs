@@ -9,6 +9,7 @@
 
 mod alerts;
 mod attacks;
+mod copies;
 mod every;
 mod flows;
 mod shapes;
@@ -20,7 +21,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -31,7 +32,7 @@ use crate::config::{self, Stack};
 use crate::gateway::name::Name;
 use crate::gateway::plan::Held;
 use crate::http::{self, Identity};
-use crate::machine::{Machine, Output, RunError};
+use crate::machine::{Local, Machine, Output, RunError};
 use crate::panel::Panel;
 use crate::people::{Gate, Moment, SessionToken};
 use crate::store::Number;
@@ -154,12 +155,49 @@ impl Telegram {
     }
 }
 
-/// The machine of the panel itself, which only sends to the pretend Telegram.
-struct Messenger(Arc<Telegram>);
+/// A pretend Docker that runs restic for the panel.
+struct Restic {
+    /// What the look at the storage answers: `0` for one that opens.
+    look: Mutex<&'static str>,
+    /// The arguments and variables of every call.
+    calls: Mutex<Vec<String>>,
+}
+
+impl Default for Restic {
+    fn default() -> Self {
+        Self {
+            look: Mutex::new("0"),
+            calls: Mutex::default(),
+        }
+    }
+}
+
+/// The machine of the panel itself: its own files, the pretend Telegram and the pretend restic.
+struct Messenger {
+    telegram: Arc<Telegram>,
+    restic: Arc<Restic>,
+    files: Local,
+}
+
+impl Messenger {
+    fn new(telegram: Arc<Telegram>, restic: Arc<Restic>) -> Self {
+        Self {
+            telegram,
+            restic,
+            files: Local::new(PathBuf::from("/")),
+        }
+    }
+}
 
 impl Machine for Messenger {
-    fn run(&self, _: &str, _: &[&str], _: Duration) -> Result<Output, RunError> {
-        unreachable!("a secret would be in the arguments")
+    fn run(&self, program: &str, args: &[&str], _: Duration) -> Result<Output, RunError> {
+        assert_eq!(program, "docker", "a secret would be in the arguments");
+        self.restic.calls.lock().unwrap().push(args.join(" "));
+        Ok(Output {
+            success: true,
+            stdout: (*self.restic.look.lock().unwrap()).to_owned(),
+            stderr: "the storage says no".to_owned(),
+        })
     }
     fn feed(
         &self,
@@ -168,35 +206,51 @@ impl Machine for Messenger {
         input: &str,
         _: Duration,
     ) -> Result<Output, RunError> {
-        self.0.feed(program, args, input)
+        self.telegram.feed(program, args, input)
     }
-    fn step(&self, _: &str, _: &[(&str, &str)], _: &mut dyn FnMut(&str)) -> Result<bool, RunError> {
-        unreachable!()
+    fn step(
+        &self,
+        line: &str,
+        variables: &[(&str, &str)],
+        show: &mut dyn FnMut(&str),
+    ) -> Result<bool, RunError> {
+        let call = format!("{line} {variables:?}");
+        self.restic.calls.lock().unwrap().push(call);
+        show(
+            r#"{"message_type":"summary","total_files_processed":1,"total_bytes_processed":3000,"data_added_packed":1000,"snapshot_id":"6ce3fcebc789623d"}"#,
+        );
+        Ok(true)
     }
-    fn read(&self, _: &Path) -> std::io::Result<String> {
-        unreachable!()
+    fn read(&self, path: &Path) -> std::io::Result<String> {
+        self.files.read(path)
     }
-    fn replace(&self, _: &Path, _: &str) -> std::io::Result<()> {
-        unreachable!()
+    fn replace(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        self.files.replace(path, text)
     }
-    fn create(&self, _: &Path, _: &str) -> std::io::Result<()> {
-        unreachable!()
+    fn create(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        self.files.create(path, text)
     }
-    fn list(&self, _: &Path) -> std::io::Result<Vec<String>> {
-        unreachable!()
+    fn create_private(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        self.files.create_private(path, text)
     }
-    fn append(&self, _: &Path, _: &str) -> std::io::Result<()> {
-        unreachable!()
+    fn list(&self, path: &Path) -> std::io::Result<Vec<String>> {
+        self.files.list(path)
+    }
+    fn append(&self, path: &Path, line: &str) -> std::io::Result<()> {
+        self.files.append(path, line)
+    }
+    fn nonempty_file_time(&self, path: &Path) -> std::io::Result<Option<SystemTime>> {
+        self.files.nonempty_file_time(path)
     }
     fn has_variable(&self, _: &str) -> bool {
         false
     }
-    fn locked(&self, _: &Path) -> bool {
-        false
+    fn locked(&self, path: &Path) -> bool {
+        self.files.locked(path)
     }
     fn wait(&self, _: Duration) {}
-    fn exists(&self, _: &Path) -> bool {
-        false
+    fn exists(&self, path: &Path) -> bool {
+        self.files.exists(path)
     }
     fn port_in_use(&self, _: &str, _: u16) -> bool {
         false
@@ -386,6 +440,8 @@ struct World {
     clock: Arc<AtomicU64>,
     /// Where a test message of the alerts goes.
     telegram: Arc<Telegram>,
+    /// Where the copies of the panel go.
+    restic: Arc<Restic>,
     folder: Folder,
 }
 
@@ -401,7 +457,8 @@ impl World {
         let theirs = clock.clone();
         let data = folder.data();
         let telegram = Arc::<Telegram>::default();
-        let messenger = Messenger(telegram.clone());
+        let restic = Arc::<Restic>::default();
+        let messenger = Messenger::new(telegram.clone(), restic.clone());
         let (server, accounts) = Server::start(
             &folder,
             |port| {
@@ -416,6 +473,7 @@ impl World {
             accounts: accounts.unwrap(),
             clock,
             telegram,
+            restic,
             folder,
         }
     }

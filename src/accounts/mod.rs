@@ -5,6 +5,7 @@
 mod activity;
 mod alerts;
 mod api;
+mod copies;
 #[cfg(test)]
 mod tests;
 
@@ -46,7 +47,7 @@ pub struct Accounts {
     /// Set once somebody has an account: there is always an owner from then on.
     people: AtomicBool,
     clock: Box<dyn Fn() -> u64 + Send + Sync>,
-    /// The machine that sends a test message to the chat of the alerts.
+    /// The machine that sends a test message to the chat of the alerts, and the copies of the panel.
     messenger: Box<dyn Machine + Send + Sync>,
 }
 

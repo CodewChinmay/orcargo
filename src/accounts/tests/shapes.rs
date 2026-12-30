@@ -215,6 +215,16 @@ impl Page {
         self.of("DELETE alerts", "alerts", ann, &null);
     }
 
+    /// The storage for the copies: set, read, sent to and removed.
+    fn copies(&mut self, ann: &Member) {
+        let null = Value::Null;
+        self.of("GET copies", "copies", ann, &null);
+        self.of("POST copies", "copies", ann, &super::copies::storage());
+        self.of("POST copies/send", "copies/send", ann, &null);
+        self.of("GET copies", "copies", ann, &null);
+        self.of("DELETE copies", "copies", ann, &null);
+    }
+
     /// The names of the stacks: added, looked at, given and removed.
     fn addresses(&mut self, ann: &Member) {
         let null = Value::Null;
@@ -271,6 +281,7 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
     page.of("GET disk", "disk", &ann, &json!(null));
     page.of("POST disk/look", "disk/look", &ann, &json!(null));
     page.alerts(&ann);
+    page.copies(&ann);
     page.addresses(&ann);
     page.settings(&ann);
     let database = page.of(

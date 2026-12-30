@@ -113,6 +113,10 @@ pub(crate) enum Endpoint {
     SetAlerts,
     RemoveAlerts,
     TestAlerts,
+    Copies,
+    SetCopies,
+    RemoveCopies,
+    SendCopy,
     Addresses,
     AddAddress,
     GiveName,
@@ -291,6 +295,16 @@ pub(crate) const ADDRESSES: &[Address] = &[
     }),
     (Method::POST, "alerts/test", person(Role::Owner), |_| {
         Endpoint::TestAlerts
+    }),
+    (Method::GET, "copies", SEE, |_| Endpoint::Copies),
+    (Method::POST, "copies", person(Role::Owner), |_| {
+        Endpoint::SetCopies
+    }),
+    (Method::DELETE, "copies", person(Role::Owner), |_| {
+        Endpoint::RemoveCopies
+    }),
+    (Method::POST, "copies/send", person(Role::Owner), |_| {
+        Endpoint::SendCopy
     }),
     (Method::POST, "addresses", person(Role::Admin), |_| {
         Endpoint::AddAddress
