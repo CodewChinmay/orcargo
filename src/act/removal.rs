@@ -10,7 +10,7 @@ use crate::backup::{self, BackupError};
 use crate::compose::{NetworkState, ProjectNetwork};
 use crate::config::Stack;
 use crate::gateway::{docker as gateway, way};
-use crate::history;
+use crate::history::{self, Attempt, History};
 use crate::machine::Machine;
 use crate::probe::{self, message_of};
 use crate::update::Person;
@@ -91,18 +91,27 @@ pub(crate) fn remove(
         return Err(Error::Name);
     }
     // Decided here, under the lock: the settings file may differ from what the page believed.
-    let before = before(stack, without_backup)?;
+    let mut before = before(stack, without_backup)?;
     if removed(stack, machine) {
         return Ok(());
     }
     let settings = probe::settings(stack, machine).map_err(Error::Settings)?;
     if !removal_started(stack, machine) {
-        let _owned = owned(stack, machine, &settings)?;
+        let owned = owned(stack, machine, &settings)?;
+        // The backup command needs the container of the app, and one that never came to run has nothing to lose:
+        // its volumes stay.
+        if owned.is_empty() && never_ran(stack, machine)? {
+            before = Before::Nothing;
+            person.show(
+                "This app never ran, so there is nothing to back up. A volume that it has stays.",
+            );
+        }
         let made = match before {
             Before::Backup => {
                 person.show("Making the final backup.");
                 backup::under_lock(stack, machine, person.asker(), true)?.to_string()
             }
+            Before::Nothing if backup::command(stack).is_some() => NO_BACKUP.to_owned(),
             Before::Nothing => {
                 person.show(
                     "Orcargo has no backup of this app: it has no backup command, so none is made. What is inside its containers is lost.",
@@ -135,6 +144,13 @@ pub(crate) fn remove(
         }
     });
     Ok(())
+}
+
+/// Whether no version ever ran, so that no person can have put anything into the app.
+fn never_ran(stack: &Stack, machine: &dyn Machine) -> Result<bool, Error> {
+    let history =
+        History::read(stack, machine).map_err(|error| Error::Settings(error.to_string()))?;
+    Ok(!history.attempts.iter().any(Attempt::settled))
 }
 
 /// Removes the networks that Compose made for this app alone, once its containers are gone. A
@@ -246,6 +262,8 @@ mod tests {
     #[derive(Default)]
     struct Host {
         folder: String,
+        /// The app has no container.
+        empty: bool,
         /// A container of another folder is in the same Compose project.
         shared: bool,
         backup_fails: AtomicBool,
@@ -376,6 +394,9 @@ mod tests {
                 } else {
                     &self.folder
                 };
+                if self.empty {
+                    return good(String::new());
+                }
                 let (first, second) = ("a".repeat(64), "b".repeat(64));
                 return good(format!(
                     "\"{first}\"\t\"{}\"\n\"{second}\"\t\"{other}\"\n",
@@ -556,6 +577,27 @@ mod tests {
         remove(&stack, &host, &mut told, "site", false).unwrap();
         assert_eq!(host.did().get(2..).unwrap(), gone());
         assert_eq!(host.file("removal-started").as_deref(), Some("1800000000"));
+        assert!(removed(&stack, &host));
+    }
+
+    #[test]
+    fn an_app_that_never_ran_goes_without_the_backup_that_it_cannot_make() {
+        let (stack, mut host) = app("never", WITH_BACKUP);
+        host.empty = true;
+        host.backup_fails.store(true, Ordering::Relaxed);
+        let mut told = Told::default();
+        // One that ran has data in its volume, also when somebody took its container away.
+        let change = |ending: &str| {
+            format!(
+                "{{\"event\":\"started\",\"time\":1,\"kind\":\"install\",\"from\":\"1\",\"to\":\"1\",\"first\":1,\"before\":null}}\n{{\"event\":\"finished\",\"time\":2,\"ending\":\"{ending}\",\"message\":\"\"}}\n"
+            )
+        };
+        *host.history.lock().unwrap() = change("succeeded");
+        let failed = remove(&stack, &host, &mut told, "site", false).unwrap_err();
+        assert!(matches!(failed, Error::Backup(_)), "{failed}");
+
+        *host.history.lock().unwrap() = change("failed");
+        remove(&stack, &host, &mut told, "site", false).unwrap();
         assert!(removed(&stack, &host));
     }
 

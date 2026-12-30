@@ -550,7 +550,10 @@ fn changed(result: Result<(), UpdateError>) -> anyhow::Result<ExitCode> {
     match result {
         Ok(()) => Ok(ExitCode::SUCCESS),
         Err(
-            error @ (UpdateError::Restored { .. } | UpdateError::Failed(_) | UpdateError::NotReady),
+            error @ (UpdateError::Restored { .. }
+            | UpdateError::TakenBack { .. }
+            | UpdateError::Failed(_)
+            | UpdateError::NotReady),
         ) => {
             eprintln!("\norcargo: {error}");
             Ok(ExitCode::from(1))

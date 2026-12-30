@@ -7,6 +7,7 @@ use super::api::{app_refusal, bad, read, session, text, Request};
 use super::Accounts;
 use crate::apps;
 use crate::build;
+use crate::code_app::Entries;
 use crate::machine::{Local, Machine};
 use crate::panel::{refuse, unknown, Panel, Refusal, Sent};
 use crate::store::{AccessError, Number};
@@ -79,6 +80,7 @@ impl Accounts {
                     &machine,
                     name,
                     &version,
+                    &Entries::default(),
                     Some(actor),
                     now,
                     |change| change.may_create_app(by, now),

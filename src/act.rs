@@ -47,6 +47,9 @@ pub enum ActError {
     /// An app was removed or the removal is in progress.
     #[error("this app has entered removal")]
     Removing,
+    /// Which container has the data is not certain.
+    #[error("{}", crate::update::MOVING)]
+    Moving,
     /// The version that would start may not fit the database.
     #[error("{0}. Starting it now could run a version that does not fit the database: finish the update, or go back")]
     Unfinished(String),
@@ -104,6 +107,9 @@ pub fn run(
     let settings = probe::settings(stack, machine).map_err(ActError::Settings)?;
     let docker = |error: String| ActError::Docker(message_of(&settings, &error));
     if !matches!(action, Action::Stop { .. } | Action::StopAll) {
+        if crate::update::moving(stack, machine) {
+            return Err(ActError::Moving);
+        }
         let history = History::read(stack, machine)?;
         if let Some(open) = history.attempts.last().filter(|last| !last.settled()) {
             return Err(ActError::Unfinished(open.sentence()));

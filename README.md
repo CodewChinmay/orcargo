@@ -26,8 +26,8 @@ ready, how the stack is doing, and brings it safely to another version.
 | `orcargo copies init`, `send`, `list`, `fetch` | Every good backup also in S3 storage, sealed with a passphrase, and getting one back | Adds copies there; `fetch` writes over nothing |
 | `orcargo restore-drill` | Prove that the newest backup can be put back: restore it into a copy beside the stack, and look at it | A copy in Docker, removed after |
 | `orcargo update <version>` | Check, back up, migrate, start, and wait until the new version is healthy | Yes |
-| `orcargo create <name> <folder>` | An app of the panel from the code in a folder, or on a Git server with `--git <address>`: build its Dockerfile with a limit on memory and time, and start it | A new app |
-| `orcargo build <app> <folder>` | Build a new version of such an app; `orcargo update` starts it | A new image; nothing that runs |
+| `orcargo create <name> <folder>` | An app of the panel from the code in a folder, or on a Git server with `--git <address>`: build its Dockerfile with a limit on memory and time, and start it. `--data`, `--before` and `--health` make its new versions safe | A new app |
+| `orcargo build <app> <folder>` | Build a new version of such an app; `orcargo update` starts it, and goes back by itself when it fails | A new image; with a new `--data` the app is started again |
 | `orcargo rollback` | Go back to the version before the last update | Yes |
 | `orcargo install <version>` | The first start on a new server | Yes |
 | `orcargo deploy <version>` | From a laptop: send the files of a version, and update or install on the server | Yes |

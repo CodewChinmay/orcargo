@@ -218,6 +218,14 @@ how it is used; here is why it is so.
   so a build cannot replace an image of somebody else.
 - **The code is copied before the wait for another build,** so the version is the code of the moment it was asked for. The copy is private and
   removed after.
+- **What an app says about itself stands in its settings file,** in one line of comment, and the rest of that file and the Compose file are made from
+  it. So the answers and the files cannot differ. Before a change Orcargo makes the files again and compares: one that somebody changed by hand is
+  not written over.
+- **A new data folder is moved while the old container still stands.** The volume is filled and backed up first, and only then the container
+  is made anew. Until that moment every failure leads back to the container with the data in it. A file (`data-moving.json`) says from the first
+  step to the last that this goes on: after a crash two places can hold data, so no start and no update runs before the move is settled.
+- **The health page is asked from a container in the network of the app,** as the image of the app may hold no program that can ask. It uses the
+  address that the gateway uses, so an app that listens on `127.0.0.1` only is not called healthy.
 - **A zip file goes to an address of its own, and is built by a second request.** Every other address takes a little JSON, and that limit
   stays. This one lets in owners only, takes one file at a time, writes it to the disk as it comes and never holds it in memory. The
   second request names the file that was kept, so a name that is refused does not cost sending the file again. A file belongs to who sent
@@ -376,6 +384,10 @@ file. Accounts, or answering a network, would change that; then look again, crat
 - **An event is written before its action.** A crash or lost connection can then never hide that something was going on.
 - **"The database may have changed" sticks.** After a failed migration, a second attempt that fails early must not start
   the old version by itself, and still remembers the last version that worked and the moment to go back to.
+- **Going back by itself after the database may have changed is for a stack that asks for it** (`rollback.automatic`), as an app that Orcargo builds
+  from code does: there the backup and the steps that put it back are Orcargo's own. The failed update ends in the history first, then the way
+  back begins as a change of its own, so a crash in between leaves something that `rollback` can finish. It never follows an attempt that was
+  left open: the backup is from before that one, and people may have used the stack since.
 - **The version lives in the env file only.** A variable of the same name in the shell would win over the file, so
   Orcargo refuses to start then.
 - **A backup is put back only under the version that made it.** Its version comes from the history; what is not certain is refused. The list is

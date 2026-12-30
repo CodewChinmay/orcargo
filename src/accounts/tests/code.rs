@@ -156,7 +156,18 @@ fn a_new_version_is_built_only_for_an_app_from_code() {
     let name = crate::apps::Name::parse("blog".to_owned()).unwrap();
     let blog = world
         .accounts
-        .with(|store| build::make(store, &machine, name, &one, None, Moment(0), |_| Ok(())))
+        .with(|store| {
+            build::make(
+                store,
+                &machine,
+                name,
+                &one,
+                &crate::code_app::Entries::default(),
+                None,
+                Moment(0),
+                |_| Ok(()),
+            )
+        })
         .unwrap();
     let begun = Arc::new(Mutex::new(Vec::new()));
     let theirs = begun.clone();

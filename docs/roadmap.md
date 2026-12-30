@@ -241,7 +241,7 @@ This finished the copies before the builds, which moved to 0.17.0.
 - [x] **6.3** Code from any Git server, with a deploy key or a token that may only read. Fetching runs in a small container,
   and the secret is never an argument of a program. `build`
   *Proof:* the token is in no job file, no log and no list of processes.
-- [ ] **6.4** A new version from code goes through the safe update: build, backup, the "before" command, start, healthy. A
+- [x] **6.4** A new version from code goes through the safe update: build, backup, the "before" command, start, healthy. A
   version that does not become healthy never replaces the one that works. `core`
   *Proof:* the demo, with a build that fails, a migration that fails, and a version that never becomes healthy.
 - [ ] **6.5** Going back to one of the last five versions takes seconds; nothing is built again. `core`
