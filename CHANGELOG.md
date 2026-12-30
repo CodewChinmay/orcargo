@@ -10,6 +10,8 @@ break something, and says so here.
 - `orcargo create blog .` makes an app from the code in a folder: it builds the `Dockerfile` there and starts the app. `orcargo build blog .` builds
   a new version, and `orcargo update` and `rollback` change to it and back. What `.gitignore` names and `.env` files are not in the build.
   See [start from code in a folder](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#start-from-code-in-a-folder).
+- The same from a browser: an owner sends the code as a zip file, with **New app from code** on the page Stacks, or **New version from a zip
+  file** on the page of the app. Orcargo builds it, shows the output, and starts it or updates to it.
 - A build has a limit on its memory, half of the machine unless you say otherwise, and on its time, 30 minutes. One runs at a time. It
   needs the buildx plugin of Docker, and runs in a privileged container that is stopped after it: build only code that you trust.
 

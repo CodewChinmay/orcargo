@@ -102,6 +102,10 @@ pub(crate) enum Endpoint {
     TakeOff(Number),
     ImageApp,
     CatalogueApp,
+    /// The one address that takes a file, and not JSON.
+    Upload,
+    CodeApp,
+    BuildApp(Number),
     AppVariables(Number),
     SetAppVariable(Number),
     RemoveAppVariable(Number),
@@ -249,6 +253,15 @@ pub(crate) const ADDRESSES: &[Address] = &[
     }),
     (Method::POST, "apps/catalogue", person(Role::Owner), |_| {
         Endpoint::CatalogueApp
+    }),
+    (Method::POST, "uploads", person(Role::Owner), |_| {
+        Endpoint::Upload
+    }),
+    (Method::POST, "apps/code", person(Role::Owner), |_| {
+        Endpoint::CodeApp
+    }),
+    (Method::POST, "stacks/*/build", person(Role::Owner), |id| {
+        Endpoint::BuildApp(Number(id))
     }),
     (
         Method::GET,

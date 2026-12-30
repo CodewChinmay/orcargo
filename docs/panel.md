@@ -257,6 +257,9 @@ the list of stacks; a page of folders has no addresses.
 | `DELETE stacks/<id>` | admin | no | Take it off the list |
 | `POST apps/image` | owner | no | Use an image to make a stack. Requires a fresh confirmation |
 | `POST apps/catalogue` | owner | no | Use a catalogue entry to make a stack. Requires a fresh confirmation |
+| `POST uploads` | owner | no | Send a zip file with the code of an app, at most 200 MB. The only address that takes no JSON |
+| `POST apps/code` | owner | no | Make an app of that file: build it and start it. Requires a fresh confirmation |
+| `POST stacks/<id>/build` | owner | no | Build a new version of an app from code, and update to it. Requires a fresh confirmation |
 | `GET stacks/<id>/variables` | owner | no | List variable names and whether each is secret |
 | `POST stacks/<id>/variables`, `DELETE stacks/<id>/variables` | owner | no | Set or remove a variable. Requires a fresh confirmation |
 | `GET stacks/<id>/backups` | viewer | yes | How many backup archives a catalogue app keeps, their size, and how many were chosen to stay |

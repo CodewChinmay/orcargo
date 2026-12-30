@@ -260,6 +260,11 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
             "name": "site", "image": "nginx:1.28"
         }),
     );
+    let sent = page.world.send("POST", "uploads", Some(&ann.token), "PK");
+    assert!(fits(&shown("POST uploads").answers[0], &sent.json()));
+    page.seen.insert("POST uploads".to_owned());
+    let code = json!({ "name": "blog", "upload": sent.json()["upload"] });
+    page.of("POST apps/code", "apps/code", &ann, &code);
     let path = format!("stacks/{}/variables", app["number"]);
     page.of(
         "POST stacks/<id>/variables",

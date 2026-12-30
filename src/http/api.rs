@@ -45,9 +45,11 @@ impl Default for Strangers {
     }
 }
 
-struct Served<M> {
+pub(super) struct Served<M> {
     panel: Arc<Panel<M>>,
-    accounts: Option<Arc<Accounts>>,
+    pub(super) accounts: Option<Arc<Accounts>>,
+    /// The one place for a file that arrives.
+    pub(super) uploads: Arc<Semaphore>,
     strangers: Strangers,
 }
 
@@ -81,9 +83,11 @@ where
     let served = Served {
         panel,
         accounts,
+        uploads: Arc::new(Semaphore::new(1)),
         strangers: Strangers::default(),
     };
     Router::new()
+        .route(&format!("{BASE}uploads"), any(super::upload::take::<M>))
         .route(&format!("{BASE}{{*path}}"), any(ask::<M>))
         .fallback(async || refused(StatusCode::NOT_FOUND))
         .with_state(Arc::new(served))
@@ -187,7 +191,7 @@ fn for_key(json: &str, own: i64) -> Result<String, Refusal> {
     Ok(value.to_string())
 }
 
-fn answer(refusal: Refusal) -> Response<Body> {
+pub(super) fn answer(refusal: Refusal) -> Response<Body> {
     let Refusal {
         status,
         message,

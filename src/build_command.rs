@@ -6,7 +6,6 @@ use std::process::ExitCode;
 use anyhow::Context as _;
 use clap::Args;
 use orcargo::apps::Name;
-use orcargo::history::{Attempt, History};
 use orcargo::machine::{Local, Machine as _};
 use orcargo::people::Moment;
 use orcargo::stacks::{self, ListError, Listed};
@@ -55,7 +54,15 @@ impl Create {
         let mut store = Store::create(&data)?;
         let by = terminal.asker();
         let now = Moment(machine.now());
-        let app = build::make(&mut store, &machine, name, &version, by.as_ref(), now)?;
+        let app = build::make(
+            &mut store,
+            &machine,
+            name,
+            &version,
+            by.as_ref(),
+            now,
+            |_| Ok(()),
+        )?;
         drop(store);
         terminal.show(&format!(
             "App {} is number {} on the list, in {}.",
@@ -104,7 +111,7 @@ impl Code {
                 stack,
                 &machine,
                 data,
-                &self.folder,
+                build::Code::Folder(&self.folder),
                 version,
                 self.memory,
                 person,
@@ -116,8 +123,7 @@ impl Code {
             terminal.show(&again);
             return Ok(ExitCode::from(1));
         }
-        let history = History::read(stack, &machine)?;
-        if history.attempts.iter().any(Attempt::settled) {
+        if build::ran(stack, &machine)? {
             terminal.show(&format!(
                 "\nVersion {version} is built. Start it with:\n  orcargo update {version} --file {}",
                 app.folder.join(&app.file).display()

@@ -218,6 +218,14 @@ how it is used; here is why it is so.
   so a build cannot replace an image of somebody else.
 - **The code is copied before the wait for another build,** so the version is the code of the moment it was asked for. The copy is private and
   removed after.
+- **A zip file goes to an address of its own, and is built by a second request.** Every other address takes a little JSON, and that limit stays.
+  This one lets in owners with a fresh password only, takes one file at a time, writes it to the disk as it comes and never holds it in memory. The
+  second request names the file that was kept, so a name that is refused does not cost sending the file again. A file belongs to who sent
+  it, a newer one takes its place, and a start of the panel removes what waits.
+- **A zip file is unpacked as if a stranger made it.** The size is counted while it is unpacked, because what the file says about itself can be a
+  lie. A name or a link that leads outside is refused, and links are made last, so no file is written through one.
+- **A version from the browser is started too,** after a question. In a terminal the next command does that; on the page there would only be one
+  more button.
 - **Env files are left out by name and not by content.** A search for secrets would miss some and look like a promise.
 
 ## Watching production
@@ -419,11 +427,13 @@ work: one page for the stacks of a machine, where a person sees a problem and do
 - **At most 32 requests at a time,** so that a program that only opens connections cannot take what a running update needs. At
   most 24 of them may be callers without the key. When one more comes, the one of those that waited longest is closed: who has
   the key still gets in.
-- **One request for each connection,** at most 16 KiB with its headers, sent within five seconds. An answer that nobody reads is
+- **One request for each connection,** at most 16 KiB with its headers, sent within five seconds. Only a zip file with code may be larger and
+  slower, after its headers proved who sends it. An answer that nobody reads is
   given up.
 - **One way in.** One place decides from the headers who asks, and one table says who may call which address. An address that
   is not in the table is refused, and the body of who is not let in is never read.
-- **A change comes as JSON and from our own page.** `POST`, `PUT`, `PATCH` and `DELETE` need `Content-Type: application/json`,
+- **A change comes as JSON and from our own page.** `POST`, `PUT`, `PATCH` and `DELETE` need `Content-Type: application/json`
+  (`application/zip` for the one address that takes a file, which is a type that a form of another website cannot send either),
   and an `Origin`, when there is one, must be `http://` and the `Host`. No answer allows another website anything (no CORS).
 - **No free command.** The page sends one of a few orders. A name must belong to the stack, a version must look like one, and the
   steps come from `orcargo.yaml`, which the page cannot change.
@@ -466,7 +476,8 @@ The server writes down what it did, and this machine what it sent. `src/timeline
 
 A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
 `orcargo.yaml`. After a backup or an update of a catalogue app that was made and verified, the older archives
-go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-backups) says what never goes. A build is written down the same way; today it is ordered in a terminal only.
+go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-backups) says what never goes.
+A build is written down the same way. The order names a version, and the code is the zip file that was sent before it.
 
 ### One program for every stack
 

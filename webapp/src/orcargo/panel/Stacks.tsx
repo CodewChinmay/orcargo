@@ -12,6 +12,7 @@ import { type Look, useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { AddressLink } from "./AddressLinks";
 import { BackupsKept } from "./BackupsKept";
+import { listed, NewVersion, useZip, ZipField } from "./Code";
 import { CopyCommand, shellArgument } from "./Commands";
 import type { Observations } from "./environment/observations";
 import { Field, Problem, useSending } from "./fields";
@@ -48,7 +49,7 @@ export function Stacks({
   );
   // What each row found: what needs fixing comes first. Rows of the same kind keep the order of the list.
   const [ranks, setRanks] = useState<Record<number, number>>({});
-  const [creating, setCreating] = useState<"image" | "catalogue">();
+  const [creating, setCreating] = useState<"image" | "code" | "catalogue">();
   const [created, setCreated] = useState<Created>();
   const starting = useSending();
   const onRank = useCallback((number: number, rank: number) => {
@@ -83,6 +84,7 @@ export function Stacks({
           !project && me.role === "owner" ? (
             <>
               <Button onClick={() => setCreating("image")}>New app from an image</Button>
+              <Button onClick={() => setCreating("code")}>New app from code</Button>
               <Button onClick={() => setCreating("catalogue")}>New app from the catalogue</Button>
             </>
           ) : undefined
@@ -101,7 +103,17 @@ export function Stacks({
           onStatus={onStatus}
         />
       ) : null}
-      {creating && me.role === "owner" ? (
+      {creating === "code" && me.role === "owner" ? (
+        <NewAppFromCode
+          onClose={() => setCreating(undefined)}
+          onBegun={(app) => {
+            setCreating(undefined);
+            stacks.again();
+            go(`stacks/${app.number}/change/${app.id}`);
+          }}
+        />
+      ) : null}
+      {creating && creating !== "code" && me.role === "owner" ? (
         <NewApp
           kind={creating}
           onClose={() => setCreating(undefined)}
@@ -277,6 +289,47 @@ function NewApp({
       <p className={s.quiet}>
         Orcargo makes the app in a folder of its own and adds it to the list of stacks. It is not
         started by this: the next step offers to start it.
+      </p>
+    </ActWindow>
+  );
+}
+
+/** The code of an app as a zip file: it is built and started at once. */
+function NewAppFromCode({
+  onClose,
+  onBegun,
+}: {
+  onClose: () => void;
+  onBegun: (app: { number: number; id: number }) => void;
+}) {
+  const [name, setName] = useState("");
+  const zip = useZip();
+  return (
+    <ActWindow
+      title="New app from code"
+      yes="Build and start"
+      onClose={onClose}
+      work={async () => {
+        const app = await zip.use((upload) =>
+          send<{ number: number; id: number }>("apps/code", "POST", { name, upload }),
+        );
+        await listed(app.number);
+        onBegun(app);
+      }}
+    >
+      <Field
+        label="App name"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        maxLength={64}
+        required
+        data-first
+      />
+      <ZipField zip={zip} />
+      <p className={s.quiet}>
+        Orcargo builds the code on this machine and starts the app. When it needs settings, add them
+        as variables on its page and send the code again. Orcargo makes no backup of an app made
+        from code.
       </p>
     </ActWindow>
   );
@@ -704,6 +757,7 @@ export function StackPage({
           onChangeClosed={() => go(`stacks/${stack.number}`)}
         />
       )}
+      {app && stack.from_code ? <NewVersion key={`code/${stack.number}`} stack={stack} /> : null}
       {app ? <Variables key={stack.number} number={stack.number} /> : null}
       {stack && atLeast(me.role, "admin") ? (
         <section className={s.careful} aria-labelledby="careful">

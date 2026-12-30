@@ -9,6 +9,7 @@
 
 mod alerts;
 mod attacks;
+mod code;
 mod copies;
 mod every;
 mod flows;
@@ -396,6 +397,22 @@ impl Reply {
 }
 
 fn send(port: u16, method: &str, path: &str, bearer: Option<&str>, body: &str) -> Reply {
+    let kind = if path == "uploads" {
+        "application/zip"
+    } else {
+        "application/json"
+    };
+    send_kind(port, method, path, bearer, kind, body.as_bytes())
+}
+
+fn send_kind(
+    port: u16,
+    method: &str,
+    path: &str,
+    bearer: Option<&str>,
+    kind: &str,
+    body: &[u8],
+) -> Reply {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(30)))
@@ -407,13 +424,15 @@ fn send(port: u16, method: &str, path: &str, bearer: Option<&str>, body: &str) -
     if method != "GET" {
         write!(
             request,
-            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            "Content-Type: {kind}\r\nContent-Length: {}\r\n",
             body.len()
         )
         .unwrap();
     }
-    write!(request, "\r\n{body}").unwrap();
-    stream.write_all(request.as_bytes()).unwrap();
+    request.push_str("\r\n");
+    // In one piece, as a small request of a browser arrives.
+    let request = [request.as_bytes(), body].concat();
+    stream.write_all(&request).unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     let (head, body) = answer.split_once("\r\n\r\n").unwrap_or_else(|| {

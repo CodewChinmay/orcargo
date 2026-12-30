@@ -131,8 +131,10 @@ beforeEach(() => {
       const path = url.replace("api/v1/", "").split("?")[0] ?? "";
       const what = `${init.method} ${path}`;
       const headers = init.headers as Record<string, string>;
-      if (init.method !== "GET") expect(headers["Content-Type"]).toBe("application/json");
-      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      const file = init.body instanceof Blob;
+      if (init.method !== "GET")
+        expect(headers["Content-Type"]).toBe(file ? "application/zip" : "application/json");
+      const body = file ? init.body : init.body ? JSON.parse(String(init.body)) : undefined;
       asked.push({ what, body, bearer: headers.Authorization?.replace("Bearer ", "") });
       const give = server[what];
       if (give === undefined) return new Response("there is nothing here", { status: 404 });
@@ -1747,6 +1749,75 @@ describe("a new app", () => {
     click("Start site now");
     await waitFor(() => expect(sent("POST stacks/3/act")[0]?.body).toEqual({ do: "start_all" }));
     await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/9"));
+  });
+});
+
+describe("an app from code", () => {
+  const choose = (size = 10) => {
+    const file = new File(["PK"], "blog.zip", { type: "application/zip" });
+    Object.defineProperty(file, "size", { value: size });
+    fireEvent.change(dialog().getByLabelText(/Zip file with the code/), {
+      target: { files: [file] },
+    });
+    return file;
+  };
+  // jsdom holds a file field that a test filled for empty, and would not send the form of a click.
+  const submit = (button: string) => {
+    const form = dialog().getByRole<HTMLButtonElement>("button", { name: button }).form;
+    if (form) fireEvent.submit(form);
+  };
+
+  it("sends the file once, also when the name is refused, and shows the build", async () => {
+    server["POST uploads"] = { upload: "abc" };
+    server["POST apps/code"] = refused(400, "this name cannot be used");
+    await signedIn("owner");
+    fireEvent.click(await screen.findByRole("button", { name: "New app from code" }));
+    type("App name", "shop", dialog());
+    const file = choose();
+    submit("Build and start");
+    await screen.findByText("This name cannot be used.");
+    server["POST apps/code"] = { number: 3, id: 1 };
+    submit("Build and start");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/1"));
+    expect(sent("POST uploads").map((one) => one.body)).toEqual([file]);
+    expect(sent("POST apps/code")[1]?.body).toEqual({ name: "shop", upload: "abc" });
+  });
+
+  it("gets a new version, and a file that is gone is sent again", async () => {
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["POST uploads"] = { upload: "abc" };
+    server["POST stacks/3/build"] = refused(410, "the file is not here any more; send it again");
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click(await screen.findByRole("button", { name: "New version from a zip file…" }));
+    choose();
+    submit("Build and update");
+    await screen.findByText(/not here any more/);
+    server["POST stacks/3/build"] = { id: 4 };
+    submit("Build and update");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/4"));
+    expect(sent("POST uploads")).toHaveLength(2);
+  });
+
+  it("says before sending that a file is too large", async () => {
+    await signedIn("owner");
+    fireEvent.click(await screen.findByRole("button", { name: "New app from code" }));
+    choose(300_000_000);
+    const field = dialog().getByLabelText<HTMLInputElement>(/Zip file with the code/);
+    expect(field.validationMessage).toBe("This file has 300 MB. At most 200 MB can be sent.");
+  });
+
+  it("is offered to an owner only, and only for an app that Orcargo builds", async () => {
+    server["GET stacks"] = [{ ...STACK, managed: true }];
+    server["GET stacks/3/variables"] = [];
+    await signedIn("owner", "#/stacks/3");
+    await screen.findByRole("button", { name: "Remove app…" });
+    expect(screen.queryByRole("button", { name: /New version from a zip/ })).toBeNull();
+    cleanup();
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    await signedIn("admin", "#/stacks/3");
+    await screen.findByRole("button", { name: "Remove from this list…" });
+    expect(screen.queryByRole("button", { name: /New version from a zip/ })).toBeNull();
   });
 });
 
