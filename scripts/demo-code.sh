@@ -259,9 +259,11 @@ said "back from"
 
 say "a backup by hand, and putting it back"
 notes=$(inside 'cat /data/notes')
+# Its name is random, and an earlier backup is of an update that was cut off, which may not go back.
+touch "$work/earlier"
 orcargo 0 backup --file "$app/orcargo.yaml"
 inside 'echo later >>/data/notes'
-backup=$(cd "$app/backups" && find . -name 'manual.*' -newer "$work/patient" | sort | tail -n 1)
+backup=$(cd "$app/backups" && find . -name 'manual.*' -newer "$work/earlier")
 orcargo 0 restore "${backup#./}" --yes --file "$app/orcargo.yaml"
 expect "the notes" "$notes" "$(inside 'cat /data/notes')"
 
