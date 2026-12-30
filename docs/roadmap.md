@@ -229,10 +229,9 @@ Two more points of the backup milestone came before the builds; the milestones a
 
 ## 0.15.0: backup and restore, complete
 
-- [ ] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
-  *Built for catalogue apps in 0.7.0, as a command. Since 0.8.0 the history keeps the result, and `status` shows it since 0.10.0. A stack with a backup command of its
-  own cannot be drilled yet.*
+- [x] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
   *Proof:* the demo restores into a second container, and a broken backup is reported.
+  *Missing:* a database whose data is in a folder of the machine, a drill by itself from `serve`, and one ordered on the page.
 - [ ] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
 - [ ] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
 

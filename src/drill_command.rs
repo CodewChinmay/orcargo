@@ -1,4 +1,4 @@
-//! Command line and repeat schedule for catalogue restore drills.
+//! Command line and repeat schedule for restore drills.
 
 use std::process::ExitCode;
 
@@ -25,10 +25,18 @@ impl Options {
         }
         loop {
             let (stack, machine) = open(&self.place)?;
-            let result = restore_drill::run(&stack, &machine, Asker::at_terminal(&machine));
+            let result = restore_drill::run(
+                &stack,
+                &machine,
+                Asker::at_terminal(&machine),
+                &mut |line| println!("{line}"),
+            );
             let time = time::utc(machine.now());
             match &result {
-                Ok(()) => print(&format!("{time}  Isolated catalogue restore verified.\n"))?,
+                Ok(Some(backup)) => print(&format!(
+                    "\n{time}  The backup {backup} was put back in a copy and passed every step. The copy is removed.\n"
+                ))?,
+                Ok(None) => print(&format!("{time}  Isolated catalogue restore verified.\n"))?,
                 Err(error) => eprintln!("{time}  Restore drill failed: {error}"),
             }
             let Some(every) = self.every else {

@@ -137,7 +137,7 @@ export COMPOSE_PROJECT_NAME=$project DEMO_IMAGE=$project
 work=$(mktemp -d "${TMPDIR:-/tmp}/orcargo-demo.XXXXXX")
 mkdir "$work/stack"
 # Named one by one: a .env, dumps and history of a demo run by hand stay behind.
-for name in app backup.sh backups.sh compose.yaml env.example orcargo.yaml restore.sh; do
+for name in app backup.sh backups.sh check.sh compose.yaml env.example orcargo.yaml restore.sh; do
   cp -R "$root/examples/demo/$name" "$work/stack/"
 done
 cd "$work/stack"
@@ -255,6 +255,40 @@ said "the last restore did not finish"
 mv restore.sh.kept restore.sh
 orcargo 0 restore "$chosen" --yes
 expect "every note is back" "$before" "$(notes)"
+
+# What Docker has of restore drills now, also of one that is not from here.
+drills() {
+  docker ps -aq --filter name=orcargo-drill- &&
+    docker volume ls -q --filter name=orcargo-drill- &&
+    docker network ls -q --filter name=orcargo-drill-
+}
+
+say "a restore drill in a copy of the database"
+other_drills=$(drills)
+orcargo 0 backup
+note sixth
+live=$(docker compose ps --quiet db)
+orcargo 0 restore-drill
+said "3 notes"
+said "passed every step"
+expect "the notes of the stack stay" "$before"$'\nsixth' "$(notes)"
+expect "the database of the stack runs on" "$live" "$(docker compose ps --quiet db)"
+expect "the version served" 1.1.0 "$(page /version)"
+expect "nothing of the copy is left" "$other_drills" "$(drills)"
+orcargo 0 status
+said "a backup was put back and worked"
+
+say "a restore drill finds a broken backup"
+broken=backups/manual-$(($(date +%s) + 5)).sql
+echo "CREATE TABLE notes (" >"$broken"
+orcargo 1 restore-drill
+said "\`./restore.sh\` failed"
+expect "the notes of the stack stay" "$before"$'\nsixth' "$(notes)"
+expect "nothing of the copy is left" "$other_drills" "$(drills)"
+orcargo 0 status
+said "the backup may not be usable; the last that worked was"
+rm "$broken"
+sql "DELETE FROM notes WHERE body = 'sixth'"
 
 say "a failure before the migration: the backup cannot be made"
 mv backups backups.kept

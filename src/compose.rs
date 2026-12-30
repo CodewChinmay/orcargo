@@ -381,13 +381,16 @@ fn listed(stack: &Stack, machine: &dyn Machine, args: &[&str]) -> Result<Vec<Con
 /// # Errors
 /// The message of Docker, or why its answer cannot be read. It can hold values of settings.
 pub fn project(stack: &Stack, machine: &dyn Machine) -> Result<Project, String> {
-    serde_json::from_str(&compose(
-        stack,
-        machine,
-        &["config", "--format", "json"],
-        LIMIT,
-    )?)
-    .map_err(|error| format!("cannot read the answer of docker compose config: {error}"))
+    serde_json::from_str(&resolved(stack, machine)?)
+        .map_err(|error| format!("cannot read the answer of docker compose config: {error}"))
+}
+
+/// The same as Compose writes it, with every value of the settings: it stays inside the program.
+///
+/// # Errors
+/// The message of Docker. It can hold values of settings.
+pub(crate) fn resolved(stack: &Stack, machine: &dyn Machine) -> Result<String, String> {
+    compose(stack, machine, &["config", "--format", "json"], LIMIT)
 }
 
 /// The declared Compose model, before substituting variables or resolving service dotenv files.

@@ -644,7 +644,7 @@
     "changes": true,
     "examples": [
       {
-        "about": "Restore and verify the latest catalogue backup in an isolated Docker project",
+        "about": "Prove that the newest backup can be put back: restore it into a copy beside the stack, look at it, remove the copy",
         "run": "restore-drill -e <environment>"
       }
     ],

@@ -19,6 +19,11 @@ environments:
       restore:                         # `orcargo restore <name>`
         - docker compose stop app
         - ./restore.sh
+      drill:                           # `orcargo restore-drill`, in a copy of the database
+        services: [db]
+        steps:
+          - ./restore.sh
+          - ./check.sh
     install:
       - docker compose build app
       - docker compose up -d --wait db

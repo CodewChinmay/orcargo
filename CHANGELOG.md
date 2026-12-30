@@ -5,6 +5,13 @@ break something, and says so here.
 
 ## [Unreleased]
 
+**Before you upgrade:** nothing breaks. Orcargo 0.13.0 and older refuse a settings file with `backup.drill`, so a server needs this version
+first. `deploy` brings it along with `--program <file>`.
+
+- `orcargo restore-drill` now also works for a stack with its own backup command. With `backup.drill` you name the services to copy and the steps;
+  Orcargo puts the newest backup into a copy with empty volumes, no ports and no way out, runs your checks and removes the copy.
+  See [restore drills](https://github.com/faridlab/orcargo/blob/main/docs/guide/restore-drills.md).
+- After a drill that failed, `status` also says when a backup was last proven.
 - `orcargo init --compose-file stack.yml` uses the named file for a single `default` environment.
 
 ## [0.13.0] - 2026-12-30

@@ -104,7 +104,8 @@ fn everything() -> Value {
             "health": {"url": "https://shop.example.com/up", "command": "./ok.sh", "required": true, "wait": "2m",
                        "certificate": {"address_setting": "APP_URL"}},
             "backup": {"max_age": "26h", "last_backup_command": "./last.sh", "command": "./backup.sh", "schedule": ["02:30"],
-                       "list_command": "./list.sh", "restore": ["./restore.sh"]},
+                       "list_command": "./list.sh", "restore": ["./restore.sh"],
+                       "drill": {"services": ["db"], "steps": ["./restore.sh"]}},
             "version_setting": "IMAGE",
             "confirm": true,
             "update": {"before_migrate": ["a"], "migrate": ["b"], "after_migrate": ["c"]},
@@ -156,7 +157,7 @@ fn the_schema_and_the_types_know_the_same_settings() {
     let schema = schema();
     let mut found = Vec::new();
     objects(&schema, &schema, "", &mut found);
-    assert_eq!(found.len(), 15);
+    assert_eq!(found.len(), 16);
     for (at, node) in found {
         let named: BTreeSet<&str> = node["properties"]
             .as_object()
@@ -279,4 +280,22 @@ fn steps_that_put_a_backup_back_need_a_list_and_a_version() {
         .unwrap()
         .contains("`version_setting` or `env_file` is missing"));
     assert_eq!(problem(list, version), None);
+}
+
+#[test]
+fn a_drill_needs_a_list_a_service_and_a_step() {
+    let problem = |list: &str, services: &str, steps: &str| {
+        let text = format!(
+            "version: 1\nname: shop\nenvironments:\n  dev:\n    compose_file: c\n    backup: {{max_age: 1d, last_backup_command: x{list}, drill: {{services: [{services}], steps: [{steps}]}}}}\n"
+        );
+        let config = config::parse(&text, "orcargo.yaml".as_ref()).unwrap();
+        let (name, settings) = config.environments().next().unwrap();
+        settings.verify(name).err().map(|error| error.to_string())
+    };
+    let list = ", list_command: z";
+    let says = |problem: Option<String>, word: &str| assert!(problem.unwrap().contains(word));
+    says(problem("", "db", "y"), "`backup.list_command` is missing");
+    says(problem(list, "", "y"), "`backup.drill.services`");
+    says(problem(list, "db", ""), "`backup.drill.steps`");
+    assert_eq!(problem(list, "db", "y"), None);
 }

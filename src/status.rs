@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::compose::{self, Container};
 use crate::config::{BackupConfig, Stack};
 use crate::gateway;
-use crate::history::History;
+use crate::history::{Drill, History};
 use crate::machine::Machine;
 use crate::probe::{self, message_of};
 use crate::report::{Finding, Outcome, Report, Service};
@@ -231,7 +231,10 @@ fn on_record(stack: &Stack, machine: &dyn Machine) -> Vec<Finding> {
             ),
             Some(false) => (
                 Outcome::Warn,
-                format!("the last one failed, {age} ago: the backup may not be usable"),
+                format!(
+                    "the last one failed, {age} ago: the backup may not be usable; {}",
+                    last_proven(&history.drills, machine.now())
+                ),
             ),
             None => (
                 Outcome::Unknown,
@@ -244,6 +247,22 @@ fn on_record(stack: &Stack, machine: &dyn Machine) -> Vec<Finding> {
         });
     }
     findings
+}
+
+/// When a backup was last put back with success, for a stack whose newest drill failed.
+fn last_proven(drills: &[Drill], now: u64) -> String {
+    let proven = drills
+        .iter()
+        .rev()
+        .find(|drill| drill.succeeded == Some(true));
+    proven.map_or_else(
+        || "no drill on record worked".to_owned(),
+        |drill| {
+            let at = drill.finished.unwrap_or(drill.started);
+            let age = Length(Duration::from_secs(now.saturating_sub(at)));
+            format!("the last that worked was {age} ago")
+        },
+    )
 }
 
 fn services_of(stack: &Stack, machine: &dyn Machine) -> Result<Vec<Service>, String> {

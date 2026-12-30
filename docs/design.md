@@ -65,6 +65,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo backup` | Runs the backup command under the update lock and records the result | Writes a backup | 5 |
 | `orcargo backups` | Lists the backups that are there, with their version and why one cannot be put back | No | |
 | `orcargo restore <name>` | Puts the data back to one of them; the version stays | Yes | |
+| `orcargo restore-drill` | Puts the newest backup back in a copy beside the stack, looks at it and removes the copy | A copy in Docker, removed after | |
 | `orcargo watch` | Runs the checks on a schedule and sends an alert when something changes | Sends messages | 3 |
 | `orcargo stacks` | The list of stacks of this machine | The list only | |
 | `orcargo gateway` | Names for stacks, through one Caddy container; see [addresses](addresses.md) | The gateway and its networks | |
@@ -213,8 +214,17 @@ backup command may write over the only good backup. Nothing runs the schedule wh
 
 A server cannot report its own death. An outside check, such as Uptime Kuma on another machine, is still needed.
 
-Testing that a backup really restores is worth more than checking its age. It comes after stage 3, as a command each
-product supplies, because restoring is different for each one.
+Testing that a backup really restores is worth more than checking its age. `orcargo restore-drill` does it, with steps that each product
+supplies, because restoring is different for each one. **Orcargo makes the copy, and not the owner's script,** as a mistake there would restore
+over the live data:
+
+- The copy is built from a list of what is safe to take over. A new setting of Compose is left out until somebody decided about it.
+- Every volume is a new one, and nothing of its definition is taken over: a fixed name or a driver can lead to the real data. A service that
+  may write to the machine is refused.
+- Its network leads nowhere. A database can send its log to an archive, and a copy must not write into that.
+- `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` make `docker compose` in the steps mean the copy, so the script of the real restore is what is
+  tried. A script that names the real containers cannot be held back; the guide says so.
+- The name of the project is written down before anything is made, so the next drill removes what a broken one left.
 
 ## On a laptop
 

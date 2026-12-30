@@ -455,7 +455,20 @@ fn a_hold_and_the_age_of_the_last_restore_drill_are_told() {
         r#"{"event":"drill_started","time":1799827100,"by":null}
 {"event":"drill_finished","time":1799827200,"succeeded":false}"#,
     );
-    assert_eq!(finding(&failed, "restore drill").0, Outcome::Warn);
+    let (outcome, detail) = finding(&failed, "restore drill");
+    assert_eq!(outcome, Outcome::Warn);
+    assert!(detail.contains("no drill on record worked"), "{detail}");
+    let failed_later = look(
+        r#"{"event":"drill_started","time":1799740700,"by":null}
+{"event":"drill_finished","time":1799740800,"succeeded":true}
+{"event":"drill_started","time":1799827100,"by":null}
+{"event":"drill_finished","time":1799827200,"succeeded":false}"#,
+    );
+    let (_, detail) = finding(&failed_later, "restore drill");
+    assert!(
+        detail.contains("the last that worked was 3 days ago"),
+        "{detail}"
+    );
     // Nothing on record is not told as something that was looked at.
     let labels = |report: &Report| {
         report

@@ -23,7 +23,7 @@ ready, how the stack is doing, and brings it safely to another version.
 | `orcargo backups` | Which backups are there, of which version, and which can be put back now | No |
 | `orcargo restore <name>` | Put the data back to one of them, with a backup first; the version stays | Yes |
 | `orcargo hold "<why>"` | Hold releases: no new version changes the stack until `orcargo hold --end` | A line in the history |
-| `orcargo restore-drill` | Restore the latest backup of a catalogue app beside it, and look whether it answers | A test container and volume, removed after |
+| `orcargo restore-drill` | Prove that the newest backup can be put back: restore it into a copy beside the stack, and look at it | A copy in Docker, removed after |
 | `orcargo update <version>` | Check, back up, migrate, start, and wait until the new version is healthy | Yes |
 | `orcargo rollback` | Go back to the version before the last update | Yes |
 | `orcargo install <version>` | The first start on a new server | Yes |
@@ -150,7 +150,7 @@ migrate, how to start.
 | [One program for all stacks](docs/guide/serve.md) | `serve`: the alerts and the panel for every stack of the list |
 | [People and keys](docs/guide/people.md) | Accounts, roles, keys for programs, and what to do when locked out |
 | [GitHub pull request previews](docs/guide/previews.md) | Verify an attested image and run it as an isolated preview |
-| [Restore drills](docs/guide/restore-drills.md) | Try the latest backup of a catalogue app without touching the app |
+| [Restore drills](docs/guide/restore-drills.md) | Prove that a backup can be put back, without touching the stack |
 | [A private database](docs/guide/tunnel.md) | `tunnel`: reach a database on a server that publishes no port |
 | [Compare a stack](docs/guide/manifest.md) | `export` and `plan` |
 | [From alerts to hotfixes](docs/guide/incident-response.md) | What may happen by itself after a log alert, and what a person approves |
