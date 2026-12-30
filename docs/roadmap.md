@@ -194,7 +194,17 @@ The first point of the backup milestone came before the builds; the milestones a
 - [x] **7.1** Backups at fixed times, by `serve` and `watch`, also for catalogue apps of the panel; one that fails or is missed is an alert. `core` `page`
   *Missing:* other days than every day, and a copy on another machine (7.5).
 
-## 0.13.0: your code, built
+## 0.13.0: back to a backup of your choice
+
+Two more points of the backup milestone came before the builds; the milestones after it moved up by one again.
+
+- [x] **7.2** The list of moments you can go back to, in the terminal and on the page. `core`
+  *`orcargo backups`, and **Put data back** on the page of a stack.*
+- [x] **7.4** `orcargo restore`, outside a rollback. It backs up first, and the person types the name of the app. `core`
+  *Proof:* write a row, back up, write another, restore: the second row is gone, and the history says so. `scripts/demo.sh` does it.
+  *Only to a backup of the version in use.*
+
+## 0.14.0: your code, built
 
 - [ ] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
   on a small machine; a newer request takes the place of one that waits. `build`
@@ -217,21 +227,16 @@ The first point of the backup milestone came before the builds; the milestones a
 - [ ] **6.10** Connect GitHub with one click, and choose repositories from a list. `build`
 - [ ] **6.11** New app, build output as it happens, and versions on the page. `page`
 
-## 0.14.0: backup and restore, complete
+## 0.15.0: backup and restore, complete
 
-- [x] **7.2** The list of moments you can go back to, in the terminal and on the page. `core`
-  *`orcargo backups`, and **Put data back** on the page of a stack. Ready for the next release.*
 - [ ] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
   *Built for catalogue apps in 0.7.0, as a command. Since 0.8.0 the history keeps the result, and `status` shows it since 0.10.0. A stack with a backup command of its
   own cannot be drilled yet.*
   *Proof:* the demo restores into a second container, and a broken backup is reported.
-- [x] **7.4** `orcargo restore`, outside a rollback. It backs up first, and the person types the name of the app. `core`
-  *Proof:* write a row, back up, write another, restore: the second row is gone, and the history says so. `scripts/demo.sh` does it.
-  *Only to a backup of the version in use. Ready for the next release.*
 - [ ] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
 - [ ] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
 
-## 0.15.0: daily work and trouble
+## 0.16.0: daily work and trouble
 
 - [ ] **8.1** Named tasks of an app, such as clearing a cache, from the terminal and the page; also at fixed times. `core`
 - [ ] **8.2** Alerts by webhook and email, beside Telegram; a message when a change ends. `core`
@@ -243,7 +248,7 @@ The first point of the backup milestone came before the builds; the milestones a
 - [ ] **8.6** A restart from the page ends when the service is healthy, or says that it is not. `core`
 - [ ] **8.7** Protect an app with a password, or open it to some addresses only. `gateway`
 
-## 0.16.0: reach
+## 0.17.0: reach
 
 - [ ] **9.1** `orcargo open <server>` opens the tunnel and the panel. `server`
 - [ ] **9.2** The panel under a public name: only by choice, through the gateway, on a name no app can take, with the second

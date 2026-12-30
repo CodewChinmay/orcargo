@@ -3,25 +3,26 @@
 What changed for people who use Orcargo. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may
 break something, and says so here.
 
-## [Unreleased]
+## [0.13.0] - 2026-12-30
 
 Back to a backup of your choice, while the version stays.
 
 **Before you upgrade:**
 
-- Nothing breaks. Orcargo 0.12.0 and older refuse a settings file with `backup.list_command` or `backup.restore`, so a server needs the
-  new version first. `deploy` brings it along with `--program <file>`.
+- Nothing breaks. Orcargo 0.12.0 and older refuse a settings file with `backup.list_command` or `backup.restore`, so a server needs this
+  version first. `deploy` brings it along with `--program <file>`.
 - 0.12.0 and older do not see restores in the history of a stack, so they would let a new version through after one that did not finish.
-- `history --json` and the API have the new kind `restore`; no field went away.
+- `history --json` has `restores`, and the API the new kind `restore`; no field went away. The database of the data folder did not change.
 
 **New:**
 
 - `orcargo backups` lists the backups that are there, with their version and why one cannot be put back now.
 - `orcargo restore <name>` puts the data back to one of them. It asks for the name of the stack, backs up first, and waits until the version
   is healthy. Catalogue apps need no setting for it; your own stack needs `backup.list_command` and `backup.restore`.
-  See [back to a backup of your choice](https://github.com/faridlab/orcargo/blob/main/docs/guide/updates.md#back-to-a-backup-of-your-choice).
+  See [back to a backup of your choice](https://github.com/faridlab/orcargo/blob/v0.13.0/docs/guide/updates.md#back-to-a-backup-of-your-choice).
 - In the panel, an owner does the same under **Put data back**.
-- A restore that did not finish is a problem in `status` and in the alerts, and no new version is taken until it is settled.
+- A restore that did not finish is a problem in `status` and in the alerts. Until it is settled, no new version is taken, no backup of a
+  schedule begins, and no older backup is removed.
 
 **Fixed:**
 
