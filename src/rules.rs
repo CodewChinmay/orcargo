@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::history::Hold;
+use crate::history::{History, Hold};
 use crate::people::is_plain;
 use crate::text::ProgramText;
 use crate::time::utc;
@@ -138,12 +138,21 @@ pub enum InForce {
 #[must_use]
 pub fn refusals(
     version: &Version,
-    hold: Option<&Hold>,
+    history: Option<&History>,
     before: Option<&InForce>,
     own: Option<&ReleaseRules>,
 ) -> Vec<ProgramText> {
     let mut said = Vec::new();
-    said.extend(hold.map(Hold::sentence));
+    if let Some(history) = history {
+        said.extend(history.hold().map(Hold::sentence));
+        // A new version on half of the data would make the backup of that half the one to go back to.
+        said.extend(history.restore_open().map(|open| {
+            format!(
+                "the last restore did not finish ({}), so the data may be only partly there",
+                open.sentence()
+            )
+        }));
+    }
     let before = match before {
         Some(InForce::Unreadable) => {
             said.push(
@@ -261,6 +270,13 @@ mod tests {
         }
     }
 
+    fn held() -> History {
+        History {
+            holds: vec![hold()],
+            ..History::default()
+        }
+    }
+
     #[test]
     fn a_star_stands_for_one_part_of_a_version() {
         for (form, good, bad) in [
@@ -310,7 +326,7 @@ mod tests {
 
     #[test]
     fn a_hold_refuses_every_version_and_says_why() {
-        let said = refusals(&version("1.4.0"), Some(&hold()), None, None);
+        let said = refusals(&version("1.4.0"), Some(&held()), None, None);
         assert_eq!(
             joined(&said),
             "releases are held since 1970-01-01 00:01:40+00: stock count"

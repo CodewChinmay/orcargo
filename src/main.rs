@@ -47,6 +47,7 @@ mod gateway_command;
 mod hold_command;
 mod logs_command;
 mod preview_command;
+mod restore_command;
 mod service_command;
 mod tunnel_command;
 mod workspace_command;
@@ -117,6 +118,10 @@ enum Command {
     },
     /// Make a backup now and verify that a new backup was reported
     Backup(Place),
+    /// Which backups are there, with which version each was made, and which can be put back now. Changes nothing
+    Backups(Look),
+    /// Put the data back to a backup of the version in use. A backup of the data as it is now comes first
+    Restore(restore_command::Options),
     /// Hold releases: no new version may change the stack until the hold ends. Without a reason it only looks
     Hold(hold_command::Options),
     /// Restore and verify the latest catalogue backup in an isolated Docker project
@@ -483,9 +488,22 @@ impl Person for Terminal {
             return false;
         }
         self.show(&format!("{question} Type yes:"));
-        let mut answer = String::new();
-        std::io::stdin().lock().read_line(&mut answer).is_ok() && answer.trim() == "yes"
+        typed("yes")
     }
+
+    fn types(&mut self, question: &str, name: &str) -> bool {
+        if self.yes || !std::io::stdin().is_terminal() {
+            return self.agrees(question);
+        }
+        self.show(&format!("{question} Type the name of the stack, {name}:"));
+        typed(name)
+    }
+}
+
+/// Whether the next line of the keyboard is this one.
+fn typed(wanted: &str) -> bool {
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer).is_ok() && answer.trim() == wanted
 }
 
 fn change(
@@ -1573,6 +1591,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Backup(place) => backup_now(&place),
+        Command::Backups(options) => restore_command::list(&options),
+        Command::Restore(options) => options.run(),
         Command::Hold(options) => options.run(),
         Command::RestoreDrill(options) => options.run(),
         Command::Update {

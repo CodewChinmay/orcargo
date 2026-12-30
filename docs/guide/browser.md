@@ -22,6 +22,7 @@ people who sign in, and only what their role may do; the key below is for `web`.
 | Check | The same as `orcargo check` |
 | Update, Go back | The same as `orcargo update` and `rollback`: every line they print, and their questions, in the page. Above the lines the page shows the stages of the change (check, steps, wait until healthy, the version that runs) and where it is or where it stopped. Of a very long output it shows the newest part and says where all of it is |
 | Back up now | The same as `orcargo backup`, when the stack has a `backup.command`. The page says first whether the app stops meanwhile, when it knows. The card shows the last backup that is written down in the history; none there does not mean that there is no backup |
+| Put data back | The same as `orcargo backups` and `orcargo restore`: choose a backup of the version in use and type the name of the stack. It is there when Orcargo knows the backups of the stack. In `serve` only an owner can order it, with the password given again |
 | Activity | Which version ran when and how each update ended, also from a terminal, and what was ordered from the page: who did it, how it ended and what it showed. The newest 50 changes of version, and older ones when asked |
 
 The log of a service:

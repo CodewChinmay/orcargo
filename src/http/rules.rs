@@ -362,6 +362,9 @@ pub(crate) const ADDRESSES: &[Address] = &[
     (Method::GET, "stacks/*/jobs", SEE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/usage", SEE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/check", OPERATE, |_| Endpoint::Stacks),
+    (Method::GET, "stacks/*/restore-points", OPERATE, |_| {
+        Endpoint::Stacks
+    }),
     (Method::GET, "stacks/*/logs", OPERATE, |_| Endpoint::Stacks),
     (Method::GET, "stacks/*/job", OPERATE, |_| Endpoint::Stacks),
     (Method::POST, "stacks/*/act", OPERATE, |_| Endpoint::Stacks),

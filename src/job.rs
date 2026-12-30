@@ -23,10 +23,11 @@ use crate::history;
 use crate::lock;
 use crate::machine::Machine;
 use crate::progress::{Artifact, ReleaseRef, Stage};
+use crate::restore_points::BackupName;
 use crate::rules::Reason;
 use crate::text::ProgramText;
 use crate::time::utc;
-use crate::update::{self, Database, Person};
+use crate::update::{self, Database, Person, Wish};
 use crate::version::Version;
 
 /// How long a question waits. Then the answer is no, so a closed page does not hold the stack.
@@ -88,6 +89,18 @@ pub enum ChangeOrder {
         #[serde(default, rename = "override", skip_serializing_if = "Option::is_none")]
         despite: Option<Reason>,
     },
+    /// `orcargo restore`: the data goes back to a backup of the version in use.
+    Restore {
+        /// Which backup.
+        backup: BackupName,
+        /// When it was made, as the page showed it.
+        made: u64,
+        /// The name of the stack, which the person typed.
+        name: String,
+        /// The person accepts that no backup is made first.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        without_backup: bool,
+    },
     /// `orcargo rollback`.
     Rollback {
         /// What happens to a database that may have changed.
@@ -121,10 +134,12 @@ impl Order {
     pub(crate) const fn is_restore(&self) -> bool {
         matches!(
             self,
-            Self::Change(ChangeOrder::Rollback {
-                database: Some(Choice::Restore),
-                ..
-            })
+            Self::Change(
+                ChangeOrder::Rollback {
+                    database: Some(Choice::Restore),
+                    ..
+                } | ChangeOrder::Restore { .. }
+            )
         )
     }
 
@@ -132,11 +147,21 @@ impl Order {
     pub(crate) const fn goes_without_backup(&self) -> bool {
         matches!(
             self,
-            Self::Change(ChangeOrder::Rollback {
-                without_backup: true,
-                ..
-            })
+            Self::Change(
+                ChangeOrder::Rollback {
+                    without_backup: true,
+                    ..
+                } | ChangeOrder::Restore {
+                    without_backup: true,
+                    ..
+                }
+            )
         )
+    }
+
+    /// Whether it is a restore for which somebody typed another name than this one.
+    pub(crate) fn names_another(&self, stack: &str) -> bool {
+        matches!(self, Self::Change(ChangeOrder::Restore { name, .. }) if name != stack)
     }
 
     pub(crate) const fn is_deploy(&self) -> bool {
@@ -162,6 +187,18 @@ impl Order {
                 without_backup: true,
                 ..
             }) => "Go back without a backup".to_owned(),
+            Self::Change(ChangeOrder::Restore {
+                made,
+                without_backup,
+                ..
+            }) => {
+                let without = if *without_backup {
+                    " without a backup first"
+                } else {
+                    ""
+                };
+                format!("Put the data back to {}{without}", utc(*made))
+            }
             Self::Change(ChangeOrder::RemoveApp {
                 without_backup: false,
                 ..
@@ -235,6 +272,20 @@ impl Order {
                 });
                 update::rollback(stack, machine, person, database)
                     .map_err(|error| error.to_string())
+            }
+            Self::Change(ChangeOrder::Restore {
+                backup,
+                made,
+                name,
+                without_backup,
+            }) => {
+                let wish = Wish {
+                    backup,
+                    made: Some(*made),
+                    typed: Some(name),
+                    without_backup: *without_backup,
+                };
+                update::restore_to(stack, machine, person, &wish).map_err(|error| error.to_string())
             }
             Self::Change(ChangeOrder::RemoveApp {
                 name,

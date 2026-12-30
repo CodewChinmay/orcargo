@@ -83,6 +83,14 @@ pub enum ConfigError {
         /// What is missing.
         reason: &'static str,
     },
+    /// The settings that put a backup back are not complete.
+    #[error("the backups of `{environment}` cannot be put back: {reason}")]
+    Restore {
+        /// The environment.
+        environment: String,
+        /// What is missing.
+        reason: &'static str,
+    },
     /// The addresses of an environment are not right.
     #[error("the routes of `{environment}` are not right: {reason}")]
     Routes {
@@ -287,22 +295,17 @@ impl Environment {
                 });
             }
         }
-        let scheduled = |backup: &&BackupConfig| backup.schedule.is_some();
-        if let Some(backup) = self.backup.as_ref().filter(scheduled) {
-            let command = backup.command.as_deref().unwrap_or("");
-            let reason = if command.trim().is_empty() {
-                Some("`backup.command` is missing")
-            } else if self.watch.is_none() {
-                Some("`watch` is missing: what watches the stack makes the backups, and tells when one failed or was missed")
-            } else {
-                None
-            };
-            if let Some(reason) = reason {
-                return Err(ConfigError::Schedule {
-                    environment: environment(),
-                    reason,
-                });
-            }
+        if let Some(reason) = self.cannot_schedule() {
+            return Err(ConfigError::Schedule {
+                environment: environment(),
+                reason,
+            });
+        }
+        if let Some(reason) = self.cannot_put_back() {
+            return Err(ConfigError::Restore {
+                environment: environment(),
+                reason,
+            });
         }
         if let Some(server) = &self.server {
             if !server.folder.starts_with('/') || server.folder.trim_end_matches('/').is_empty() {
@@ -366,6 +369,38 @@ impl Environment {
             }
         }
         Ok(())
+    }
+
+    /// What is missing beside the times of backups; nothing when there are none.
+    fn cannot_schedule(&self) -> Option<&'static str> {
+        let backup = self
+            .backup
+            .as_ref()
+            .filter(|backup| backup.schedule.is_some())?;
+        let command = backup.command.as_deref().unwrap_or("");
+        if command.trim().is_empty() {
+            Some("`backup.command` is missing")
+        } else if self.watch.is_none() {
+            Some("`watch` is missing: what watches the stack makes the backups, and tells when one failed or was missed")
+        } else {
+            None
+        }
+    }
+
+    /// What is missing beside the steps that put a backup back; nothing when there are none.
+    fn cannot_put_back(&self) -> Option<&'static str> {
+        let backup = self
+            .backup
+            .as_ref()
+            .filter(|backup| !backup.restore.is_empty())?;
+        let listed = backup.list_command.as_deref().unwrap_or("");
+        if listed.trim().is_empty() {
+            Some("`backup.list_command` is missing, so there is nothing to choose from")
+        } else if self.version_setting.is_none() || self.env_file.is_none() {
+            Some("`version_setting` or `env_file` is missing, and a backup is put back only while its version runs")
+        } else {
+            None
+        }
     }
 }
 
@@ -469,6 +504,12 @@ pub struct BackupConfig {
     pub last_backup_command: String,
     /// The command that makes a backup now.
     pub command: Option<String>,
+    /// A command that lists the backups that are there, one on each line: the time it was made in seconds since
+    /// 1970, a space, and its name.
+    pub list_command: Option<String>,
+    /// The steps that put the backup named by `ORCARGO_BACKUP` back, for `orcargo restore`.
+    #[serde(default)]
+    pub restore: Vec<String>,
     /// When `watch` or `serve` makes a backup by itself, as times of the day in UTC.
     pub schedule: Option<Times>,
 }

@@ -8,7 +8,7 @@ A command that checks, shows and updates Docker Compose stacks. Read `docs/desig
 - The workspace setup, stack list and panel commands use the store. Looking at and changing a stack work without it.
 - A program is started with `machine::program`, which keeps the passphrase from it.
 - Never print the value of a setting. A message of another program goes through `probe::message_of`.
-- `check`, `status`, `logs`, `history` and `config` change nothing in a stack; `watch` and `serve` only start a backup that is due by a schedule. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. `hold` only writes into the history. Only `src/update.rs` and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
+- `check`, `status`, `logs`, `history` and `config` change nothing in a stack; `watch` and `serve` only start a backup that is due by a schedule. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. `hold` only writes into the history. `backups` only reads. Only `src/update.rs` (with `src/update/`) and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
   the design first, and rehearse a change to it on a throwaway stack. `backup` runs the stack's
   backup command under the same lock and records it in the history. After a verified backup or a finished update of a
   catalogue app, `src/retention.rs` removes older archives of Orcargo's own script when an owner chose a number to keep:
@@ -53,6 +53,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/check.rs`, `src/status.rs` | The commands that look |
 | `src/disk.rs`, `tests/disk.rs` | `disk`: what uses the disk of the machine, and the last look that the panel keeps. It only reads |
 | `src/update.rs` | `install`, `update` and `rollback` |
+| `src/restore_points.rs`, `src/update/to_backup.rs`, `src/restore_command.rs` | `backups` and `restore`: which backups are there and which may go back, putting one back, their command line |
 | `src/interrupt.rs`, `tests/interrupt.rs` | Ctrl-C while a stack is being changed: it is noted, and the change says how things stand before it ends |
 | `src/deploy.rs` | `deploy`: the same from a laptop, over SSH |
 | `src/files.rs`, `tests/releasing.rs` | The files of a release on the server: they arrive apart, change all at once under the lock, and come back; the test runs the program itself on both sides |

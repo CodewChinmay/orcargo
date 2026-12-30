@@ -216,6 +216,16 @@ const answers = {
   "POST workspace/status": { name: "shop", environment: "production", ...reports[1] },
 };
 
+/** The backups that are there, newest first: how long ago, how large, of which version, and why one cannot be put back. */
+const points = (version, ...found) => ({
+  format: 1, version, blocked: null, left_out: 0, can_backup: true,
+  backups: found.map(([ago, bytes, made, refused = null]) => ({ name: `manual-${now - ago}.${bytes ? "tar" : "sql"}`, time: now - ago, bytes, version: made, refused })),
+});
+const old = (made, version) => `it was made with ${made}, and ${version} is in use`;
+answers["GET stacks/1/restore-points"] = points("2.4.1",
+  [ofShop, null, "2.4.1"], [ofShop + DAY, null, "2.4.1"], [ofShop + 2 * DAY, null, "2.4.1"], [ofShop + 3 * DAY, null, "2.3.0", old("2.3.0", "2.4.1")]);
+answers["GET stacks/4/restore-points"] = points("17.2", ...Array.from({ length: 14 }, (_, at) => [ofNotes + at * 12 * HOUR, 64e6 - at * 4e5, "17.2"]));
+
 /** What the page is asked to be: the panel of people, or the page of `orcargo web`. */
 let mode = "people";
 const unknown = new Set();
@@ -231,6 +241,8 @@ function answer(method, path) {
   if (what === "logs") return logs;
   const found = answers[`${method} ${path}`];
   if (found !== undefined) return found;
+  // The page shows nothing about the backups of a stack that Orcargo does not know them of.
+  if (what === "restore") return undefined;
   if (what === "job") return { ...shopJobs[0], question: null, lines: [], next: 0 };
   if (what === "jobs") return [];
   if (what === "history" && number === "4") return { attempts: [], next: null, last_backup: { started: now - ofNotes, finished: now - ofNotes + 12, succeeded: true, by: schedule } };
@@ -334,6 +346,7 @@ const pictures = {
     },
   },
   backups: { path: "stacks/4", height: 860, before: async () => { await click("Change the times…"); await see("What happens at that time"); } },
+  restore: { path: "stacks/1", height: 860, before: async () => { await see("Put back…"); await run('document.querySelector("[aria-label^=\\"Put back the backup of\\"]").click()'); await see("is lost"); } },
   activity: { path: "activity", height: 860, before: () => see("Scheduled backup") },
   disk: { path: "disk", height: 860, before: () => see("ghcr.io/example/shop:2.3.0") },
   commands: { path: "commands", height: 860, before: async () => { await see("orcargo"); await fill("main select", "production"); } },

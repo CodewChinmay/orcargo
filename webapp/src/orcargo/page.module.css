@@ -1040,6 +1040,35 @@ h1.brand {
 .field > .quiet {
   font-weight: 400;
 }
+/* One backup on each line, with its button at the end. */
+.restoreRows {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-r-ctl);
+  list-style: none;
+}
+.restoreRows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 12px;
+}
+.restoreRows li + li {
+  border-top: 1px solid var(--bb-border);
+}
+.restoreRows li > div {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.restoreRows strong {
+  font-weight: 600;
+}
 .check {
   display: flex;
   align-items: center;

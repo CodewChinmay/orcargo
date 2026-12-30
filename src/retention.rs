@@ -134,6 +134,11 @@ fn files(stack: &Stack, machine: &dyn Machine) -> io::Result<Vec<Plain>> {
     }
 }
 
+/// The finished archives of a catalogue app; none when no backup was made yet.
+pub(crate) fn finished(stack: &Stack, machine: &dyn Machine) -> io::Result<Vec<Plain>> {
+    files(stack, machine).map(archives)
+}
+
 /// What the backup folder of a catalogue app holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Kept {
@@ -285,7 +290,7 @@ fn update_archive(first: u64) -> String {
     format!("update-{first}.tar")
 }
 
-fn update_number(name: &str) -> Option<u64> {
+pub(crate) fn update_number(name: &str) -> Option<u64> {
     name.strip_prefix("update-")?
         .strip_suffix(".tar")?
         .parse()

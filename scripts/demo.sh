@@ -137,7 +137,7 @@ export COMPOSE_PROJECT_NAME=$project DEMO_IMAGE=$project
 work=$(mktemp -d "${TMPDIR:-/tmp}/orcargo-demo.XXXXXX")
 mkdir "$work/stack"
 # Named one by one: a .env, dumps and history of a demo run by hand stay behind.
-for name in app backup.sh compose.yaml env.example orcargo.yaml restore.sh; do
+for name in app backup.sh backups.sh compose.yaml env.example orcargo.yaml restore.sh; do
   cp -R "$root/examples/demo/$name" "$work/stack/"
 done
 cd "$work/stack"
@@ -220,6 +220,41 @@ expect "version served" 1.1.0 "$(page /version)"
 expect "the broken column is gone" 0 "$(columns tags)"
 expect "every note is back" "$before" "$(notes)"
 expect "migrations" "$applied" "$(migrations)"
+
+say "putting the data back to a backup of the same version"
+orcargo 0 backup
+chosen=$(ls backups/manual-*.sql | tail -n 1)
+chosen=${chosen#backups/}
+note fifth
+orcargo 0 backups
+said "$chosen"
+said "it was made with 1.0.0, and 1.1.0 is in use"
+orcargo 2 restore "$chosen"
+said "will be LOST"
+expect "nothing is lost without a yes" 1 "$(notes | grep -c fifth)"
+older=$("$program" backups --json | sed -n 's/.*"name": "\(update-[^"]*\)".*/\1/p' | tail -n 1)
+orcargo 2 restore "$older" --yes
+said "cannot be put back"
+orcargo 0 restore "$chosen" --yes
+expect "version served" 1.1.0 "$(page /version)"
+expect "the newer note is gone" "$before" "$(notes)"
+expect "the newer note is in a backup" 1 "$(cat backups/manual-*.sql | grep -c fifth)"
+orcargo 0 history
+said "data put back to"
+
+say "a restore that fails"
+mv restore.sh restore.sh.kept
+printf '#!/bin/sh\necho "no room" >&2\nexit 1\n' >restore.sh
+chmod +x restore.sh
+orcargo 1 restore "$chosen" --yes
+said "The restore did not finish"
+orcargo 1 status
+said "last restore"
+orcargo 2 update 1.1.1 --yes
+said "the last restore did not finish"
+mv restore.sh.kept restore.sh
+orcargo 0 restore "$chosen" --yes
+expect "every note is back" "$before" "$(notes)"
 
 say "a failure before the migration: the backup cannot be made"
 mv backups backups.kept

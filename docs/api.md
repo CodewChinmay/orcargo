@@ -68,6 +68,34 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
   one too, for when the backup fails, and with anything but a restore it is `400`. The change is then named `Go back without a backup`.
 - The page of `orcargo web` has no accounts: who holds its key may order it.
 
+### To a backup of your choice
+
+`GET stacks/<n>/restore-points`, for an operator or a key of one, lists the newest 100 backups that are there, newest first:
+
+```json
+{
+  "format": 1,
+  "version": "1.2.0",
+  "blocked": null,
+  "backups": [
+    { "name": "manual-1800000000.sql", "time": 1800000000, "bytes": null, "version": "1.2.0", "refused": null },
+    { "name": "update-1799990000.sql", "time": 1799990000, "bytes": null, "version": "1.1.0",
+      "refused": "it was made with 1.1.0, and 1.2.0 is in use" }
+  ],
+  "left_out": 0,
+  "can_backup": true
+}
+```
+
+- `refused` says why that one cannot be put back now, `blocked` why none can. `bytes` and `version` are `null` when not known.
+- It runs a command of the stack, so ask when somebody looks, not every few seconds. `409` means that Orcargo does not know the backups of
+  this stack, `503` that they could not be listed now.
+- `POST stacks/<n>/act` with `{"do": "restore", "backup": "manual-1800000000.sql", "made": 1800000000, "name": "shop"}` puts one back, for the
+  same owner as above. `made` is its `time` in the list, and `name` the name of the stack as the person typed it: another one is `400`. A
+  backup is made first; `"without_backup": true` goes without.
+- `GET stacks/<n>/history` has `last_restore`: `{"started", "finished", "succeeded", "proven", "backup", "made", "version", "kept", "message",
+  "by"}`, or `null`. `kept` is the moment of the backup made just before, and `succeeded` is `null` without a known end.
+
 ## Before signing in
 
 ### `GET hello`
@@ -622,7 +650,7 @@ first. It changes nothing. A server that does not answer is an answer too, not a
   read; or `too_old` when its Orcargo cannot tell it. `reason` says why, or what is missing. In the last three
   cases `entries` holds only what was started here, and `recovery` is `null`. It is `null` too when some
   entries were written by a newer Orcargo.
-- `kind` is `install`, `update`, `rollback`, `backup`, `drill`, or `deploy`: a deployment that only this machine
+- `kind` is `install`, `update`, `rollback`, `backup`, `restore`, `drill`, or `deploy`: a deployment that only this machine
   knows of. A deployment and its record on the server are one entry when both hold the same number, and the
   server says how it ended. Without that number both are listed.
 - `ending` is `succeeded`, `restored` (it failed and the version before runs again), `failed`, `stopped` (nothing

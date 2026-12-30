@@ -219,13 +219,15 @@ The first point of the backup milestone came before the builds; the milestones a
 
 ## 0.14.0: backup and restore, complete
 
-- [ ] **7.2** The list of moments you can go back to, in the terminal and on the page. `core`
+- [x] **7.2** The list of moments you can go back to, in the terminal and on the page. `core`
+  *`orcargo backups`, and **Put data back** on the page of a stack. Ready for the next release.*
 - [ ] **7.3** A restore drill into a spare place. `status` says how old the last proven restore is. `core`
   *Built for catalogue apps in 0.7.0, as a command. Since 0.8.0 the history keeps the result, and `status` shows it since 0.10.0. A stack with a backup command of its
   own cannot be drilled yet.*
   *Proof:* the demo restores into a second container, and a broken backup is reported.
-- [ ] **7.4** `orcargo restore`, outside a rollback. It backs up first, and the person types the name of the app. `core`
-  *Proof:* write a row, back up, write another, restore: the second row is gone, and the history says so.
+- [x] **7.4** `orcargo restore`, outside a rollback. It backs up first, and the person types the name of the app. `core`
+  *Proof:* write a row, back up, write another, restore: the second row is gone, and the history says so. `scripts/demo.sh` does it.
+  *Only to a backup of the version in use. Ready for the next release.*
 - [ ] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
 - [ ] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
 

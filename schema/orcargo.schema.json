@@ -106,6 +106,14 @@
       "properties": {
         "max_age": { "description": "The oldest the last backup may be.", "$ref": "#/definitions/length" },
         "command": { "description": "The command that makes a backup now.", "type": "string" },
+        "list_command": {
+          "description": "A command that lists the backups that are there, one on each line: the time it was made in seconds since 1970, a space, and its name.",
+          "type": "string"
+        },
+        "restore": {
+          "description": "The steps that put the backup named by `ORCARGO_BACKUP` back, for `orcargo restore`. Needs `list_command`, `version_setting` and `env_file`.",
+          "$ref": "#/definitions/lines"
+        },
         "schedule": {
           "description": "When `serve` or `watch` makes a backup by itself: times of the day in UTC. Needs `command` and `watch`.",
           "type": "array",

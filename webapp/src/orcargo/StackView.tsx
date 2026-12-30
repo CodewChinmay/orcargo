@@ -23,6 +23,7 @@ import { ago } from "./panel/environment/model";
 import type { Address } from "./panel/states";
 import { byWhom, who } from "./panel/who";
 import { Button, Detail, Flow, Mark, moment, Sentence, State, When, Window } from "./parts";
+import { RestorePoints } from "./RestorePoints";
 import {
   hiddenOnce,
   type Report,
@@ -413,6 +414,27 @@ export function StackView({
           held={held}
           onAsk={() => setOpen({ what: "backup" })}
         />
+        {mayOperate && history.seen ? (
+          <RestorePoints
+            number={number}
+            stack={stack}
+            last={history.seen.value.last_restore ?? null}
+            changed={[
+              stack.version,
+              last?.finished,
+              history.seen.value.last_backup?.finished,
+              history.seen.value.last_restore?.finished,
+            ].join()}
+            mayRestore={mayRestore}
+            held={held}
+            onOrder={async (order) => {
+              setProblem(null);
+              await api.act(number, order);
+              setOpen({ what: "job" });
+              job.again();
+            }}
+          />
+        ) : null}
         {afterBackup}
         <Card title={stack.managed ? "Versions and activity" : "Activity"} flush>
           {activity.problem ? <p className={s.empty}>{activity.problem}</p> : null}

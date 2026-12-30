@@ -2021,6 +2021,94 @@ describe("an app that was removed", () => {
   });
 });
 
+describe("putting data back", () => {
+  const POINTS = {
+    format: 1,
+    version: "1.1",
+    blocked: null,
+    left_out: 0,
+    can_backup: true,
+    backups: [
+      { name: "new.sql", time: 1_800_000_000, bytes: 2_000_000, version: "1.1", refused: null },
+      {
+        name: "old.sql",
+        time: 1_790_000_000,
+        bytes: null,
+        version: "1.0",
+        refused: "it was made with 1.0, and 1.1 is in use",
+      },
+    ],
+  };
+  const card = async () =>
+    within((await screen.findByText("Put data back")).closest("section") as HTMLElement);
+
+  beforeEach(() => {
+    server["GET stacks"] = [{ ...STACK, can_backup: true }];
+    server["GET stacks/3/restore-points"] = POINTS;
+    server["POST stacks/3/act"] = { id: 9 };
+  });
+
+  it("sends an owner's choice with the name that was typed, and offers no backup of another version", async () => {
+    await signedIn("owner", "#/stacks/3");
+    const seen = await card();
+    expect(seen.getByText(/it was made with 1.0, and 1.1 is in use/)).toBeTruthy();
+    const buttons = seen.getAllByRole("button", { name: /Put back the backup of/ });
+    expect(buttons).toHaveLength(1);
+    await waitFor(() => expect((buttons[0] as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(buttons[0] as HTMLElement);
+    expect(dialog().getByText(/Everything written since .* is lost/)).toBeTruthy();
+    expect(dialog().getByText(/first backs up the data as it is now/)).toBeTruthy();
+    type("Type shop to confirm", "shop");
+    click("Back up, then put back");
+    await waitFor(() => expect(sent("POST stacks/3/act")).toHaveLength(1));
+    expect(sent("POST stacks/3/act")[0]?.body).toEqual({
+      do: "restore",
+      backup: "new.sql",
+      made: 1_800_000_000,
+      name: "shop",
+    });
+  });
+
+  it("asks who has no backup command to say that nothing is kept", async () => {
+    server["GET stacks/3/restore-points"] = { ...POINTS, can_backup: false };
+    await signedIn("owner", "#/stacks/3");
+    const put = (await card()).getByRole("button", { name: /Put back the backup of/ });
+    await waitFor(() => expect((put as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(put);
+    const pledge = dialog().getByRole("checkbox") as HTMLInputElement;
+    expect(pledge.required).toBe(true);
+    fireEvent.click(pledge);
+    expect(button("Put back, lose what is newer")).toBeTruthy();
+  });
+
+  it("shows an operator the list without a button, and a viewer nothing", async () => {
+    await signedIn("operator", "#/stacks/3");
+    const seen = await card();
+    expect(seen.getByText(/Only an owner can put one back/)).toBeTruthy();
+    expect(seen.queryByRole("button")).toBeNull();
+    cleanup();
+    await signedIn("viewer", "#/stacks/3");
+    await screen.findByText("shop-app-1");
+    expect(screen.queryByText("Put data back")).toBeNull();
+  });
+
+  it("says why nothing can be put back, and nothing at all where the backups are not known", async () => {
+    server["GET stacks/3/restore-points"] = {
+      ...POINTS,
+      blocked: "Orcargo has no steps that put a backup back",
+    };
+    await signedIn("owner", "#/stacks/3");
+    const seen = await card();
+    expect(seen.getByText("Nothing can be put back now")).toBeTruthy();
+    expect(seen.queryByRole("button")).toBeNull();
+    cleanup();
+    server["GET stacks/3/restore-points"] = refused(409, "not known");
+    await signedIn("owner", "#/stacks/3");
+    await screen.findByText("shop-app-1");
+    expect(screen.queryByText("Put data back")).toBeNull();
+  });
+});
+
 describe("the backups that are kept", () => {
   const APP = { ...STACK, managed: true, can_backup: true, backup_stops_app: true };
   const KEPT = {

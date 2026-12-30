@@ -39,7 +39,7 @@ pub fn look(
         format: Verdict::FORMAT,
         hold: hold.cloned(),
         refusals: version
-            .map(|version| refusals(version, hold, None, own))
+            .map(|version| refusals(version, Some(&history), None, own))
             .unwrap_or_default(),
     })
 }

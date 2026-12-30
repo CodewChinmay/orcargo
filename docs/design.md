@@ -63,6 +63,8 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo export`, `orcargo plan` | Export the declared stack inventory and compare it with a saved snapshot | No | |
 | `orcargo hold` | Lets no release change the stack until the hold ends, or shows whether one is in force. `--server` does it from a laptop | A line in the history | |
 | `orcargo backup` | Runs the backup command under the update lock and records the result | Writes a backup | 5 |
+| `orcargo backups` | Lists the backups that are there, with their version and why one cannot be put back | No | |
+| `orcargo restore <name>` | Puts the data back to one of them; the version stays | Yes | |
 | `orcargo watch` | Runs the checks on a schedule and sends an alert when something changes | Sends messages | 3 |
 | `orcargo stacks` | The list of stacks of this machine | The list only | |
 | `orcargo gateway` | Names for stacks, through one Caddy container; see [addresses](addresses.md) | The gateway and its networks | |
@@ -298,6 +300,10 @@ file. Accounts, or answering a network, would change that; then look again, crat
   the old version by itself, and still remembers the last version that worked and the moment to go back to.
 - **The version lives in the env file only.** A variable of the same name in the shell would win over the file, so
   Orcargo refuses to start then.
+- **A backup is put back only under the version that made it.** Its version comes from the history; what is not certain is refused. The list is
+  read again after the question and the safety backup, and the chosen one must still be there with the same time.
+- **A restore that did not end well sticks too,** until a restore or a change of the version succeeds. No new version is taken meanwhile, and
+  a backup made after it is not offered, as it may hold half of the data.
 - **A step has no time limit.** Stopping a slow migration halfway does more harm than waiting.
 - **The machine of the stack decides which release it takes,** by the settings that are in force there before a release puts its files down, and
   by those of the release as well. A release can so make a rule stricter for itself, never looser. Settings in force that cannot be read refuse

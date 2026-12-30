@@ -86,6 +86,7 @@ pub fn quick(stack: &Stack, machine: &dyn Machine) -> Seen {
         Vec::new()
     };
     findings.extend(last_update(stack, machine));
+    findings.extend(broken_restore(stack, machine));
     Seen {
         docker: engine.is_some(),
         services,
@@ -191,6 +192,18 @@ fn last_update(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
     } else {
         Finding::new(LABEL, Outcome::Ok, sentence)
     })
+}
+
+/// A restore that did not finish is a problem until one succeeds, or a version does.
+fn broken_restore(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
+    // A history that cannot be read is told by the last update.
+    let history = History::read(stack, machine).ok()?;
+    let open = history.restore_open()?;
+    let detail = format!(
+        "{}; the data may be only partly there. Run `orcargo restore` again",
+        open.sentence()
+    );
+    Some(Finding::new("last restore", Outcome::Fail, detail))
 }
 
 /// What people decided or tried, from the history: a hold on releases, and the last restore drill. `watch` does not

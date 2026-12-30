@@ -139,6 +139,7 @@ const KINDS: Record<TimelineEntry["kind"], string> = {
   rollback: "Rollback",
   install: "First install",
   backup: "Backup",
+  restore: "Data put back to a backup",
   drill: "Restore drill",
   deploy: "Deployment",
 };
@@ -390,4 +391,5 @@ export const OPTIONS: Record<RecoveryOption["kind"], string> = {
   retry_update: "Repair, then update again",
   rollback_code: "Go back to the old version, keep the database",
   rollback_restore: "Go back to the old version and restore the database",
+  restore: "Put the data back to a backup again",
 };

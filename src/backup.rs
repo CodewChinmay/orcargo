@@ -8,7 +8,7 @@ use crate::history::{self, Event, HistoryError};
 use crate::lock::{self, LockError};
 use crate::machine::Machine;
 use crate::retention::{self, New};
-use crate::{catalogue, probe, status};
+use crate::{catalogue, probe, status, version};
 
 /// Why a backup could not run or be verified.
 #[derive(Debug, Error)]
@@ -93,7 +93,18 @@ pub(crate) fn under_lock(
         .ok_or(BackupError::NoCommand)?;
     let settings = probe::settings(stack, machine).map_err(BackupError::Settings)?;
     let started = machine.now();
-    history::write(stack, machine, &Event::BackupStarted { time: started, by })?;
+    // Without a version the backup is as good, and only `restore` cannot be sure of it.
+    let version = stack
+        .settings
+        .version_setting
+        .as_ref()
+        .and_then(|setting| version::current(&settings, setting).ok());
+    let begun = Event::BackupStarted {
+        time: started,
+        by,
+        version,
+    };
+    history::write(stack, machine, &begun)?;
     // A backup script can write the data itself, so its output never enters the history.
     let flags = [("ORCARGO_FINAL_BACKUP", if final_backup { "1" } else { "0" })];
     let result = match machine.step(command, &flags, &mut |_| {}) {
