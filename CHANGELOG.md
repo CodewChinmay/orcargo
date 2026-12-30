@@ -17,7 +17,8 @@ break something, and says so here.
 - On the page too: **New app from code** takes a zip file or a Git server, and the page of the app builds the newest commit with one button.
 - A new version from code is safe to try. Tell Orcargo where the app keeps its data, what runs before a start and which page says that it works:
   `orcargo create blog . --data /data --before './migrate' --health 3000/health`, or the same with `orcargo build`. It makes a backup before
-  every new version, and when that version fails, the one before runs again by itself, with its data.
+  every new version, and when that version fails, the one before runs again by itself, with its data. On the page: **New app from code**, or
+  **Make new versions safe** on the page of the app.
   See [start from code in a folder](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#start-from-code-in-a-folder).
 - `rollback.automatic: true` does the same for your own stack: it goes back without a question when an update fails from the migration on. It is off unless you set it.
 - A build has a limit on its memory, half of the machine unless you say otherwise, and on its time, 30 minutes. One runs at a time. It

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Callout } from "@/components/page/Callout";
 import { Card } from "@/components/page/Card";
 import { api, Refused, type Stack, send } from "../api";
@@ -6,6 +6,14 @@ import s from "../page.module.css";
 import { Button, Copy } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
+import {
+  askEntries,
+  type Entries,
+  EntriesWindow,
+  FinishWindow,
+  SaidOfItself,
+  UntilItIsBuilt,
+} from "./Entries";
 import { Field } from "./fields";
 import { GitFields, type GitNow, gitButton, useGit } from "./Git";
 import { go } from "./route";
@@ -86,14 +94,37 @@ export async function listed(number: number, pause = 1_000): Promise<void> {
 }
 
 /** Where the code of an app comes from, and new versions of it. */
-export function Code({ stack }: { stack: Stack }) {
-  const [open, setOpen] = useState<"zip" | "git" | "build" | null>(null);
+export function Code({
+  stack,
+  changes,
+  change,
+}: {
+  stack: Stack;
+  /** Rises when a change that this page followed ended. */
+  changes: number;
+  /** The change that is shown now. One that ended at once is seen only by its window being closed. */
+  change?: number;
+}) {
+  const [open, setOpen] = useState<"zip" | "git" | "build" | "entries" | "finish" | null>(null);
+  const said = useLook(() => askEntries(stack.number), null);
+  const entries = said.problem ? undefined : said.seen?.value;
+  const again = said.again;
+  const now = `${changes}/${change ?? ""}`;
+  const known = useRef(now);
+  const reads = useRef(again);
+  reads.current = again;
+  useEffect(() => {
+    if (now === known.current) return;
+    known.current = now;
+    reads.current();
+  }, [now]);
   const look = useLook(
     () => send<{ git: GitNow | null }>(`stacks/${stack.number}/git`, "GET"),
     null,
   );
   const git = look.seen?.value.git;
   const close = () => setOpen(null);
+  const begun = (id: number) => go(`stacks/${stack.number}/change/${id}`);
   return (
     <Card title="Code">
       <div className={s.form}>
@@ -139,11 +170,26 @@ export function Code({ stack }: { stack: Stack }) {
             </Button>
           ) : null}
         </div>
+        <SaidOfItself
+          look={said}
+          onChange={() => setOpen("entries")}
+          onFinish={() => setOpen("finish")}
+        />
       </div>
       {open === "zip" ? (
-        <NewVersionWindow stack={stack} onClose={close} />
+        <NewVersionWindow stack={stack} entries={entries} onClose={close} />
       ) : open === "build" ? (
-        <BuildWindow stack={stack} onClose={close} />
+        <BuildWindow stack={stack} entries={entries} onClose={close} />
+      ) : open === "entries" ? (
+        <EntriesWindow number={stack.number} name={stack.name} onClose={close} onBegun={begun} />
+      ) : open === "finish" && entries ? (
+        <FinishWindow
+          number={stack.number}
+          name={stack.name}
+          now={entries}
+          onClose={close}
+          onBegun={begun}
+        />
       ) : open === "git" ? (
         <GitWindow stack={stack} now={git} onClose={close} onSet={look.again} />
       ) : null}
@@ -151,11 +197,17 @@ export function Code({ stack }: { stack: Stack }) {
   );
 }
 
+interface NewVersion {
+  stack: Stack;
+  entries?: Entries;
+  onClose: () => void;
+}
+
 /** Begins to build the newest commit, and gives the number of the change. */
 export const buildFromGit = async (number: number) =>
   (await send<{ id: number }>(`stacks/${number}/build`, "POST", {})).id;
 
-function BuildWindow({ stack, onClose }: { stack: Stack; onClose: () => void }) {
+function BuildWindow({ stack, entries, onClose }: NewVersion) {
   return (
     <ActWindow
       title={`Build the newest commit of ${stack.name}?`}
@@ -167,7 +219,7 @@ function BuildWindow({ stack, onClose }: { stack: Stack; onClose: () => void }) 
         go(`stacks/${stack.number}/change/${id}`);
       }}
     >
-      <UntilItIsBuilt />
+      <UntilItIsBuilt entries={entries} />
     </ActWindow>
   );
 }
@@ -205,16 +257,7 @@ function GitWindow({
   );
 }
 
-function UntilItIsBuilt() {
-  return (
-    <p className={s.quiet}>
-      The version before goes on until the build is done. Then Orcargo updates to the new one,
-      without a backup: it does not know where the app keeps its data.
-    </p>
-  );
-}
-
-function NewVersionWindow({ stack, onClose }: { stack: Stack; onClose: () => void }) {
+function NewVersionWindow({ stack, entries, onClose }: NewVersion) {
   const zip = useZip();
   return (
     <ActWindow
@@ -230,7 +273,7 @@ function NewVersionWindow({ stack, onClose }: { stack: Stack; onClose: () => voi
       }}
     >
       <ZipField zip={zip} first />
-      <UntilItIsBuilt />
+      <UntilItIsBuilt entries={entries} />
     </ActWindow>
   );
 }

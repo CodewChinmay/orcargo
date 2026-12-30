@@ -56,6 +56,9 @@ pub enum EntryError {
     /// The files are not what Orcargo made.
     #[error("the {0} of this app was changed by hand, so Orcargo does not write over it; make the change there yourself")]
     ByHand(&'static str),
+    /// Somebody else was faster.
+    #[error("what this app says about itself was changed meanwhile, so nothing of it was written over; look at it again")]
+    Meanwhile,
 }
 
 /// The folder in the container where the app keeps its data.

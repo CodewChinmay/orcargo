@@ -1785,7 +1785,11 @@ describe("an app from code", () => {
     submit("Build and start");
     await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/1"));
     expect(sent("POST uploads").map((one) => one.body)).toEqual([file]);
-    expect(sent("POST apps/code")[1]?.body).toEqual({ name: "shop", upload: "abc" });
+    expect(sent("POST apps/code")[1]?.body).toEqual({
+      name: "shop",
+      upload: "abc",
+      entries: { data: null, before: null, health: null },
+    });
   });
 
   it("gets a new version, and a file that is gone is sent again", async () => {
@@ -1856,6 +1860,7 @@ describe("an app from code", () => {
     expect(sent("POST apps/git")[1]?.body).toEqual({
       name: "blog",
       git: { address: SSH, branch: null, token: null, fingerprint: "SHA256:invented" },
+      entries: { data: null, before: null, health: null },
     });
     expect(sent("POST stacks/3/build")).toEqual([]);
   });
@@ -1887,6 +1892,115 @@ describe("an app from code", () => {
     fireEvent.click(dialog().getByRole("button", { name: "Build and update" }));
     await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/4"));
     expect(deed("git_set", "3: blog default", "")).toBe("set the Git server of blog default");
+  });
+
+  it("is made with what makes its new versions safe", async () => {
+    server["POST apps/git"] = { number: 3, key: null };
+    server["POST stacks/3/build"] = { id: 1 };
+    await signedIn("owner");
+    await fromGit("https://git.example.com/team/blog.git");
+    type("Data folder (optional)", " /data ", dialog());
+    type("Command before a start (optional)", "./migrate", dialog());
+    type("Health page (optional)", "3000/health", dialog());
+    submit("Build and start");
+    await waitFor(() =>
+      expect(sent("POST apps/git")[0]?.body).toMatchObject({
+        entries: { data: "/data", before: "./migrate", health: "3000/health" },
+      }),
+    );
+  });
+
+  it("is told later where its data is, in a change that is shown", async () => {
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: null };
+    server["GET stacks/3/entries"] = { data: null, before: null, health: null, moving: null };
+    server["POST stacks/3/entries"] = refused(400, "give the data folder as a full path");
+    await signedIn("owner", "#/stacks/3");
+    await screen.findByText("Not set: no backup is made");
+    click("New version from a zip file…");
+    expect(dialog().getByText(/without a backup/)).toBeTruthy();
+    fireEvent.click(dialog().getByRole("button", { name: "Close" }));
+    click("Make new versions safe…");
+    await screen.findByText(/Nothing that runs stops now/);
+    type("Data folder (optional)", "data", dialog());
+    expect(dialog().getByText(/The app stops while its data moves/)).toBeTruthy();
+    submit("Save");
+    await screen.findByText(/give the data folder as a full path/i);
+    server["POST stacks/3/entries"] = { id: 5 };
+    type("Data folder (optional)", "/data", dialog());
+    submit("Save");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/5"));
+    const none = { data: null, before: null, health: null };
+    expect(sent("POST stacks/3/entries")[1]?.body).toEqual({
+      entries: { ...none, data: "/data" },
+      was: none,
+    });
+  });
+
+  it("shows what was saved also when the change ended before anybody looked", async () => {
+    const now = { data: "/data", before: null, health: null, moving: null };
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: null };
+    server["GET stacks/3/entries"] = now;
+    server["POST stacks/3/entries"] = () => {
+      server["GET stacks/3/entries"] = { ...now, before: "./migrate" };
+      server["GET stacks/3/job"] = {
+        id: 5,
+        title: "Set data folder, command and health page",
+        started: 1,
+        finished: 2,
+        running: false,
+        question: null,
+        lines: [],
+        next: 0,
+        problem: null,
+      };
+      return { id: 5 };
+    };
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click(await screen.findByRole("button", { name: "Change these…" }));
+    await screen.findByText(/Nothing that runs stops now/);
+    type("Command before a start (optional)", "./migrate", dialog());
+    submit("Save");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/5"));
+    await screen.findByText("./migrate");
+  });
+
+  it("finishes a move of its data that was cut off", async () => {
+    const none = { data: null, before: null, health: null };
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: null };
+    server["GET stacks/3/entries"] = { ...none, moving: { ...none, data: "/data" } };
+    server["POST stacks/3/entries"] = { id: 6 };
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click(await screen.findByRole("button", { name: "Finish the move…" }));
+    expect(screen.queryByRole("button", { name: "Make new versions safe…" })).toBeNull();
+    submit("Finish the move");
+    await waitFor(() => expect(location.hash).toBe("#/stacks/3/change/6"));
+    expect(sent("POST stacks/3/entries")[0]?.body).toEqual({
+      entries: { ...none, data: "/data" },
+      was: none,
+    });
+  });
+
+  it("cannot give its data folder up, and says so when its files were changed by hand", async () => {
+    server["GET stacks"] = [{ ...STACK, managed: true, from_code: true }];
+    server["GET stacks/3/variables"] = [];
+    server["GET stacks/3/git"] = { git: null };
+    server["GET stacks/3/entries"] = { data: "/data", before: null, health: null, moving: null };
+    await signedIn("owner", "#/stacks/3");
+    fireEvent.click(await screen.findByRole("button", { name: "Change these…" }));
+    await waitFor(() =>
+      expect(dialog().getByLabelText<HTMLInputElement>(/^Data folder/).required).toBe(true),
+    );
+    cleanup();
+    server["GET stacks/3/entries"] = refused(409, "the Compose file was changed by hand");
+    await signedIn("owner", "#/stacks/3");
+    await screen.findByText(/was changed by hand/);
+    expect(screen.queryByRole("button", { name: /Make new versions safe/ })).toBeNull();
   });
 
   it("keeps its token when only the branch is another one", async () => {

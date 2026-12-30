@@ -912,6 +912,9 @@ h1.brand {
   flex: 1 1 260px;
   font-size: 15px;
   font-weight: 600;
+  /* A question can hold a list, such as the files that go. */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .choice {
   display: flex;
@@ -1043,6 +1046,22 @@ h1.brand {
 }
 .field > .quiet {
   font-weight: 400;
+}
+/* What an app from code says about itself. */
+.answers {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--bb-border);
+}
+.answers dt {
+  color: var(--bb-text);
+  font-size: 13px;
+}
+.answers dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 /* One backup on each line, with its button at the end. */
 .restoreRows {

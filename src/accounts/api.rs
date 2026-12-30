@@ -317,6 +317,10 @@ pub(crate) fn answer<M: Machine + Sync>(
         (Some(accounts), Endpoint::BuildApp(number)) => {
             accounts.version_from_code(panel, request, number)
         }
+        (Some(accounts), Endpoint::EntriesOf(number)) => accounts.entries(request, number),
+        (Some(accounts), Endpoint::SetEntries(number)) => {
+            accounts.set_entries(panel, request, number)
+        }
         (Some(accounts), Endpoint::RemoveApp(number)) => {
             remove_app(accounts, panel, request, number)
         }

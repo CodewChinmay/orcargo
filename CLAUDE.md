@@ -79,6 +79,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/accounts/code.rs`, `webapp/src/orcargo/panel/Code.tsx` | An app or a new version from that file: the addresses and the windows |
 | `src/build.rs`, `src/build_command.rs` | `create` and `build`: the builder with its limits, one build at a time, the files of an app from code; their command line |
 | `src/code_app.rs`, `src/update/entries.rs`, `scripts/demo-code.sh` | What an app from code says about itself (data folder, command before a start, health page) and the files made from that; changing it, with the data that moves into the volume; the rehearsal with a real Docker. A change of a text in these files makes the apps that exist look changed by hand: read them back in the old form too |
+| `src/accounts/entries.rs`, `webapp/src/orcargo/panel/Entries.tsx` | The same three answers from the page: the addresses, the fields and the window |
 | `src/version.rs` | The version in the env file |
 | `src/watch.rs`, `src/telegram.rs` | `watch`: what is a problem, what was told; sending it |
 | `src/alerts.rs`, `src/store/alerts.rs`, `src/accounts/alerts.rs` | The chat that is told of problems in apps made in the panel: its rules, its sealed row, its addresses |

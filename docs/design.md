@@ -461,7 +461,8 @@ work: one page for the stacks of a machine, where a person sees a problem and do
   (`application/zip` for the one address that takes a file, which is a type that a form of another website cannot send either),
   and an `Origin`, when there is one, must be `http://` and the `Host`. No answer allows another website anything (no CORS).
 - **No free command.** The page sends one of a few orders. A name must belong to the stack, a version must look like one, and the
-  steps come from `orcargo.yaml`, which the page cannot change.
+  steps come from `orcargo.yaml`, which the page cannot change. One exception: an owner with a fresh password sets what an app from code runs
+  before a start. It runs in the container of that app only, where the code that the same owner sends runs anyway.
 - **The page has no updater of its own.** `update` and `rollback` run the same code as in a terminal, under the same lock.
 - **A question belongs to one change.** An answer names both, so a late click cannot answer the next question.
 - **An old answer never looks good,** and no button works on top of one. After a change the stack is looked at again first.

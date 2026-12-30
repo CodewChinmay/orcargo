@@ -11,6 +11,7 @@ mod alerts;
 mod attacks;
 mod code;
 mod copies;
+mod entries;
 mod every;
 mod flows;
 mod git;

@@ -18,7 +18,8 @@ use crate::act::{self, Action};
 use crate::asker::Asker;
 use crate::backup;
 use crate::build::{self, Code};
-use crate::config::Stack;
+use crate::code_app::Entries;
+use crate::config::{self, Stack};
 use crate::copies;
 use crate::deploy::{Plan, Server};
 use crate::git::Source;
@@ -45,6 +46,11 @@ const INTERRUPTED: &str = "it stopped in the middle; look at the state of the st
 const DEPLOY: &str = "Deploy ";
 /// How the title of a build begins; its version follows.
 const BUILD: &str = "Build ";
+/// The title of setting what an app from code says about itself.
+const ENTRIES: &str = "Set data folder, command and health page";
+/// What is shown when an app from code said something new about itself, and when it did not.
+const KEEPS_THEM: &str = "The app keeps these answers from now on.";
+const HAD_THEM: &str = "The app had these answers already.";
 /// The title of a backup that nobody ordered.
 const SCHEDULED: &str = "Scheduled backup";
 
@@ -80,6 +86,14 @@ pub enum ChangeOrder {
         /// The newest commit of the Git server of the app is built, and not a file.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         git: bool,
+    },
+    /// Set what an app from code says about itself. The command in it runs in the container of the app only, where
+    /// the code that the same owner sends runs anyway.
+    Entries {
+        /// All of it, as it is from now on.
+        entries: Entries,
+        /// What the page showed before. When it is something else by now, nothing is written over.
+        was: Entries,
     },
     /// `orcargo update`.
     Update {
@@ -181,6 +195,10 @@ impl Order {
         matches!(self, Self::Change(ChangeOrder::Build { .. }))
     }
 
+    pub(crate) const fn is_entries(&self) -> bool {
+        matches!(self, Self::Change(ChangeOrder::Entries { .. }))
+    }
+
     pub(crate) const fn is_deploy(&self) -> bool {
         matches!(self, Self::Change(ChangeOrder::Deploy { .. }))
     }
@@ -195,6 +213,7 @@ impl Order {
             Self::Act(Action::StartAll) => "Start everything".to_owned(),
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
             Self::Change(ChangeOrder::Build { version, .. }) => format!("{BUILD}{version}"),
+            Self::Change(ChangeOrder::Entries { .. }) => ENTRIES.to_owned(),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Deploy { version, .. }) => deployment(version),
             Self::Change(ChangeOrder::Rollback {
@@ -243,8 +262,13 @@ impl Order {
         let _lock = lock::change(stack).map_err(|error| error.to_string())?;
         match self {
             Self::Change(ChangeOrder::Build { version, .. }) => {
-                build::still_wanted(stack, machine, version).map_err(|error| error.to_string())?;
-                build::start(stack, machine, person, version).map_err(|error| error.to_string())
+                start_built(stack, machine, person, version)
+            }
+            Self::Change(ChangeOrder::Entries { entries, was }) => {
+                let changed = update::set_entries(stack, machine, person, entries, Some(was))
+                    .map_err(|error| error.to_string())?;
+                person.show(changed.map_or(HAD_THEM, |_| KEEPS_THEM));
+                Ok(())
             }
             Self::Act(action) => {
                 act::run(stack, machine, person, action).map_err(|error| error.to_string())
@@ -350,6 +374,20 @@ fn built(
     // Such an app stands in the data folder of the panel.
     let data = stack.folder.parent().unwrap_or(&stack.folder);
     build::run(stack, machine, data, code, version, None, person).map_err(|error| error.to_string())
+}
+
+/// Starts the version that was built, under the lock.
+pub(crate) fn start_built(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+) -> Result<(), String> {
+    build::still_wanted(stack, machine, version).map_err(|error| error.to_string())?;
+    // Read again: what the app says about its data can have changed since the build began.
+    let stack =
+        config::load(&stack.file, Some(&stack.environment)).map_err(|error| error.to_string())?;
+    build::start(&stack, machine, person, version).map_err(|error| error.to_string())
 }
 
 /// The name of a deployment of this version.
@@ -504,6 +542,12 @@ impl Job {
     #[must_use]
     pub fn is_build(&self) -> bool {
         self.title.starts_with(BUILD)
+    }
+
+    /// Whether it sets what an app from code says about itself. It can lose files, so only an owner answers it.
+    #[must_use]
+    pub fn is_entries(&self) -> bool {
+        self.title == ENTRIES
     }
 
     /// The version that it deploys to a server.
