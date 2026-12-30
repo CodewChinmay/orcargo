@@ -29,7 +29,7 @@ struct Code {
     folder: Option<PathBuf>,
     /// Take the code from this Git server from now on, such as `git@host:team/app.git` or `https://host/team/app.git`
     #[arg(long, value_name = "ADDRESS")]
-    git: Option<Address>,
+    git: Option<String>,
     /// The branch there; the main one of the repository when it is not given
     #[arg(long, value_name = "NAME", requires = "git")]
     branch: Option<Branch>,
@@ -126,7 +126,8 @@ impl Code {
 
     /// Asks what a new address needs: is this the right server, and what lets the app read there. Nothing is written.
     fn agree(&self, machine: &Local, stack: Option<&Stack>) -> anyhow::Result<Option<Agreed>> {
-        let Some(address) = self.git.clone() else {
+        // Read here and not by the command line, which would repeat an address with a password in it.
+        let Some(address) = self.git.clone().map(Address::try_from).transpose()? else {
             return Ok(None);
         };
         if self.token && address.needs_key() {

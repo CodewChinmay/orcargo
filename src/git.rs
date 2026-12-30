@@ -28,6 +28,8 @@ const IMAGE: &str =
 const SOURCE: &str = "git.json";
 /// The key or the token alone, as the container reads it.
 const SECRET: &str = "git.secret";
+/// Held while the address and the secret are written or read together, so that neither is taken with another one's.
+const PAIR: &str = "git.lock";
 /// Getting the image can take long.
 const LIMIT: Duration = Duration::from_mins(10);
 /// The name that a server with tokens is given when the address holds none. Most look at the token only.
@@ -44,7 +46,8 @@ const ASK_SERVER: &str = r#"for kind in ed25519 ecdsa rsa; do
   if [ -s /secret/found ]; then cat /secret/found; exec ssh-keygen -lf /secret/found; fi
 done
 exit 1"#;
-const FETCH: &str = r#"exec docker run --rm -i --init --cap-drop ALL --security-opt no-new-privileges --memory 1g --tmpfs /secret:size=1m,mode=700 -e ORCARGO_GIT_ADDRESS -e ORCARGO_GIT_SERVER -e ORCARGO_GIT_USER -e ORCARGO_GIT_KNOWN -e ORCARGO_GIT_REF -e ORCARGO_GIT_MOST --entrypoint sh "$ORCARGO_GIT_IMAGE" -c "$ORCARGO_GIT_SCRIPT" < "$ORCARGO_GIT_SECRET" > "$ORCARGO_GIT_ZIP""#;
+/// Docker would keep a copy of all that a container writes, in a log of the machine or on another computer.
+const FETCH: &str = r#"exec docker run --rm -i --init --log-driver none --cap-drop ALL --security-opt no-new-privileges --memory 1g --tmpfs /secret:size=1m,mode=700 -e ORCARGO_GIT_ADDRESS -e ORCARGO_GIT_SERVER -e ORCARGO_GIT_USER -e ORCARGO_GIT_KNOWN -e ORCARGO_GIT_REF -e ORCARGO_GIT_MOST --entrypoint sh "$ORCARGO_GIT_IMAGE" -c "$ORCARGO_GIT_SCRIPT" < "$ORCARGO_GIT_SECRET" > "$ORCARGO_GIT_ZIP""#;
 /// Runs in the container. The rules in the code itself about what an archive leaves out do not count: what is not
 /// for a build is decided in one place, for a folder and a zip file too.
 const SCRIPT: &str = r#"set -euo pipefail
@@ -52,6 +55,8 @@ umask 077
 ulimit -f 4194304
 cat > /secret/given
 export HOME=/secret GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+# All that comes stays in one file, so the limit above counts for the whole of it.
+git config --global fetch.unpackLimit 1
 if [ -n "$ORCARGO_GIT_SERVER" ]; then
   export GIT_ALLOW_PROTOCOL=https
   git config --global http.lowSpeedLimit 1000
@@ -73,7 +78,7 @@ echo "Commit $(git rev-parse FETCH_HEAD)" >&2
 if git cat-file -e FETCH_HEAD:.gitmodules 2> /dev/null; then
   echo "The code names submodules. They are not fetched, so their folders are empty." >&2
 fi
-git archive --format=zip FETCH_HEAD | head -c "$ORCARGO_GIT_MOST""#;
+timeout 600 git archive --format=zip FETCH_HEAD | head -c "$ORCARGO_GIT_MOST""#;
 
 /// Why the code cannot come from there.
 #[derive(Debug, Error)]
@@ -119,6 +124,9 @@ pub enum GitError {
     /// Another server answers, or the same with a new key.
     #[error("the Git server shows another key than the one you agreed to, so nothing was fetched. When its owner says that the key changed, look at it again with `--git <address>`")]
     OtherServer,
+    /// Another command gave the app another address.
+    #[error("another address was given for this app meanwhile, so nothing was fetched")]
+    Replaced,
     /// No such branch.
     #[error("the Git server has no branch {0}")]
     NoBranch(String),
@@ -182,6 +190,23 @@ fn is_name(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
 }
 
+/// Whether the name of a person in an address is a token by its look: the usual beginnings, or longer than names are.
+fn is_token(user: &str) -> bool {
+    const BEGINNINGS: [&str; 10] = [
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "glpat-",
+        "gldt-",
+        "ATBB",
+        "ATCTT",
+    ];
+    user.len() >= 40 || BEGINNINGS.iter().any(|begin| user.starts_with(begin))
+}
+
 /// The host and the port, when one is given.
 fn host_and_port(text: &str) -> Option<(&str, Option<u16>)> {
     let (host, port) = match text.split_once(':') {
@@ -202,11 +227,11 @@ impl TryFrom<String> for Address {
             let server = rest.split('/').next().unwrap_or_default();
             server
                 .rsplit_once('@')
-                .is_some_and(|(who, _)| who.contains(':'))
+                .is_some_and(|(who, _)| who.contains(':') || is_token(who))
         }) {
             return Err(GitError::Address(
                 "…".to_owned(),
-                "it holds a password; leave that out and use `--token`",
+                "it holds a password or a token; leave that out and use `--token`",
             ));
         }
         let wrong = |why| GitError::Address(given.clone(), why);
@@ -344,6 +369,8 @@ impl Shown {
 /// Runs a program of the image that needs no secret from here.
 fn ask(machine: &dyn Machine, network: &[&str], script: &[&str]) -> Result<Output, RunError> {
     let mut args = vec!["run", "--rm", "--init", "--cap-drop", "ALL"];
+    // A new key comes out this way, and must not stay in a log of Docker.
+    args.extend(["--log-driver", "none"]);
     args.extend(["--security-opt", "no-new-privileges"]);
     args.extend(["--tmpfs", "/secret:size=1m,mode=700"]);
     args.extend(network);
@@ -390,6 +417,7 @@ impl Key {
         machine: &dyn Machine,
         address: &Address,
     ) -> Result<Option<Self>, GitError> {
+        let _pair = hold(stack)?;
         // A file that is not readable is about to be replaced.
         let source = match Source::of(stack, machine) {
             Err(GitError::Unreadable(_)) => None,
@@ -451,6 +479,16 @@ pub struct Source {
     server_key: Option<String>,
 }
 
+/// Holds the address and the secret of an app together.
+fn hold(stack: &Stack) -> Result<std::fs::File, LockError> {
+    let path = history::folder(stack).join(PAIR);
+    lock::hold(
+        stack,
+        &path,
+        "another orcargo uses the Git server of this app now",
+    )
+}
+
 fn write(machine: &dyn Machine, path: &Path, text: &str) -> Result<(), GitError> {
     if machine.exists(path) {
         machine.replace(path, text)
@@ -508,7 +546,7 @@ impl Source {
             public_key,
             server_key,
         };
-        lock::make_folder(stack)?;
+        let _pair = hold(stack)?;
         let folder = history::folder(stack);
         let path = folder.join(SOURCE);
         // Never an old address with a new secret: that would send it to the wrong server.
@@ -533,6 +571,10 @@ impl Source {
         to: &Path,
         show: &mut dyn FnMut(&str),
     ) -> Result<(), GitError> {
+        let _pair = hold(stack)?;
+        if Self::of(stack, machine)?.as_ref() != Some(self) {
+            return Err(GitError::Replaced);
+        }
         let secret = history::folder(stack).join(SECRET);
         let hidden = machine.read(&secret).map_err(at(&secret))?;
         machine.create_private(to, "").map_err(at(to))?;
@@ -671,6 +713,20 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(!error.contains("topsecret") && error.contains("--token"));
+        let long = "a1".repeat(20);
+        for token in [
+            "ghp_topsecret",
+            "github_pat_topsecret",
+            "glpat-topsecret",
+            &long,
+        ] {
+            let given = format!("https://{token}@git.example.com/app.git");
+            let error = given.parse::<Address>().unwrap_err().to_string();
+            assert!(
+                !error.contains(token) && error.contains("--token"),
+                "{error}"
+            );
+        }
     }
 
     #[test]
@@ -781,6 +837,41 @@ mod tests {
         open.unwrap();
         let secret = std::fs::read_to_string(folder.join(SECRET)).unwrap();
         assert_eq!(secret, "");
+    }
+
+    #[test]
+    fn docker_keeps_no_log_of_what_a_container_writes() {
+        let world = World::new("log");
+        assert!(new_key(&world.host).is_err());
+        let ran = world.host.ran.borrow().join("\n");
+        assert!(
+            ran.contains("ssh-keygen") && ran.contains("--log-driver none"),
+            "{ran}"
+        );
+        assert!(FETCH.contains(" --log-driver none "));
+    }
+
+    #[test]
+    fn a_secret_goes_only_to_the_address_it_was_given_with() {
+        let world = World::new("pair");
+        let first = "https://git.example.com/app.git";
+        let old = world.keep(first, &token("tok-1")).unwrap();
+        let other = "https://other.example.com/app.git";
+        let new = world.keep(other, &token("tok-2")).unwrap();
+        let to = history::folder(&world.stack).join("code.zip");
+        let fetch = |source: &Source| source.fetch(&world.stack, &world.host, &to, &mut |_| ());
+        assert!(matches!(fetch(&old), Err(GitError::Replaced)));
+        assert!(world.host.ran.borrow().is_empty());
+
+        // Nor while another command writes them.
+        let held = hold(&world.stack).unwrap();
+        assert!(matches!(fetch(&new), Err(GitError::Lock(_))));
+        assert!(matches!(
+            world.keep(first, &Access::Open),
+            Err(GitError::Lock(_))
+        ));
+        drop(held);
+        fetch(&new).unwrap();
     }
 
     #[test]
