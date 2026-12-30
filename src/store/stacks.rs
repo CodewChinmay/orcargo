@@ -36,7 +36,7 @@ pub struct Entry {
     pub managed: bool,
 }
 
-fn all(connection: &Connection) -> rusqlite::Result<Vec<Entry>> {
+pub(super) fn all(connection: &Connection) -> rusqlite::Result<Vec<Entry>> {
     connection
         .prepare(
             "SELECT number, folder, file, environment, name,

@@ -67,7 +67,7 @@ do not open it, so they work when it is missing or broken.
 
 ## Stored secrets and their key
 
-The data folder is ready to keep secrets sealed. Nothing stores one yet; the next version of the panel will, for sign-in. The key is
+The panel keeps some secrets, such as the files of your apps and the authenticator apps of people, sealed in its database. The key is
 made when the first one is stored:
 
 - by default a file, `secret.key`, in the data folder, made once and never written over;
@@ -76,12 +76,58 @@ made when the first one is stored:
 
 A wrong key or passphrase is told at once, and nothing is written.
 
-## What to back up
+**When the key or the passphrase is lost,** nobody can open the stored secrets, and `serve` does not start. Orcargo says so and does
+not make a new key in its place. A backup of the panel holds the key file.
 
-- `orcargo.db`, the list and what the panel owns. While Orcargo runs, part of it can be in `orcargo.db-wal`: stop Orcargo first and
-  copy the whole folder, or use `sqlite3 orcargo.db ".backup copy.db"`.
-- `secret.key`, or your passphrase. Keep it somewhere else than the copy of the database: together they open every stored secret.
+## Back up the panel
 
-**When the key or the passphrase is lost,** the stored secrets cannot be opened by anybody. Orcargo says so and does not make a new
-key in its place. The list of stacks is not sealed and still reads. Today nothing else is lost; later, the secrets have to be made again.
-Stacks, their data and their history are not in the data folder and are not touched.
+```bash
+orcargo panel backup /mnt/safe
+```
+
+This writes one file, such as `/mnt/safe/panel-1800000000.orcargo`, and opens it again to prove that it is whole. The panel may keep
+running. Orcargo asks for a passphrase of at least 12 characters: the file is always sealed with it. **Without the passphrase nobody
+can open the file.** Keep it somewhere else than the file, such as in a password manager.
+
+| In the file | Not in the file |
+|---|---|
+| The accounts, roles, keys for programs and activity | The data of your apps. The command names the folders with their archives: copy those too |
+| The list of stacks, and the addresses you gave them | Stacks that you added from a folder of your own: their files and data |
+| The key of the stored secrets, when it is a file | The passphrase in `ORCARGO_SECRET`, when you use one |
+| The files, variables and history of the apps made in the panel | Containers and images |
+
+Use the same `ORCARGO_DATA` as the panel; for a service installed as root, use `sudo`. For a [workspace panel](workspace.md), that is
+its folder: `ORCARGO_DATA="$PWD/.orcargo/panel" orcargo panel backup /mnt/safe`. The backup may not go into the data folder itself.
+
+To make one every night, put the passphrase into a file that only you can read (`chmod 600`), and let cron run it:
+
+```cron
+30 3 * * * /usr/local/bin/orcargo panel backup /mnt/safe --passphrase-file /root/panel-passphrase
+```
+
+Orcargo does not remove older files, and a file on the same disk is lost with the disk: copy it to another machine.
+
+## Bring a panel back
+
+First look at the file. This writes nothing:
+
+```bash
+orcargo panel restore /mnt/safe/panel-1800000000.orcargo --check
+```
+
+Then, on a machine without a panel:
+
+1. Install Docker and the same or a newer version of Orcargo.
+2. Run `orcargo panel restore <file>`. With apps made in the panel, the data folder must have the same path as before; Orcargo says
+   which one, and you set it with `ORCARGO_DATA`.
+3. Copy the folders with the archives of the apps back to where they were (`cp -Rp` keeps their times).
+4. Start the panel as before, with `ORCARGO_SECRET` when you used it, and start each app on its page.
+5. Put the data of each app back: `orcargo restore <backup>` in its folder, or from its page. See
+   [Back to a backup of your choice](updates.md#back-to-a-backup-of-your-choice).
+6. When your stacks had names, run `orcargo gateway install` again. See [addresses](addresses.md).
+
+Nothing is ever written over: when there is a panel already, stop it and move its data folder away first. When something goes wrong,
+what was written is removed again.
+
+**Look at the people after a restore.** Everybody is signed out and links that waited are gone, but accounts, roles and keys for
+programs are as they were when the backup was made. Somebody you removed later is back, and an old password works again.

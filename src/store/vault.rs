@@ -6,15 +6,15 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, OptionalExtension as _};
+use rusqlite::{params, Connection, OptionalExtension as _};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use super::{folder, Change, Store, StoreError};
+use super::{database, folder, Change, Store, StoreError};
 use crate::secret::{self, Place, SealError, Secret, Vault, VARIABLE};
 
 /// The name of the key file in the data folder.
-const KEY_FILE: &str = "secret.key";
+pub(crate) const KEY_FILE: &str = "secret.key";
 /// What the check value holds, and where it is kept.
 const KNOWN: &[u8] = b"orcargo key check 1";
 const CHECK: Place = Place::new("key_check", "sealed", 1);
@@ -115,6 +115,53 @@ fn find(
     match vault.open(CHECK, &sealed) {
         Ok(known) if known.expose() == KNOWN => Ok(vault),
         _ => Err(wrong),
+    }
+}
+
+/// How the key of a database is kept.
+pub(super) enum Kept {
+    /// In the key file.
+    File,
+    /// Nowhere: a passphrase gives it.
+    Passphrase,
+}
+
+/// How the key is kept; nothing while no secret was ever stored.
+pub(super) fn kept(connection: &Connection, path: &Path) -> Result<Option<Kept>, VaultError> {
+    let source: Option<String> = connection
+        .query_row("SELECT source FROM key_check", [], |row| row.get(0))
+        .optional()
+        .map_err(database(path))?;
+    match source.as_deref() {
+        None => Ok(None),
+        Some(FROM_FILE) => Ok(Some(Kept::File)),
+        Some(FROM_PASSPHRASE) => Ok(Some(Kept::Passphrase)),
+        Some(_) => Err(VaultError::Unknown),
+    }
+}
+
+/// The bytes of the key file.
+pub(super) fn key_bytes(data: &Path) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    let path = data.join(KEY_FILE);
+    let vault = read_key(&path)?.ok_or(VaultError::KeyGone(path))?;
+    Ok(Zeroizing::new(vault.key().to_vec()))
+}
+
+/// Whether these bytes are the key that the secrets of this database were sealed with.
+pub(super) fn check_key(
+    connection: &Connection,
+    key: Option<&[u8]>,
+    path: &Path,
+) -> Result<(), VaultError> {
+    let sealed: Vec<u8> = connection
+        .query_row("SELECT sealed FROM key_check", [], |row| row.get(0))
+        .map_err(database(path))?;
+    let key = key.ok_or_else(|| VaultError::KeyGone(KEY_FILE.into()))?;
+    let wrong = || VaultError::WrongKey(KEY_FILE.into());
+    let vault = Vault::of(key).ok_or_else(wrong)?;
+    match vault.open(CHECK, &sealed) {
+        Ok(known) if known.expose() == KNOWN => Ok(()),
+        _ => Err(wrong()),
     }
 }
 

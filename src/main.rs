@@ -46,6 +46,7 @@ mod drill_command;
 mod gateway_command;
 mod hold_command;
 mod logs_command;
+mod panel_command;
 mod preview_command;
 mod restore_command;
 mod service_command;
@@ -226,6 +227,11 @@ enum Command {
     Service {
         #[command(subcommand)]
         action: service_command::Action,
+    },
+    /// A backup of the panel of `serve` itself, and putting one back
+    Panel {
+        #[command(subcommand)]
+        action: panel_command::Action,
     },
     /// Names such as `shop.localhost` for stacks, served by one Caddy container
     Gateway {
@@ -1654,6 +1660,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         } => reset_password(&name, shut_out_others.then_some(yes)),
         Command::Service { action } => service_command::run(action),
         Command::Gateway { action } => gateway_command::run(action),
+        Command::Panel { action } => panel_command::run(action),
         Command::Stacks { action, json } => list_stacks(action, json),
         Command::Job {
             number,

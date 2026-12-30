@@ -9,6 +9,7 @@ mod access;
 mod activity;
 mod alerts;
 mod apps;
+mod copy;
 mod folder;
 mod gateway;
 mod keys;
@@ -34,6 +35,7 @@ pub use access::AccessError;
 pub use activity::{Activity, What};
 #[cfg(test)]
 pub(crate) use alerts::TEST_EVERY as ALERT_TEST_EVERY;
+pub(crate) use copy::{Copy, Taken};
 pub use folder::{data_folder, data_folder_here, FOLDER_VARIABLE};
 pub use gateway::{Added, Certificate};
 pub use keys::{KeyHolder, KeyInfo};
@@ -43,11 +45,12 @@ pub use sign_in::{Confirmed, PasswordChange, SessionInfo, SessionStart, SignIn, 
 pub use stacks::{Entry, Number};
 pub use terminal::{reset_password, setup_link, take_back_panel, LinkError, Reset, ShownLink};
 pub use vault::VaultError;
+pub(crate) use vault::KEY_FILE;
 
 /// The name of the database in the data folder.
 pub const DATABASE: &str = "orcargo.db";
 /// The files that `SQLite` keeps beside it.
-const BESIDE: [&str; 2] = ["orcargo.db-wal", "orcargo.db-shm"];
+pub(crate) const BESIDE: [&str; 2] = ["orcargo.db-wal", "orcargo.db-shm"];
 /// How long a program waits while another one writes.
 const BUSY: Duration = Duration::from_secs(10);
 
@@ -99,6 +102,9 @@ pub enum StoreError {
         /// The newest schema this program knows.
         known: usize,
     },
+    /// The database does not hold together.
+    #[error("the database {0} is damaged")]
+    Damaged(PathBuf),
     /// `SQLite` refused.
     #[error("cannot use the database {path}: {source}")]
     Database {

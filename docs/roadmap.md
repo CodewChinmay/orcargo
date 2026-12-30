@@ -233,7 +233,10 @@ Two more points of the backup milestone came before the builds; the milestones a
   *Proof:* the demo restores into a second container, and a broken backup is reported.
   *Missing:* a database whose data is in a folder of the machine, a drill by itself from `serve`, and one ordered on the page.
 - [ ] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
-- [ ] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
+- [x] **7.6** A backup of the panel itself: its database, its key, the files of its apps. `store`
+  *Proof:* with a real Docker, a panel and its app were deleted with everything, then brought back: the owner signs in, an old
+  session is refused, and the app gets its data back from its own archive.
+  *Missing:* a backup by itself from `serve`, removing older files, and one made on the page.
 
 ## 0.16.0: daily work and trouble
 

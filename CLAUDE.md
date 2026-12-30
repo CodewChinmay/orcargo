@@ -8,7 +8,7 @@ A command that checks, shows and updates Docker Compose stacks. Read `docs/desig
 - The workspace setup, stack list and panel commands use the store. Looking at and changing a stack work without it.
 - A program is started with `machine::program`, which keeps the passphrase from it.
 - Never print the value of a setting. A message of another program goes through `probe::message_of`.
-- `check`, `status`, `logs`, `history` and `config` change nothing in a stack; `watch` and `serve` only start a backup that is due by a schedule. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. `hold` only writes into the history. `backups` only reads. Only `src/update.rs` (with `src/update/`) and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
+- `check`, `status`, `logs`, `history` and `config` change nothing in a stack; `watch` and `serve` only start a backup that is due by a schedule. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. `hold` only writes into the history. `backups` only reads. `panel restore` writes a data folder only where there is no panel. Only `src/update.rs` (with `src/update/`) and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
   the design first, and rehearse a change to it on a throwaway stack. `backup` runs the stack's
   backup command under the same lock and records it in the history. After a verified backup or a finished update of a
   catalogue app, `src/retention.rs` removes older archives of Orcargo's own script when an owner chose a number to keep:
@@ -44,6 +44,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `schema/orcargo.schema.json` | The same for editors; a test keeps it the same as `src/config.rs` |
 | `src/init.rs`, `src/review.rs` | `init` and `config` |
 | `src/store/` | The data folder and its SQLite file: schema steps, the list of stacks, the key of sealed secrets; people, sign-in, links, keys and the activity |
+| `src/panel_backup.rs`, `src/panel_command.rs`, `src/store/copy.rs`, `tests/panel_backup.rs` | `panel backup` and `panel restore`: the sealed file with the data folder of a panel, its command line, and one moment of the database. A new thing in the data folder must go into it or be named as left out |
 | `src/people/` | The rules about people without files or a clock: names, passwords, roles, waiting times, authenticator codes, tokens |
 | `src/secret.rs` | Sealing and opening a stored secret |
 | `src/stacks.rs`, `src/trust.rs` | The list of stacks as it is shown; whether a settings file may be believed |

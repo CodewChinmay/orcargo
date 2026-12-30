@@ -33,6 +33,7 @@ ready, how the stack is doing, and brings it safely to another version.
 | `orcargo stacks` | The stacks of this machine: list, add and remove them, or make an app from a Compose file | The list; a new app gets its own folder |
 | `orcargo serve` | The panel for every stack of the machine, with accounts, apps and alerts | Yes, when somebody orders it |
 | `orcargo setup-link`, `reset-password` | A one-time link for the first account, or for a new password | The accounts of the panel |
+| `orcargo panel backup <folder>`, `panel restore <file>` | One sealed file with the accounts, the list, the key and the files of the apps, and putting it back | A new file; a restore only where no panel is |
 | `orcargo service` | Make `orcargo serve` start with the machine, with systemd or launchd | The service only |
 | `orcargo gateway` | Names such as `http://shop.localhost` or `https://shop.example.com` for your stacks, through one Caddy container | The gateway and its networks |
 | `orcargo tunnel` | Open a private database port of a server on your laptop, over SSH | No |

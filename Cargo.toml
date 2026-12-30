@@ -36,7 +36,8 @@ listenfd = "1"
 # Random keys, salts and nonces from the system.
 getrandom = "0.4"
 # The panel's one file. SQLite is built in, so the program stays one file; no statement cache.
-rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+# `serialize` gives the whole database of one moment as bytes, for a backup of the panel.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "serialize"] }
 # Who runs this program, whether an inherited socket listens, how many files it may open, how a file
 # is opened, and how wide the terminal is, without unsafe code of our own.
 rustix = { version = "1", default-features = false, features = ["std", "process", "net", "fs", "termios"] }
