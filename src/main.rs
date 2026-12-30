@@ -127,7 +127,7 @@ enum Command {
     Restore(restore_command::Options),
     /// Hold releases: no new version may change the stack until the hold ends. Without a reason it only looks
     Hold(hold_command::Options),
-    /// Restore and verify the latest catalogue backup in an isolated Docker project
+    /// Prove that the newest backup can be put back: restore it into a copy beside the stack, look at it, remove the copy
     RestoreDrill(drill_command::Options),
     /// Go to another version: check, back up, migrate, start, wait until healthy
     Update {

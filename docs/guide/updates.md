@@ -147,4 +147,4 @@ and you can run the update again or go back.
 Orcargo keeps its history in `.orcargo/`, beside `orcargo.yaml`. After an update that [`deploy`](servers.md) sent, the files of the
 version before are there too, and going back uses them.
 
-See [Catalogue restore drills](restore-drills.md) to check a catalogue backup on a separate volume.
+A [restore drill](restore-drills.md) proves in a copy that the newest backup can be put back.

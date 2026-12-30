@@ -91,6 +91,14 @@ pub enum ConfigError {
         /// What is missing.
         reason: &'static str,
     },
+    /// The settings of a restore drill are not complete.
+    #[error("no restore drill can be made for `{environment}`: {reason}")]
+    Drill {
+        /// The environment.
+        environment: String,
+        /// What is missing.
+        reason: &'static str,
+    },
     /// The addresses of an environment are not right.
     #[error("the routes of `{environment}` are not right: {reason}")]
     Routes {
@@ -295,18 +303,7 @@ impl Environment {
                 });
             }
         }
-        if let Some(reason) = self.cannot_schedule() {
-            return Err(ConfigError::Schedule {
-                environment: environment(),
-                reason,
-            });
-        }
-        if let Some(reason) = self.cannot_put_back() {
-            return Err(ConfigError::Restore {
-                environment: environment(),
-                reason,
-            });
-        }
+        self.verify_backup(name)?;
         if let Some(server) = &self.server {
             if !server.folder.starts_with('/') || server.folder.trim_end_matches('/').is_empty() {
                 return Err(ConfigError::ServerFolder(environment()));
@@ -371,6 +368,28 @@ impl Environment {
         Ok(())
     }
 
+    fn verify_backup(&self, name: &str) -> Result<(), ConfigError> {
+        if let Some(reason) = self.cannot_schedule() {
+            return Err(ConfigError::Schedule {
+                environment: name.to_owned(),
+                reason,
+            });
+        }
+        if let Some(reason) = self.cannot_put_back() {
+            return Err(ConfigError::Restore {
+                environment: name.to_owned(),
+                reason,
+            });
+        }
+        if let Some(reason) = self.cannot_drill() {
+            return Err(ConfigError::Drill {
+                environment: name.to_owned(),
+                reason,
+            });
+        }
+        Ok(())
+    }
+
     /// What is missing beside the times of backups; nothing when there are none.
     fn cannot_schedule(&self) -> Option<&'static str> {
         let backup = self
@@ -398,6 +417,22 @@ impl Environment {
             Some("`backup.list_command` is missing, so there is nothing to choose from")
         } else if self.version_setting.is_none() || self.env_file.is_none() {
             Some("`version_setting` or `env_file` is missing, and a backup is put back only while its version runs")
+        } else {
+            None
+        }
+    }
+
+    /// What is missing for a restore drill; nothing when none is set.
+    fn cannot_drill(&self) -> Option<&'static str> {
+        let backup = self.backup.as_ref()?;
+        let drill = backup.drill.as_ref()?;
+        let listed = backup.list_command.as_deref().unwrap_or("");
+        if listed.trim().is_empty() {
+            Some("`backup.list_command` is missing, so there is no backup to try")
+        } else if drill.services.is_empty() || drill.services.iter().any(String::is_empty) {
+            Some("`backup.drill.services` must name at least one Compose service")
+        } else if drill.steps.is_empty() {
+            Some("`backup.drill.steps` must have at least one step")
         } else {
             None
         }
@@ -510,8 +545,20 @@ pub struct BackupConfig {
     /// The steps that put the backup named by `ORCARGO_BACKUP` back, for `orcargo restore`.
     #[serde(default)]
     pub restore: Vec<String>,
+    /// How `orcargo restore-drill` proves that the newest backup can be put back.
+    pub drill: Option<DrillConfig>,
     /// When `watch` or `serve` makes a backup by itself, as times of the day in UTC.
     pub schedule: Option<Times>,
+}
+
+/// How the newest backup is tried in a copy, beside the stack.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrillConfig {
+    /// The services to copy, such as the database.
+    pub services: Vec<String>,
+    /// The steps that put the backup named by `ORCARGO_BACKUP` into the copy, and look whether it is right.
+    pub steps: Vec<String>,
 }
 
 /// One environment, with everything needed to look at it.

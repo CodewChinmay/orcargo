@@ -70,7 +70,14 @@ orcargo backups                        # which dumps are there, and which can be
 orcargo restore manual-1800000000.sql  # a name from that list; type orcargo-demo. The mistake is gone
 ```
 
-## 6. A failure before the database is touched
+## 6. Is the backup any good?
+
+```sh
+orcargo restore-drill                  # puts the newest dump into a second database, looks at it, removes it
+orcargo status                         # says how long ago a backup was proven
+```
+
+## 7. A failure before the database is touched
 
 Make the backup fail, by putting a file where its folder belongs:
 

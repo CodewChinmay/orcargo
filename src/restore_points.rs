@@ -19,6 +19,7 @@ use crate::machine::Machine;
 use crate::probe::{self, message_of};
 use crate::report::{table, Outcome};
 use crate::retention;
+use crate::settings::Settings;
 use crate::text::ProgramText;
 use crate::time::utc;
 use crate::units::Bytes;
@@ -163,22 +164,7 @@ pub fn list(stack: &Stack, machine: &dyn Machine) -> Result<RestorePoints, Point
         .map_err(|error| PointsError::Settings(error.to_string()))?;
     let own = !backup::stops_app(stack);
     let found = if own {
-        let command = stack
-            .settings
-            .backup
-            .as_ref()
-            .and_then(|backup| backup.list_command.as_deref())
-            .ok_or(PointsError::NotKnown)?;
-        let output = machine
-            .run("sh", &["-c", command], Duration::from_mins(1))
-            .map_err(|error| PointsError::List(error.to_string()))?;
-        if !output.success {
-            let said = message_of(&settings, &output.stderr);
-            return Err(PointsError::List(format!(
-                "`backup.list_command` failed: {said}"
-            )));
-        }
-        parse(&output.stdout).map_err(PointsError::List)?
+        listed(stack, machine, &settings)?
     } else {
         archives(stack, machine)?
     };
@@ -196,6 +182,46 @@ pub fn list(stack: &Stack, machine: &dyn Machine) -> Result<RestorePoints, Point
         version: current,
         backups,
     })
+}
+
+/// What `backup.list_command` lists.
+fn listed(
+    stack: &Stack,
+    machine: &dyn Machine,
+    settings: &Settings,
+) -> Result<Vec<Found>, PointsError> {
+    let command = stack
+        .settings
+        .backup
+        .as_ref()
+        .and_then(|backup| backup.list_command.as_deref())
+        .ok_or(PointsError::NotKnown)?;
+    let output = machine
+        .run("sh", &["-c", command], Duration::from_mins(1))
+        .map_err(|error| PointsError::List(error.to_string()))?;
+    if !output.success {
+        let said = message_of(settings, &output.stderr);
+        return Err(PointsError::List(format!(
+            "`backup.list_command` failed: {said}"
+        )));
+    }
+    parse(&output.stdout).map_err(PointsError::List)
+}
+
+/// The newest backup of `backup.list_command`, whatever its version; nothing when there is none.
+///
+/// # Errors
+/// Why they are not known.
+pub(crate) fn newest(
+    stack: &Stack,
+    machine: &dyn Machine,
+    settings: &Settings,
+) -> Result<Option<BackupName>, PointsError> {
+    let found = listed(stack, machine, settings)?;
+    Ok(found
+        .into_iter()
+        .max_by(|one, other| (one.time, &one.name).cmp(&(other.time, &other.name)))
+        .map(|found| found.name))
 }
 
 /// The finished archives of a catalogue app.

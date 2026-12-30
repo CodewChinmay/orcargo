@@ -114,6 +114,24 @@
           "description": "The steps that put the backup named by `ORCARGO_BACKUP` back, for `orcargo restore`. Needs `list_command`, `version_setting` and `env_file`.",
           "$ref": "#/definitions/lines"
         },
+        "drill": {
+          "description": "How `orcargo restore-drill` tries the newest backup in a copy, beside the stack. Needs `list_command`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["services", "steps"],
+          "properties": {
+            "services": {
+              "description": "The services to copy, such as the database. They get empty volumes and no ports.",
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "steps": {
+              "description": "The steps that put the backup named by `ORCARGO_BACKUP` into the copy and look whether it is right. `docker compose` means the copy in them.",
+              "$ref": "#/definitions/lines"
+            }
+          }
+        },
         "schedule": {
           "description": "When `serve` or `watch` makes a backup by itself: times of the day in UTC. Needs `command` and `watch`.",
           "type": "array",
