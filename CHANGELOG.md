@@ -5,6 +5,8 @@ break something, and says so here.
 
 ## [Unreleased]
 
+- The install script gives up a download where nothing arrives for 20 seconds, and says so. It waited without end before.
+
 ## [0.14.0] - 2026-12-30
 
 A backup of the panel itself, and a drill for backups that Orcargo did not write.

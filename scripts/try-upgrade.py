@@ -38,6 +38,8 @@ class Releases(BaseHTTPRequestHandler):
     latest = "0.10.0"
     asset_version = latest
     corrupt_checksum = False
+    stuck = False
+    given_up = threading.Event()
     paths = []
 
     def do_GET(self):
@@ -58,6 +60,12 @@ class Releases(BaseHTTPRequestHandler):
         if self.path in responses:
             self.send_response(200)
             self.end_headers()
+            if self.stuck and self.path.endswith(ASSET):
+                # A connection that died: half of the file, and then nothing.
+                self.wfile.write(package[: len(package) // 2])
+                self.wfile.flush()
+                self.given_up.wait()
+                return
             self.wfile.write(responses[self.path])
         else:
             self.send_error(404)
@@ -123,6 +131,18 @@ def verify(server, folder):
                                env={**env, "ORCARGO_FOLDER": str(fresh), "ORCARGO_VERSION": "v0.9.0"},
                                capture_output=True, text=True, timeout=30)
     assert installed.returncode == 0 and (fresh / "orcargo").read_bytes() == old, installed
+
+    Releases.stuck = True
+    before = sorted(fresh.iterdir())
+    try:
+        stuck = subprocess.run(["sh", str(INSTALLER)],
+                               env={**env, "ORCARGO_FOLDER": str(fresh), "ORCARGO_VERSION": "v0.9.0"},
+                               capture_output=True, text=True, timeout=60)
+    finally:
+        Releases.given_up.set()
+    assert stuck.returncode != 0 and "nothing was installed" in stuck.stderr, stuck
+    assert sorted(fresh.iterdir()) == before and (fresh / "orcargo").read_bytes() == old
+    print("A download that stops halfway ends with a message.")
     print("Read-only check, terminal approval, checksum, pinned version, atomic upgrade and downgrade protection passed.")
 
 
