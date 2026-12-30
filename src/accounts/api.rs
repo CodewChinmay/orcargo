@@ -343,6 +343,10 @@ pub(crate) fn answer<M: Machine + Sync>(
             Some(accounts),
             Endpoint::Alerts | Endpoint::SetAlerts | Endpoint::RemoveAlerts | Endpoint::TestAlerts,
         ) => accounts.alerts(request),
+        (
+            Some(accounts),
+            Endpoint::Copies | Endpoint::SetCopies | Endpoint::RemoveCopies | Endpoint::SendCopy,
+        ) => accounts.copies(request),
         (_, Endpoint::Addresses) => panel.addresses()?.list(person(request.caller)),
         (_, Endpoint::LookAtAddress(number)) => {
             nothing(request.body)?;

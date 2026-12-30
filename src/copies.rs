@@ -29,7 +29,7 @@ const IMAGE: &str =
 const CHOICE: &str = "backup-copy.env";
 const LOCK: &str = "backup-copy.lock";
 /// The fewest characters of the passphrase.
-const SHORTEST: usize = 12;
+pub(crate) const SHORTEST: usize = 12;
 /// Getting the image can take long; a question to the storage has a limit of its own in the container.
 const LIMIT: Duration = Duration::from_mins(10);
 /// How long a new backup may wait for its copy before that is a problem.
@@ -38,7 +38,7 @@ const SOON: Duration = Duration::from_mins(15);
 const BEGIN: Duration = Duration::from_mins(2);
 /// How long one that failed waits for the next try.
 pub(crate) const AGAIN: Duration = Duration::from_hours(1);
-const LABEL: &str = "backup copy";
+pub(crate) const LABEL: &str = "backup copy";
 
 /// Without a limit restic asks again for a quarter of an hour when the key is wrong. It is ended without a word
 /// of its own, so that the last line is what the storage answered. The exit code goes to the output, as it says
@@ -134,6 +134,28 @@ pub(crate) struct Target {
     pub(crate) folder: PathBuf,
     /// The name that every copy carries, so that several stacks can share a repository.
     pub(crate) host: String,
+    /// Since when it is this storage, for a file that Orcargo keeps. What was sent before went somewhere else.
+    pub(crate) since: Option<u64>,
+}
+
+/// When a file that Orcargo keeps was written.
+pub(crate) fn kept_since(machine: &dyn Machine, file: &Path) -> Option<u64> {
+    let time = machine.nonempty_file_time(file).ok()??;
+    let since = time.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(since.as_secs())
+}
+
+/// The history with the copies in this storage only.
+pub(crate) fn history_since(
+    stack: &Stack,
+    machine: &dyn Machine,
+    since: Option<u64>,
+) -> Result<History, HistoryError> {
+    let mut history = History::read(stack, machine)?;
+    history
+        .copies
+        .retain(|copy| since.is_none_or(|since| copy.started >= since));
+    Ok(history)
 }
 
 pub(crate) fn choice_file(stack: &Stack) -> PathBuf {
@@ -158,6 +180,7 @@ impl Target {
                 env: stack.path(&copy.env_file),
                 folder: stack.path(&copy.folder),
                 host: host(stack),
+                since: None,
             });
         }
         if !backup::stops_app(stack) {
@@ -171,6 +194,7 @@ impl Target {
             panel_copies::choice_of(stack).filter(|env| machine.exists(env))?
         };
         Some(Self {
+            since: kept_since(machine, &env),
             env,
             folder: retention::folder(stack),
             host: host(stack),
@@ -420,6 +444,7 @@ pub fn init(stack: &Stack, machine: &dyn Machine, given: Option<&Path>) -> Resul
             env: file.to_owned(),
             folder: retention::folder(stack),
             host: host(stack),
+            since: None,
         },
         None => Target::of(stack, machine).ok_or(CopyError::NotSet)?,
     };
@@ -440,6 +465,10 @@ pub(crate) fn keep(machine: &dyn Machine, given: &Path, kept: &Path) -> Result<(
         }
     };
     let text = machine.read(given).map_err(wrong(given))?;
+    // The same storage once more: what was sent to it before counts on.
+    if machine.read(kept).is_ok_and(|there| there == text) {
+        return Ok(());
+    }
     let written = if machine.exists(kept) {
         machine.replace(kept, &text)
     } else {
@@ -497,10 +526,12 @@ pub fn after(
 /// tried again after a while.
 #[must_use]
 pub fn behind(stack: &Stack, machine: &dyn Machine) -> bool {
-    if Target::of(stack, machine).is_none() || machine.locked(&history::folder(stack).join(LOCK)) {
+    let Some(target) = Target::of(stack, machine) else {
         return false;
-    }
-    History::read(stack, machine).is_ok_and(|history| late(&history, machine.now()))
+    };
+    !machine.locked(&history::folder(stack).join(LOCK))
+        && history_since(stack, machine, target.since)
+            .is_ok_and(|history| late(&history, machine.now()))
 }
 
 fn late(history: &History, now: u64) -> bool {
@@ -669,7 +700,7 @@ impl Storage<'_> {
 pub fn finding(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
     let target = Target::of(stack, machine)?;
     // A history that cannot be read is told by the last update.
-    let history = History::read(stack, machine).ok()?;
+    let history = history_since(stack, machine, target.since).ok()?;
     // Nobody has to do anything for these: the panel sends them.
     if history.copies.is_empty() && target.env != choice_file(stack) && backup::stops_app(stack) {
         let detail = "none yet; the panel sends the good backups by itself";
@@ -681,16 +712,22 @@ pub fn finding(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
 }
 
 /// How the copies of the panel itself stand by its history.
-pub(crate) fn finding_of_panel(own: &Stack, machine: &dyn Machine, max_age: Length) -> Finding {
-    let Ok(history) = History::read(own, machine) else {
-        return Finding::new(LABEL, Outcome::Unknown, "the history cannot be read");
-    };
+pub(crate) fn finding_of_panel(
+    own: &Stack,
+    machine: &dyn Machine,
+    history: &History,
+    max_age: Length,
+) -> Finding {
     if history.copies.is_empty() {
         let detail = "none yet; `orcargo serve` sends the first within a minute";
         return Finding::new(LABEL, Outcome::Ok, detail);
     }
-    let sending = machine.locked(&history::folder(own).join(LOCK));
-    judge(&history, max_age, sending, machine.now())
+    judge(history, max_age, sending(own, machine), machine.now())
+}
+
+/// Whether a copy is being sent or fetched now.
+pub(crate) fn sending(stack: &Stack, machine: &dyn Machine) -> bool {
+    machine.locked(&history::folder(stack).join(LOCK))
 }
 
 fn judge(history: &History, max_age: Length, sending: bool, now: u64) -> Finding {
@@ -776,6 +813,8 @@ pub(crate) mod tests {
         pub(crate) good: Cell<bool>,
         pub(crate) ran: RefCell<Vec<String>>,
         pub(crate) clock: Cell<u64>,
+        /// When the file with the storage was written.
+        pub(crate) set: Cell<u64>,
     }
 
     impl Host {
@@ -787,6 +826,7 @@ pub(crate) mod tests {
                 good: Cell::new(true),
                 ran: RefCell::default(),
                 clock: Cell::new(100),
+                set: Cell::new(0),
             }
         }
     }
@@ -865,6 +905,11 @@ pub(crate) mod tests {
         fn wait(&self, _: Duration) {}
         fn exists(&self, path: &Path) -> bool {
             self.files.exists(path)
+        }
+        fn nonempty_file_time(&self, _: &Path) -> io::Result<Option<std::time::SystemTime>> {
+            Ok(Some(
+                std::time::UNIX_EPOCH + Duration::from_secs(self.set.get()),
+            ))
         }
         fn port_in_use(&self, _: &str, _: u16) -> bool {
             false
@@ -1047,6 +1092,10 @@ pub(crate) mod tests {
         send(&stack, host, None).unwrap();
         host.clock.set(90_000);
         assert!(!behind(&stack, host), "nothing is new since");
+        // Another storage has none of them.
+        host.set.set(80_000);
+        assert!(behind(&stack, host));
+        host.set.set(0);
         let ran = host.ran.borrow().join("\n");
         assert!(ran.contains(of_panel.to_str().unwrap()), "{ran}");
 

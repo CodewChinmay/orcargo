@@ -9,6 +9,7 @@ mod access;
 mod activity;
 mod alerts;
 mod apps;
+mod copies;
 mod copy;
 mod folder;
 mod gateway;

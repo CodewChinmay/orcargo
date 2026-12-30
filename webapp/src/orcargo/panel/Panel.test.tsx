@@ -122,6 +122,7 @@ beforeEach(() => {
     "GET people": PEOPLE,
     "GET keys": [],
     "GET alerts": { set: false },
+    "GET copies": { set: false },
     "GET settings": { authenticator_required: false, would_stop: { people: 2, keys: 1 } },
   };
   vi.stubGlobal(
@@ -1576,6 +1577,132 @@ describe("alerts", () => {
     expect(deed("alerts_tested", "telegram", "")).toBe(
       "sent a test message to the chat of the alerts",
     );
+  });
+});
+
+describe("copies in S3 storage", () => {
+  const SET = { set: true, sent: 1_800_000_000, sending: false, problem: null };
+  const SECRET = "invented-secret";
+  const WORDS = "invented words to seal";
+  const fill = () => {
+    type("Address of the storage", "https://s3.example.com", dialog());
+    type("Bucket", "copies", dialog());
+    type("Folder in the bucket", " my-server ", dialog());
+    type("Access key", "server", dialog());
+    type("Secret key", SECRET, dialog());
+    type("Passphrase", WORDS, dialog());
+    type("Passphrase, once more", WORDS, dialog());
+    fireEvent.click(dialog().getByRole("checkbox"));
+  };
+
+  it("shows an admin how it stands, and gives only an owner the buttons", async () => {
+    server["GET copies"] = SET;
+    await signedIn("admin", "#/settings");
+    await screen.findByText(/Last backup of this panel in the storage/);
+    for (const name of ["Send a copy now", "Replace…", "Stop…", "Set up copies…"]) none(name);
+    cleanup();
+    server["GET copies"] = { ...SET, problem: "sending failed 5m ago; there is no good one" };
+    await signedIn("owner", "#/settings");
+    await screen.findByText("The copies need attention");
+    expect(button("Send a copy now")).toBeTruthy();
+  });
+
+  it("is not in the panel of a workspace, which sends nothing", async () => {
+    server["GET workspace"] = { name: "Shop workspace", environments: [] };
+    await signedIn("owner", "#/settings");
+    await screen.findByText("No chat is set, so nobody is told.");
+    expect(screen.queryByText("Copies in S3 storage")).toBeNull();
+    expect(sent("GET copies")).toEqual([]);
+  });
+
+  it("sets a storage and keeps nothing of the secrets", async () => {
+    server["POST copies"] = () => {
+      server["GET copies"] = { ...SET, sent: null };
+      return { new: true };
+    };
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Set up copies…" }));
+    fill();
+    fireEvent.click(dialog().getByRole("button", { name: "Try and save" }));
+    await screen.findByRole("dialog", { name: "The storage is set" });
+    expect(sent("POST copies")[0]?.body).toEqual({
+      address: "https://s3.example.com",
+      bucket: "copies",
+      folder: "my-server",
+      region: "",
+      key: "server",
+      secret: SECRET,
+      passphrase: WORDS,
+    });
+    expect(document.body.innerHTML).not.toContain(SECRET);
+    fireEvent.click(dialog().getByRole("button", { name: "Done" }));
+    await screen.findByText("No backup of this panel is in this storage yet.");
+  });
+
+  it("does not send two passphrases that differ, or without the promise to keep it", async () => {
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Set up copies…" }));
+    fill();
+    const again = dialog().getByLabelText("Passphrase, once more") as HTMLInputElement;
+    expect(again.checkValidity()).toBe(true);
+    type("Passphrase, once more", "something else", dialog());
+    expect(again.checkValidity()).toBe(false);
+    const promise = dialog().getByRole("checkbox") as HTMLInputElement;
+    fireEvent.click(promise);
+    expect(promise.checkValidity()).toBe(false);
+  });
+
+  it("empties the secrets when the storage says no, and keeps the rest", async () => {
+    server["POST copies"] = refused(400, "the storage did not take it: Access Denied");
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Set up copies…" }));
+    fill();
+    fireEvent.click(dialog().getByRole("button", { name: "Try and save" }));
+    await screen.findByText(/Access Denied/);
+    // The form is longer than most screens, so the refusal is brought into view.
+    await waitFor(() => expect(shown).toHaveBeenCalled());
+    // The pretend browser has none of its own.
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    const value = (label: string) => (dialog().getByLabelText(label) as HTMLInputElement).value;
+    expect(["Secret key", "Passphrase", "Passphrase, once more"].map(value)).toEqual(["", "", ""]);
+    expect(value("Bucket")).toBe("copies");
+  });
+
+  it("sends a copy now, once at a time, and says how it went", async () => {
+    server["GET copies"] = SET;
+    let answer: (value: unknown) => void = () => {};
+    server["POST copies/send"] = () => new Promise((done) => (answer = done));
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Send a copy now" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sending…" }));
+    await act(async () => answer({ bytes: 48_000 }));
+    await screen.findByText(/is in the storage, 48 kB large/);
+    expect(sent("POST copies/send")).toHaveLength(1);
+    server["POST copies/send"] = refused(400, "the storage did not take it: no answer");
+    fireEvent.click(await screen.findByRole("button", { name: "Send a copy now" }));
+    await screen.findByText(/no answer/);
+    expect(screen.queryByText("The copy arrived")).toBeNull();
+  });
+
+  it("stops after asking", async () => {
+    server["GET copies"] = SET;
+    server["DELETE copies"] = () => {
+      server["GET copies"] = { set: false };
+      return {};
+    };
+    await signedIn("owner", "#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Stop…" }));
+    expect(sent("DELETE copies")).toEqual([]);
+    fireEvent.click(dialog().getByRole("button", { name: "Stop" }));
+    await screen.findByText("No storage is set.");
+  });
+
+  it("has words for what was done with the storage", () => {
+    expect(deed("copies_set", "s3", "")).toBe("set the S3 storage for copies");
+    expect(deed("copies_removed", "s3", "")).toBe("removed the S3 storage for copies");
+    expect(deed("copy_sent", "s3", "")).toBe("asked for a copy of the panel in S3 storage");
   });
 });
 

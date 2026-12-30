@@ -9,6 +9,9 @@ break something, and says so here.
   day, and the good backups of every catalogue app that has no storage of its own. What failed is tried again each hour, and the chat of the
   panel is told. On a new machine, `orcargo panel copies fetch <folder> --env-file <file>` gets the panel back for `orcargo panel restore`.
   See [one storage for the whole panel](https://github.com/faridlab/orcargo/blob/main/docs/guide/copies.md#one-storage-for-the-whole-panel).
+- An owner sets up that storage in the page too, under Settings: Orcargo tries it before keeping it, shows when the last copy arrived, and
+  sends one on request. The keys and the passphrase are never shown again. The API has `GET`, `POST` and `DELETE copies`, and `POST copies/send`.
+- Another storage in place of the one before gets its first copies at once, not at the next daily time.
 - A backup of a panel with such a storage opens with this version or newer only.
 - The size of a small copy is told in KB; it said "0 MB" before.
 

@@ -140,7 +140,10 @@ fn no_answer_log_or_file_holds_the_token_or_the_chat() {
         // What goes to the log of the panel is this text of the failure.
         let chat = world.accounts.alert_chat().unwrap().unwrap();
         let error = chat
-            .send(&Messenger(world.telegram.clone()), "x")
+            .send(
+                &Messenger::new(world.telegram.clone(), world.restic.clone()),
+                "x",
+            )
             .unwrap_err()
             .to_string();
         assert!(!tells(&error), "{error}");

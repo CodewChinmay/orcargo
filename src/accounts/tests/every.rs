@@ -89,6 +89,10 @@ const TABLE: &[Line] = &[
     line("POST", "alerts", From(Owner, false)),
     line("DELETE", "alerts", From(Owner, false)),
     line("POST", "alerts/test", From(Owner, false)),
+    line("GET", "copies", From(Viewer, true)),
+    line("POST", "copies", From(Owner, false)),
+    line("DELETE", "copies", From(Owner, false)),
+    line("POST", "copies/send", From(Owner, false)),
     line("GET", "addresses", From(Viewer, true)),
     line("POST", "addresses", From(Admin, false)),
     line("POST", "addresses/give", From(Admin, false)),
@@ -234,6 +238,12 @@ impl Cast {
             ("POST", "apps/image") => json!({ "name": "site", "image": "nginx:1.28" }),
             ("POST", "apps/catalogue") => json!({ "name": "database", "recipe": "postgresql" }),
             ("POST", "alerts") => json!({ "token": "123456:invented-token", "chat": "-42" }),
+            ("POST", "copies") => super::copies::storage(),
+            ("POST", "copies/send") => {
+                let storage = super::copies::storage();
+                self.world.ok("POST", "copies", &self.owner, &storage);
+                Value::Null
+            }
             ("POST", "addresses") => {
                 let stack = self.world.stack_with_addresses();
                 json!({ "stack": stack, "name": "new.localhost", "service": "web", "port": 8080 })
@@ -562,6 +572,8 @@ fn an_important_act_asks_for_the_password_again_after_10_minutes() {
             json!({ "token": "123456:invented-token", "chat": "-42" }),
         ),
         ("DELETE", "alerts".to_owned(), Value::Null),
+        ("POST", "copies".to_owned(), super::copies::storage()),
+        ("DELETE", "copies".to_owned(), Value::Null),
         (
             "POST",
             "people".to_owned(),

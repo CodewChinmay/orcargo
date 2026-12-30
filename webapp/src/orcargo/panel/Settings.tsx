@@ -7,6 +7,7 @@ import { Button, PageHead } from "../parts";
 import { useLook } from "../useLook";
 import { ActWindow } from "./ActWindow";
 import { Alerts } from "./Alerts";
+import { Copies } from "./Copies";
 import type { Me } from "./types";
 
 interface Now {
@@ -17,7 +18,8 @@ interface Now {
 const count = (number: number, one: string, many: string) =>
   `${number} ${number === 1 ? one : many}`;
 
-export function Settings({ me }: { me: Me }) {
+/** With `sends` it is a panel that watches its apps and sends copies; the one of a workspace does neither. */
+export function Settings({ me, sends }: { me: Me; sends: boolean }) {
   const look = useLook(() => send<Now>("settings", "GET"), 30_000);
   const [asking, setAsking] = useState(false);
   const now = look.seen?.value;
@@ -30,7 +32,7 @@ export function Settings({ me }: { me: Me }) {
     <>
       <PageHead
         title="Settings"
-        lead="Rules for everybody who signs in here, and who is told when an app has a problem."
+        lead="Rules for everybody who signs in here, who is told when an app has a problem, and where copies of backups go."
       />
       {look.problem ? (
         <Callout tone="bad" title="This may be out of date" role="alert">
@@ -73,6 +75,7 @@ export function Settings({ me }: { me: Me }) {
         </p>
       )}
       <Alerts me={me} />
+      {sends ? <Copies me={me} /> : null}
       {asking ? (
         <ActWindow
           title={

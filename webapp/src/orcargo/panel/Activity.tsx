@@ -224,6 +224,12 @@ export function deed(what: string, about: string, person: string): string {
       return "removed the chat that is told of problems";
     case "alerts_tested":
       return "sent a test message to the chat of the alerts";
+    case "copies_set":
+      return "set the S3 storage for copies";
+    case "copies_removed":
+      return "removed the S3 storage for copies";
+    case "copy_sent":
+      return "asked for a copy of the panel in S3 storage";
     case "backups_kept": {
       // "5: store default, the newest 3", or "..., all".
       const [, app = about, kept = ""] = /^\d+: (.*), ([^,]*)$/.exec(about) ?? [];

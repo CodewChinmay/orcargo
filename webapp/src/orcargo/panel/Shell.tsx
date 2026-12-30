@@ -217,7 +217,7 @@ export function Shell({
   } else if (route.screen === "people") {
     screen = <People me={me} />;
   } else if (route.screen === "settings") {
-    screen = <Settings me={me} />;
+    screen = <Settings me={me} sends={workspace.seen?.value === null} />;
   } else if (route.screen === "account") {
     screen = <Account me={me} meChanged={meChanged} />;
   } else {

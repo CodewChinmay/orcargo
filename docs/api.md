@@ -355,7 +355,7 @@ Newest first, 50 at a time. `next` is what to ask for the older ones with `?befo
 stacks whose files cannot be read. `by` says who: a person, a key and its person, the user of a terminal (with `key` when it was a [deploy key](guide/servers.md#a-key-that-may-only-change-the-version)), `{"kind":"web_key"}`,
 `{"kind":"schedule"}` for a backup at the times that were set, or `null` for somebody unknown. An entry is one of three, told apart by `source`:
 
-- `panel`: signing in, and changes to people, keys, the list and the chat of the alerts. `what` is a word such as `invited`; `person` is the person of
+- `panel`: signing in, and changes to people, keys, the list, the chat of the alerts and the storage for copies. `what` is a word such as `invited`; `person` is the person of
   a key, else empty. Only admins and owners get those about people. `taken_back` is the terminal shutting everybody out.
 - `version`: an update, rollback or first start, from the history of a stack. `finished` and `ending` are `null` when it was
   interrupted or runs; `job` is the change of the page that did it, else `null`. `proven` tells whether something
@@ -829,6 +829,65 @@ sentence or two what to do next. Neither holds what Telegram answered; that is i
 ### `DELETE alerts`
 
 For an owner who gave the password a short while ago. The apps are watched on, and nobody is told.
+
+```json answer
+{}
+```
+
+## Copies in S3 storage
+
+One storage for the panel: `serve` sends it a sealed backup of the panel every day, and the good backups of the catalogue apps.
+[copies.md](guide/copies.md#one-storage-for-the-whole-panel) says what goes there. The storage, its keys and the passphrase are in a file
+of the data folder that only its owner reads. No address gives them back, and the activity names none of them.
+
+### `GET copies`
+
+For everybody, also a key. `sent` is when the last good backup of the panel arrived in the storage that is set now, or `null`.
+`problem` says what is wrong, or is `null`. The storage is not asked: this is what the history of the panel holds.
+
+```json answer
+{ "set": false }
+```
+
+```json answer
+{ "set": true, "sent": 1800000000, "sending": false, "problem": null }
+```
+
+### `POST copies`
+
+For an owner who gave the password a short while ago. The storage is tried first, which can take a few minutes when it does not
+answer. Only one that opens is kept, and it takes the place of the one before. `new` tells whether a new repository was made; `false`
+means that there was one, which this passphrase opens. `region` may be empty or left out. `400` says which field cannot be right, without
+repeating it, or what the storage said. `409` means that a copy is being sent now.
+
+```json request
+{
+  "address": "https://s3.example.com",
+  "bucket": "copies",
+  "folder": "my-server",
+  "region": "eu-central-1",
+  "key": "server",
+  "secret": "invented",
+  "passphrase": "invented words to seal"
+}
+```
+
+```json answer
+{ "new": true }
+```
+
+### `POST copies/send`
+
+For an owner. Makes a backup of the panel, sends it, and answers when it arrived, with its size. `409` means that no storage is
+set, or that a copy is being sent already. `400` holds what the storage said.
+
+```json answer
+{ "bytes": 3000 }
+```
+
+### `DELETE copies`
+
+For an owner who gave the password a short while ago. Nothing is sent any more. The copies in the storage stay.
 
 ```json answer
 {}
