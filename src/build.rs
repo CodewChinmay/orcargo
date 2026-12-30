@@ -13,6 +13,7 @@ use thiserror::Error;
 use crate::apps::{self, Draft, Name};
 use crate::asker::Asker;
 use crate::config::Stack;
+use crate::git::{self, GitError};
 use crate::history::{self, Attempt, History};
 use crate::lock::{self, LockError};
 use crate::machine::{Machine, RunError};
@@ -74,9 +75,15 @@ pub enum BuildError {
     /// The code cannot be used.
     #[error(transparent)]
     Source(#[from] SourceError),
+    /// The code that arrived cannot be built.
+    #[error("the code has no Dockerfile at its top, or its `.gitignore` names it; Orcargo builds an app with that")]
+    NoDockerfile,
     /// The zip file cannot be used.
     #[error(transparent)]
     Unzip(#[from] UnzipError),
+    /// The code did not come from the Git server.
+    #[error(transparent)]
+    Git(#[from] GitError),
     /// A file cannot be used.
     #[error("cannot use {path}: {source}")]
     File {
@@ -267,22 +274,39 @@ pub enum Code<'a> {
     Folder(&'a Path),
     /// The file at [`zip_file`], which is removed.
     Zip,
+    /// The newest commit there.
+    Git(&'a git::Source),
 }
 
 impl Code<'_> {
     fn copy(
         self,
         stack: &Stack,
+        machine: &dyn Machine,
         version: &Version,
         to: &Path,
+        person: &mut dyn Person,
     ) -> Result<source::Taken, BuildError> {
         match self {
             Self::Folder(from) => Ok(source::copy(from, to, Above::InRepository)?),
+            Self::Git(from) => {
+                let zip = zip_file(stack, version);
+                let fetched = from.fetch(stack, machine, &zip, &mut |line| person.show(line));
+                if fetched.is_err() && person.stopped() {
+                    return Err(BuildError::Stopped);
+                }
+                fetched?;
+                Self::Zip.copy(stack, machine, version, to, person)
+            }
             Self::Zip => {
                 let zip = Sent(zip_file(stack, version));
                 let apart = Work::new(history::folder(stack).join(format!("{WORK}{version}-zip")))?;
                 let code = unzip::open(&zip.0, &apart.0)?;
-                Ok(source::copy(&code, to, Above::Never)?)
+                source::copy(&code, to, Above::Never).map_err(|error| match error {
+                    // The folder that it names is gone by then, and nobody else knows it.
+                    SourceError::NoDockerfile(_) => BuildError::NoDockerfile,
+                    error => error.into(),
+                })
             }
         }
     }
@@ -291,6 +315,21 @@ impl Code<'_> {
 /// The name of the images of an app that is built here; nothing for any other stack.
 pub(crate) fn image_of(settings: &Settings) -> Option<&str> {
     settings.get(NAME).filter(|name| name.starts_with(OURS))
+}
+
+/// Whether the image of this app is built here.
+///
+/// # Errors
+/// When its env file cannot be read.
+pub fn is_from_code(stack: &Stack, machine: &dyn Machine) -> Result<bool, BuildError> {
+    let Some(env) = stack.settings.env_file.as_ref() else {
+        return Ok(false);
+    };
+    let path = stack.path(env);
+    let text = machine
+        .read(&path)
+        .map_err(|source| BuildError::File { path, source })?;
+    Ok(image_of(&Settings::parse(&text)).is_some())
 }
 
 /// Whether a version of the app ever ran, so a new one is an update.
@@ -427,7 +466,7 @@ pub fn run(
 ) -> Result<(), BuildError> {
     let not_code = || BuildError::NotCode(stack.name.clone());
     // It goes away however this ends.
-    let _sent = matches!(code, Code::Zip).then(|| Sent(zip_file(stack, version)));
+    let _sent = matches!(code, Code::Zip | Code::Git(_)).then(|| Sent(zip_file(stack, version)));
     let env = stack
         .settings
         .env_file
@@ -444,7 +483,7 @@ pub fn run(
     let folder = history::folder(stack);
     let work = Work::new(folder.join(format!("{WORK}{version}")))?;
     person.changes();
-    let taken = code.copy(stack, version, &work.0)?;
+    let taken = code.copy(stack, machine, version, &work.0, person)?;
     person.show(&format!(
         "Building version {version}. Files that go along: {}, {}.",
         taken.files,

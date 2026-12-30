@@ -160,7 +160,7 @@ enum Command {
         #[command(flatten)]
         options: Act,
     },
-    /// Make an app from the code in a folder: build its Dockerfile here and start it
+    /// Make an app from the code in a folder or on a Git server: build its Dockerfile here and start it
     Create(build_command::Create),
     /// Build a new version of an app made with `create`. What runs is not touched
     Build(build_command::Build),

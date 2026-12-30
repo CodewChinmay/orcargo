@@ -229,6 +229,15 @@ how it is used; here is why it is so.
   not in the builder with its limit, so it may be no link and not be long.
 - **A version from the browser is started too,** after a question. In a terminal the next command does that; on the page there would only be one
   more button.
+- **Code from a Git server is fetched in a container that gets no folder of the machine.** Git and SSH read what a stranger sends, and
+  neither has to be on the machine. The code comes out as a zip file and is unpacked like any other.
+- **The key or the token goes in as the input of that container.** So it is no argument and no variable, which others on the machine or
+  `docker inspect` could show. Git gives the token only to the server that was named, also when that one points elsewhere. The key or token
+  stands in one private file of the app, `git.secret`; a backup of the panel holds it, sealed. The container runs without a log of
+  Docker, which would keep a copy of a new key and of the code. An address with a token in it is refused, because addresses are shown.
+- **Every app has a key of its own.** A key of a person mostly opens all of their repositories and may write.
+- **A person agrees to the key of an SSH server once.** To trust it unseen would let somebody in between choose the code that runs here. For
+  `https` the certificate says who it is; `http` is refused.
 - **Env files are left out by name and not by content.** A search for secrets would miss some and look like a promise.
 
 ## Watching production

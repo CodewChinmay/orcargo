@@ -809,8 +809,7 @@ impl<M: Machine + Sync> Ready<M> {
 
     /// Whether Orcargo builds its image from code.
     fn is_built_here(&self) -> bool {
-        probe::settings(&self.stack, &self.machine)
-            .is_ok_and(|settings| build::image_of(&settings).is_some())
+        build::is_from_code(&self.stack, &self.machine).is_ok_and(|built| built)
     }
 
     fn alerts(

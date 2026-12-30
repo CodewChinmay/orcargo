@@ -1,11 +1,15 @@
-//! `orcargo create` and `orcargo build`: an app from the code in a folder, and a further version of it.
+//! `orcargo create` and `orcargo build`: an app from the code in a folder or on a Git server, and a further version
+//! of it.
 
+use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::Context as _;
+use anyhow::{bail, Context as _};
 use clap::Args;
 use orcargo::apps::Name;
+use orcargo::config::Stack;
+use orcargo::git::{self, Access, Address, Branch, Key, Source};
 use orcargo::machine::{Local, Machine as _};
 use orcargo::people::Moment;
 use orcargo::stacks::{self, ListError, Listed};
@@ -15,16 +19,35 @@ use orcargo::update::Person as _;
 use orcargo::version::Version;
 use orcargo::{build, job, lock, source, update};
 
+use crate::panel_command::asked;
 use crate::{changed, Terminal};
 
 #[derive(Args)]
 struct Code {
-    /// The folder with the code and its Dockerfile
-    #[arg(default_value = ".")]
-    folder: PathBuf,
+    /// The folder with the code and its Dockerfile; the current one when it is not given
+    #[arg(conflicts_with = "git")]
+    folder: Option<PathBuf>,
+    /// Take the code from this Git server from now on, such as `git@host:team/app.git` or `https://host/team/app.git`
+    #[arg(long, value_name = "ADDRESS")]
+    git: Option<String>,
+    /// The branch there; the main one of the repository when it is not given
+    #[arg(long, value_name = "NAME", requires = "git")]
+    branch: Option<Branch>,
+    /// Ask for a token that may read the code, for an address with `https`
+    #[arg(long, requires = "git")]
+    token: bool,
     /// The most memory the build may use, such as 2GB; half of the machine when it is not given
     #[arg(long, value_name = "SIZE")]
     memory: Option<Bytes>,
+}
+
+/// What a person agreed to before anything of an app changes.
+struct Agreed {
+    address: Address,
+    branch: Option<Branch>,
+    access: Access,
+    /// Whether the public half of a key has to be added to the repository.
+    new_key: bool,
 }
 
 #[derive(Args)]
@@ -46,9 +69,12 @@ pub(crate) struct Build {
 impl Create {
     pub(crate) fn run(self) -> anyhow::Result<ExitCode> {
         let name = Name::parse(self.name)?;
-        source::check(&self.code.folder)?;
         let data = store::data_folder_here()?;
         let machine = Local::new(".".into());
+        let agreed = self.code.agree(&machine, None)?;
+        if agreed.is_none() {
+            source::check(self.code.folder())?;
+        }
         let version = version(&machine)?;
         let mut terminal = Terminal::new(true, &machine);
         let mut store = Store::create(&data)?;
@@ -70,21 +96,22 @@ impl Create {
             app.number,
             app.folder.display()
         ));
-        self.code.build(&data, &app, &version, &mut terminal)
+        self.code
+            .build(&data, &app, &version, agreed, &mut terminal)
     }
 }
 
 impl Build {
     pub(crate) fn run(&self) -> anyhow::Result<ExitCode> {
-        source::check(&self.code.folder)?;
         let data = store::data_folder_here()?;
         let machine = Local::new(".".into());
         let store = Store::existing(&data)?.ok_or_else(|| ListError::Unknown(self.app.clone()))?;
         let app = stacks::find(&store, &self.app)?;
         drop(store);
+        let agreed = self.code.agree(&machine, app.stack.as_ref())?;
         let mut terminal = Terminal::new(true, &machine);
         self.code
-            .build(&data, &app, &version(&machine)?, &mut terminal)
+            .build(&data, &app, &version(&machine)?, agreed, &mut terminal)
     }
 }
 
@@ -93,12 +120,89 @@ fn version(machine: &Local) -> anyhow::Result<Version> {
 }
 
 impl Code {
+    fn folder(&self) -> &Path {
+        self.folder.as_deref().unwrap_or_else(|| Path::new("."))
+    }
+
+    /// Asks what a new address needs: is this the right server, and what lets the app read there. Nothing is written.
+    fn agree(&self, machine: &Local, stack: Option<&Stack>) -> anyhow::Result<Option<Agreed>> {
+        // Read here and not by the command line, which would repeat an address with a password in it.
+        let Some(address) = self.git.clone().map(Address::try_from).transpose()? else {
+            return Ok(None);
+        };
+        if self.token && address.needs_key() {
+            bail!("a token is for an address with `https`; this one gets a key of its own");
+        }
+        if let Some(stack) = stack {
+            if !build::is_from_code(stack, machine)? {
+                return Err(build::BuildError::NotCode(stack.name.clone()).into());
+            }
+        }
+        let mut new_key = false;
+        let access = if let Some(server) = git::server_key(machine, &address)? {
+            if !std::io::stdin().is_terminal() {
+                bail!("nobody can say here whether the Git server is the right one; run this in a terminal");
+            }
+            let mut terminal = Terminal::new(false, machine);
+            terminal.show(&format!(
+                "The Git server of {address} shows this {} key:\n\n  {}\n\nCompare it with what its owner says. GitHub, GitLab and others publish theirs.",
+                server.kind, server.fingerprint
+            ));
+            if !terminal.agrees("Is it the same?") {
+                bail!("the server was not agreed to, so nothing was done");
+            }
+            let kept = match stack {
+                Some(stack) => Key::kept(stack, machine, &address)?,
+                None => None,
+            };
+            new_key = kept.is_none();
+            let key = kept.map_or_else(|| git::new_key(machine), Ok)?;
+            Access::Key(key, server)
+        } else if self.token {
+            let otherwise = "run this in a terminal";
+            Access::Token(asked("Token (it does not show): ", ("token", otherwise))?)
+        } else {
+            Access::Open
+        };
+        Ok(Some(Agreed {
+            address,
+            branch: self.branch.clone(),
+            access,
+            new_key,
+        }))
+    }
+
+    /// Where the code comes from this time; nothing when it is a folder.
+    fn source(
+        &self,
+        stack: &Stack,
+        machine: &Local,
+        agreed: Option<Agreed>,
+    ) -> anyhow::Result<Option<Source>> {
+        let Some(agreed) = agreed else {
+            return if self.folder.is_some() {
+                Ok(None)
+            } else {
+                Ok(Source::of(stack, machine)?)
+            };
+        };
+        let source = Source::keep(
+            stack,
+            machine,
+            agreed.address,
+            agreed.branch,
+            &agreed.access,
+        )?;
+        Ok(Some(source))
+    }
+
     /// Builds this version, and starts it when the app never ran.
     fn build(
         &self,
         data: &Path,
         app: &Listed,
         version: &Version,
+        agreed: Option<Agreed>,
         terminal: &mut Terminal,
     ) -> anyhow::Result<ExitCode> {
         let stack = app.stack.as_ref().with_context(|| {
@@ -106,18 +210,38 @@ impl Code {
             format!("cannot use {}: {why}", app.name)
         })?;
         let machine = Local::new(stack.folder.clone());
+        let new_key = agreed.as_ref().is_some_and(|agreed| agreed.new_key);
+        let source = self.source(stack, &machine, agreed)?;
+        let again = if source.is_some() {
+            format!("orcargo build {}", app.number)
+        } else {
+            format!("orcargo build {} <folder>", app.number)
+        };
+        if let Some(key) = source
+            .as_ref()
+            .filter(|_| new_key)
+            .and_then(|source| source.public_key.as_ref())
+        {
+            terminal.show(&format!(
+                "\nThis app has a key of its own. Add its public half to the repository as a deploy key that may only read:\n\n  {key}\n"
+            ));
+            if !Terminal::new(false, &machine).agrees("Is it there?") {
+                terminal.show(&format!(
+                    "Nothing was built. When the key is there: {again}"
+                ));
+                return Ok(ExitCode::from(1));
+            }
+        }
+        let code = source
+            .as_ref()
+            .map_or_else(|| build::Code::Folder(self.folder()), build::Code::Git);
+        if source.is_none() {
+            source::check(self.folder())?;
+        }
         let built = job::build_in_terminal(stack, &machine, terminal, version, |person| {
-            build::run(
-                stack,
-                &machine,
-                data,
-                build::Code::Folder(&self.folder),
-                version,
-                self.memory,
-                person,
-            )
+            build::run(stack, &machine, data, code, version, self.memory, person)
         });
-        let again = format!("Try again with: orcargo build {} <folder>", app.number);
+        let again = format!("Try again with: {again}");
         if let Err(error) = built {
             eprintln!("\norcargo: {error}");
             terminal.show(&again);

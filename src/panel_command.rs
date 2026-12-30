@@ -113,7 +113,7 @@ pub(crate) fn run(action: Action) -> anyhow::Result<ExitCode> {
         } => {
             let passphrase = match &passphrase_file {
                 Some(file) => from_file(file)?,
-                None => asked("Passphrase: ")?,
+                None => asked("Passphrase: ", PASSPHRASE)?,
             };
             let backup = panel_backup::open(&file, &passphrase)?;
             let about = described(&backup.contents);
@@ -270,11 +270,12 @@ fn from_file(path: &Path) -> anyhow::Result<Secret> {
 
 /// A new passphrase, typed twice.
 fn chosen() -> anyhow::Result<Secret> {
-    let first = asked(&format!(
+    let question = format!(
         "Passphrase, at least {} characters: ",
         panel_backup::SHORTEST
-    ))?;
-    if asked("Again: ")?.expose() != first.expose() {
+    );
+    let first = asked(&question, PASSPHRASE)?;
+    if asked("Again: ", PASSPHRASE)?.expose() != first.expose() {
         bail!("the two are not the same; nothing was written");
     }
     Ok(first)
@@ -303,10 +304,14 @@ impl Drop for Quiet {
     }
 }
 
-fn asked(question: &str) -> anyhow::Result<Secret> {
+/// What is typed here, and what to do when nobody can.
+const PASSPHRASE: (&str, &str) = ("passphrase", "give it with --passphrase-file");
+
+/// Asks for a secret that does not show while it is typed.
+pub(crate) fn asked(question: &str, (what, otherwise): (&str, &str)) -> anyhow::Result<Secret> {
     let mut input = std::io::stdin();
     if !input.is_terminal() {
-        bail!("nobody can type a passphrase here; give it with --passphrase-file");
+        bail!("nobody can type a {what} here; {otherwise}");
     }
     eprint!("{question}");
     std::io::stderr().flush()?;
@@ -333,7 +338,7 @@ fn asked(question: &str) -> anyhow::Result<Secret> {
     eprintln!();
     let typed = Secret::from(typed);
     if !ended {
-        bail!("no passphrase was given; nothing was done");
+        bail!("no {what} was given; nothing was done");
     }
     Ok(typed)
 }

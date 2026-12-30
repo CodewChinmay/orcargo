@@ -61,6 +61,23 @@ In a terminal, `orcargo build` changes nothing that runs. It names the version, 
 `orcargo update` command that starts it. **Update** on the page takes the same version. Going back starts an earlier one, without a build.
 As for an app from an image, no backup is made: Orcargo does not know where your app keeps its data.
 
+**From a Git server,** in a terminal on the machine of the panel:
+
+```sh
+orcargo create blog --git git@git.example.com:team/blog.git
+orcargo build blog                 # later: the newest commit
+```
+
+- **With SSH,** Orcargo shows the fingerprint of the server and asks whether it is the right one. Compare it with what the owner of the server
+  publishes. Then it makes a key for this app alone and shows the public half: add that to the repository as a deploy key that may only
+  read. When the server shows another key one day, nothing is fetched until you agree to the new one.
+- **With `https`,** a public repository needs nothing. For a private one add `--token`: Orcargo asks for a token, which does not show while you type. Make
+  one that may only read this repository. Some servers want a certain name with it: `https://<name>@git.example.com/team/blog.git`.
+- `--branch <name>` takes another branch than the main one.
+
+`orcargo build blog --git <address>` changes any of this later, also for an app that was made from a folder; the same address keeps its key.
+Submodules and files in Git LFS are not fetched. The server must be reachable from a container: `localhost` is not this machine there.
+
 **What goes into the build** is a copy of the folder, without:
 
 - what `.gitignore` names, there and in the folders below it, and in the folders above when they are in the same Git repository;
@@ -69,7 +86,7 @@ As for an app from an image, no backup is made: Orcargo does not know where your
   it, so give the app its settings [as variables](#set-app-variables).
 
 A secret in a file with another name is not recognised: name it in `.gitignore`. `.dockerignore` works too. A folder of more than 1 GB is refused.
-For a zip file the same is left out, by the `.gitignore` files in it.
+For a zip file and for code from Git the same is left out, by the `.gitignore` files in it.
 
 **What a build may use:**
 
