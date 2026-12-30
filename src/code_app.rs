@@ -26,8 +26,9 @@ const NO_BACKUP: &str = "echo 'Orcargo makes no backup of this app: it was not t
 /// Stops an update to a version that was never built here, while the one before still runs.
 const THERE: &str = "docker image inspect \"$(docker compose config --images app)\" > /dev/null";
 /// Ends a command before a start, or a backup, that went on alone after its Orcargo was killed: it could still write
-/// into the data.
-const LEFTOVERS: &str = r#"old="$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-$(basename "$PWD")}" --filter label=com.docker.compose.oneoff=True)"
+/// into the data. By the folder of the app and not by its project, a name that the shell can set to another stack's.
+const LEFTOVERS: &str = r#"set -eu
+old="$(docker ps -q --filter "label=com.docker.compose.project.working_dir=$PWD" --filter label=com.docker.compose.oneoff=True)"
 if [ -n "$old" ]; then docker rm -f $old; fi"#;
 /// Gets what asks for the health page while nothing has changed yet: without it a good version would look bad.
 const ASKER: &str =
@@ -291,11 +292,12 @@ impl Entries {
             format!("{MARK}{}\n", serde_json::json!(self))
         };
         format!(
-            "    version_setting: {VERSION}\n    install: {}\n    update:\n      before_migrate: {}\n      migrate: {}\n      after_migrate: {}\n    rollback:\n      automatic: true\n{restore}{health}{answers}",
+            "    version_setting: {VERSION}\n    install: {}\n    update:\n      before_migrate: {}\n      migrate: {}\n      after_migrate: {}\n    rollback:\n      automatic: true\n      start: {}\n{restore}{health}{answers}",
             serde_json::json!(install),
             serde_json::json!(update),
             serde_json::json!(before),
             serde_json::json!([START]),
+            serde_json::json!([LEFTOVERS, START]),
         )
     }
 

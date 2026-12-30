@@ -838,6 +838,14 @@ fn a_stack_that_asks_for_it_goes_back_by_itself_with_the_data_of_its_backup() {
 }
 
 #[test]
+fn a_version_that_docker_starts_again_and_again_is_not_healthy() {
+    let server = Server::new();
+    server.crashes.set(true);
+    let error = update_to(&server, "1.1").unwrap_err();
+    assert!(error.to_string().contains("it crashed"), "{error}");
+}
+
+#[test]
 fn going_back_by_itself_without_restore_steps_says_that_the_data_stays() {
     let server = Server::new();
     *server.breaks.borrow_mut() = "migrate";

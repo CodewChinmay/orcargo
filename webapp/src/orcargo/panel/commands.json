@@ -476,6 +476,10 @@
         "name": "<app>"
       },
       {
+        "about": "Agree that files of the app outside a new data folder are lost",
+        "name": "--yes"
+      },
+      {
         "about": "The folder with the code and its Dockerfile; the current one when it is not given",
         "name": "<folder>"
       },

@@ -252,7 +252,7 @@ struct Seen {
     proof: Option<String>,
     /// The version runs and no service is in trouble, whatever the application itself answers.
     runs: bool,
-    /// How often Docker started the containers again, where running is enough. A version that crashes and is
+    /// How often Docker started the containers again; empty when that is not known. A version that crashes and is
     /// started again looks as if it runs.
     restarts: Vec<(String, u64)>,
 }
@@ -618,15 +618,22 @@ impl<'a> Change<'a> {
         ));
         let mut waited = Duration::ZERO;
         let mut good_since: Option<Duration> = None;
-        let mut runs_since: Option<(Duration, Vec<(String, u64)>)> = None;
+        let mut runs_since: Option<Duration> = None;
+        let mut last_restarts = Vec::new();
         loop {
             let begin = self.machine.now();
             let Seen {
-                problem,
+                mut problem,
                 proof,
                 runs,
                 restarts,
             } = self.seen(version);
+            if crashed(&last_restarts, &restarts) {
+                problem =
+                    problem.or_else(|| Some("it crashed, and Docker started it again".to_owned()));
+                runs_since = None;
+            }
+            last_restarts.clone_from(&restarts);
             // What was asked while the signal came says nothing.
             self.go_on()
                 .map_err(|stopped| format!("{stopped} before {version} was seen to be healthy"))?;
@@ -645,15 +652,9 @@ impl<'a> Change<'a> {
                 (Some(_), _) => good_since = None,
             }
             // Something good at the limit may finish its steady time; something bad may not.
-            runs_since = match runs_since {
-                _ if !runs || restarts.is_empty() => None,
-                Some((since, before)) if before == restarts => Some((since, before)),
-                _ => Some((waited, restarts)),
-            };
+            runs_since = (runs && !restarts.is_empty()).then(|| runs_since.unwrap_or(waited));
             let enough = self.running_is_enough
-                && runs_since
-                    .as_ref()
-                    .is_some_and(|(since, _)| waited.saturating_sub(*since) >= STEADY);
+                && runs_since.is_some_and(|since| waited.saturating_sub(since) >= STEADY);
             let limit = if enough { limit.min(ANSWERS) } else { limit };
             if let (Some(problem), true) = (problem, waited >= limit) {
                 if enough {
@@ -702,7 +703,7 @@ impl<'a> Change<'a> {
         let names: Vec<&str> = services
             .iter()
             .map(|service| service.container.as_str())
-            .filter(|name| !name.is_empty() && self.running_is_enough)
+            .filter(|name| !name.is_empty())
             .collect();
         Seen {
             problem,
@@ -777,6 +778,15 @@ impl<'a> Change<'a> {
             .show(&format!("\nBackup made at {}.", utc(made)));
         Ok(())
     }
+}
+
+/// Whether Docker started one of the containers again between two looks.
+fn crashed(before: &[(String, u64)], now: &[(String, u64)]) -> bool {
+    now.iter().any(|(name, count)| {
+        before
+            .iter()
+            .any(|(other, earlier)| other == name && count > earlier)
+    })
 }
 
 /// Brings the stack to another version.

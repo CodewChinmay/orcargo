@@ -171,6 +171,13 @@ said "has no folder /nowhere"
 expect "version served" one "$(page)"
 expect "the notes" first "$(inside 'cat /data/notes')"
 
+say "files of the app outside the data folder"
+inside 'mkdir -p /elsewhere && echo x >/elsewhere/file'
+orcargo 2 build blog "$work/code" --data /data
+said "/elsewhere/file"
+expect "version served" one "$(page)"
+inside 'rm -r /elsewhere'
+
 say "the app says where its data is, how it prepares it, and which page is its health"
 code two 'cp /data/notes /data/copied && echo prepared >>/data/notes' "$healthy"
 update 0 --data /data --before 'sh ./prepare.sh' --health 3000/health

@@ -73,6 +73,9 @@ pub(crate) struct Create {
 pub(crate) struct Build {
     /// The app, by its name or its number in `orcargo stacks`
     app: String,
+    /// Agree that files of the app outside a new data folder are lost
+    #[arg(long, requires = "data")]
+    yes: bool,
     #[command(flatten)]
     code: Code,
 }
@@ -124,7 +127,10 @@ impl Build {
         let agreed = self.code.agree(&machine, app.stack.as_ref())?;
         let mut terminal = Terminal::new(true, &machine);
         if let Some(stack) = &app.stack {
-            if let Some(stack) = self.code.tell(stack, &mut terminal)? {
+            if let Some(stack) = self
+                .code
+                .tell(stack, &mut Terminal::new(self.yes, &machine))?
+            {
                 app.stack = Some(stack);
             }
         }
