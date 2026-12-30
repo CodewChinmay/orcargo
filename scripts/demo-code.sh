@@ -7,7 +7,7 @@
 # ORCARGO     the program to try; built from this repository when not set
 # CARGO       the cargo to build it with, or a wrapper
 #
-# The apps stand in a data folder of their own, in a temporary folder. At the end, also after a failure, their
+# The apps stand in a data folder of their own, in a temporary folder of your home. At the end, also after a failure, their
 # containers, volumes, networks and images are removed, and the builder when it was not there before.
 set -euo pipefail
 
@@ -120,7 +120,8 @@ folder_of() {
 
 had_builder=no
 docker buildx inspect orcargo-build >/dev/null 2>&1 && had_builder=yes
-work=$(mktemp -d "${TMPDIR:-/tmp}/orcargo-code.XXXXXX")
+# Not in /tmp: Orcargo keeps no app in a folder that others can write in too.
+work=$(mktemp -d "$HOME/.orcargo-demo-code.XXXXXX")
 work=$(cd "$work" && pwd -P)
 trap cleanup EXIT
 trap 'exit 130' INT
