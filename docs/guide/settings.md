@@ -108,7 +108,7 @@ Sizes are written like `500MB` or `10GB`, times like `30s`, `5m`, `26h` or `7d`.
 | `update.before_migrate`, `update.migrate`, `update.after_migrate` | The steps of an [update](updates.md) | No updates |
 | `rollback.restore_database` | The steps that put the database back | Going back can only keep the database |
 | `rollback.start` | The steps that start the old version | `docker compose up -d` |
-| `rollback.automatic` | Go back [without asking](updates.md#going-back-by-itself) when an update fails from the migration on | `false` |
+| `rollback.automatic` | Go back [without asking](updates.md#going-back-by-itself) when an update fails from the migration on; with `restore_database` it needs `backup` | `false` |
 | `install` | The steps of the [first start](servers.md) on a new server | No first start |
 | `server.address` | `user@host`, or a name from `~/.ssh/config` | Give `--server` |
 | `server.folder` | The folder on the server, as a full path | Required in `server` |

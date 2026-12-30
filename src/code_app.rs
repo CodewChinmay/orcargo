@@ -25,6 +25,13 @@ const START: &str = "docker compose up -d app";
 const NO_BACKUP: &str = "echo 'Orcargo makes no backup of this app: it was not told where the app keeps its data (orcargo build --data). What the app keeps inside its container is gone with every new version.'";
 /// Stops an update to a version that was never built here, while the one before still runs.
 const THERE: &str = "docker image inspect \"$(docker compose config --images app)\" > /dev/null";
+/// Ends a command before a start, or a backup, that went on alone after its Orcargo was killed: it could still write
+/// into the data.
+const LEFTOVERS: &str = r#"old="$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-$(basename "$PWD")}" --filter label=com.docker.compose.oneoff=True)"
+if [ -n "$old" ]; then docker rm -f $old; fi"#;
+/// Gets what asks for the health page while nothing has changed yet: without it a good version would look bad.
+const ASKER: &str =
+    "docker image inspect busybox:1.37 > /dev/null 2>&1 || docker pull busybox:1.37";
 /// How the line in the settings file starts that holds the answers.
 const MARK: &str = "    # Made by Orcargo from: ";
 /// The folders of the system in a container. Data over one of them would hide what every program there needs.
@@ -260,13 +267,15 @@ impl Entries {
         } else {
             NO_BACKUP
         };
-        let mut install = vec![THERE.to_owned()];
-        install.extend(before.iter().cloned());
-        install.push(START.to_owned());
+        let mut first = vec![THERE.to_owned(), LEFTOVERS.to_owned()];
+        first.extend(self.health.iter().map(|_| ASKER.to_owned()));
+        let mut update = first.clone();
+        update.push(backup.to_owned());
+        let install = [first, before.clone(), vec![START.to_owned()]].concat();
         let restore = self.data.as_ref().map_or_else(String::new, |_| {
             format!(
                 "      restore_database: {}\n    backup:\n      command: {}\n      last_backup_command: cat backups/latest\n      max_age: 7d\n",
-                serde_json::json!([restore_of_update()]),
+                serde_json::json!([LEFTOVERS, &restore_of_update()]),
                 serde_json::json!(BACKUP),
             )
         });
@@ -284,7 +293,7 @@ impl Entries {
         format!(
             "    version_setting: {VERSION}\n    install: {}\n    update:\n      before_migrate: {}\n      migrate: {}\n      after_migrate: {}\n    rollback:\n      automatic: true\n{restore}{health}{answers}",
             serde_json::json!(install),
-            serde_json::json!([THERE, backup]),
+            serde_json::json!(update),
             serde_json::json!(before),
             serde_json::json!([START]),
         )

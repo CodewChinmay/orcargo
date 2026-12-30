@@ -88,7 +88,10 @@ Without a data folder the version before starts again too, and no data is put ba
 changes: Orcargo has no backup of that. When going back fails too, Orcargo stops and shows what you can do.
 
 - **A data folder that you name later** is moved at once: the app stops, what it has there goes from its container into the volume, a
-  first backup is made, and it starts again. When that fails, the app is as it was before.
+  first backup is made, and it starts again. When that fails, the app is as it was before. When it is cut off, as by a computer that goes off,
+  nothing starts the app until you run the same command again.
+- **A folder that the app does not have is refused,** as the rest of its container would go. For a folder that only a newer version has, start
+  that version first. A folder that you change later must hold nothing that is not in the volume yet.
 - **The folder of the code cannot hold the data.** A volume there would keep the code of the first version, so Orcargo refuses the `WORKDIR` of
   the image and the folders above it. When your app does not run as root, make the data folder in the `Dockerfile` with the right owner.
 - **A health page that only the new version has** is asked of the version that runs now as well, so its status is bad until the update. After a failure Orcargo takes
@@ -287,9 +290,9 @@ A pasted Compose file is reviewed and approved in the terminal, where Orcargo sh
 access and published ports.
 
 To remove a managed app, choose **Remove app** and type its name. For an app that has a backup
-command, such as one from the catalogue, the background job must verify a final backup before it
+command, such as one from the catalogue or from code with a data folder, the background job must verify a final backup before it
 removes the containers. A failed backup ends the job and leaves the containers in place, and
-nothing in the request can skip that backup.
+nothing in the request can skip that backup. Only an app that never ran is removed without one.
 
 An app made from an image, or from code without a data folder, has no backup command, so Orcargo has no backup of it and cannot make
 one. The page says so, and removes it only after you tick **I know that there is no backup** and

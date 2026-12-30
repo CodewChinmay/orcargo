@@ -222,7 +222,8 @@ how it is used; here is why it is so.
   it. So the answers and the files cannot differ. Before a change Orcargo makes the files again and compares: one that somebody changed by hand is
   not written over.
 - **A new data folder is moved while the old container still stands.** The volume is filled and backed up first, and only then the container
-  is made anew. Until that moment every failure leads back to the container with the data in it.
+  is made anew. Until that moment every failure leads back to the container with the data in it. A file (`data-moving.json`) says from the first
+  step to the last that this goes on: after a crash two places can hold data, so no start and no update runs before the move is settled.
 - **The health page is asked from a container in the network of the app,** as the image of the app may hold no program that can ask. It uses the
   address that the gateway uses, so an app that listens on `127.0.0.1` only is not called healthy.
 - **A zip file goes to an address of its own, and is built by a second request.** Every other address takes a little JSON, and that limit

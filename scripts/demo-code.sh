@@ -165,6 +165,12 @@ said "The data was not put back"
 expect "version served" one "$(page)"
 inside 'echo first >/data/notes; chown 1000:1000 /data/notes; chmod 600 /data/notes'
 
+say "a data folder that the app does not have"
+orcargo 2 build blog "$work/code" --data /nowhere
+said "has no folder /nowhere"
+expect "version served" one "$(page)"
+expect "the notes" first "$(inside 'cat /data/notes')"
+
 say "the app says where its data is, how it prepares it, and which page is its health"
 code two 'cp /data/notes /data/copied && echo prepared >>/data/notes' "$healthy"
 update 0 --data /data --before 'sh ./prepare.sh' --health 3000/health
@@ -210,6 +216,27 @@ orcargo 2 build blog "$work/code" --health 3000/other
 said "changed by hand"
 patient
 
+say "orcargo is killed while the command before the start is at work"
+code late 'echo spoiled >/data/notes; sleep 300; echo late >>/data/notes' "$healthy"
+orcargo 0 build blog "$work/code"
+late=$(sed -n 's/^Version \(.*\) is built\. .*/\1/p' "$work/output")
+"$program" update "$late" --yes --file "$app/orcargo.yaml" </dev/null >"$work/killed" 2>&1 &
+killed=$!
+leftover() {
+  docker ps -q --filter "label=com.docker.compose.project=$(basename "$app")" --filter label=com.docker.compose.oneoff=True --filter name=app-run
+}
+for _ in $(seq 60); do
+  [ -z "$(leftover)" ] || break
+  sleep 1
+done
+[ -n "$(leftover)" ] || fail "the command before the start did not begin"
+sleep 1
+kill -9 "$killed"
+wait "$killed" || true
+orcargo 0 rollback --database restore --yes --file "$app/orcargo.yaml"
+expect "nothing writes into the data any more" "" "$(leftover)"
+as_before
+
 say "the next good version"
 code five 'echo five >>/data/notes' "$healthy"
 update 0
@@ -218,6 +245,22 @@ expect "the notes" "$notes five" "$(inside 'cat /data/notes' | tr '\n' ' ' | sed
 prepared/')"
 orcargo 0 history --file "$app/orcargo.yaml"
 said "back from"
+
+say "a backup by hand, and putting it back"
+notes=$(inside 'cat /data/notes')
+orcargo 0 backup --file "$app/orcargo.yaml"
+inside 'echo later >>/data/notes'
+backup=$(cd "$app/backups" && find . -name 'manual.*' -newer "$work/patient" | sort | tail -n 1)
+orcargo 0 restore "${backup#./}" --yes --file "$app/orcargo.yaml"
+expect "the notes" "$notes" "$(inside 'cat /data/notes')"
+
+say "a new app that says it all at once and does not run as root"
+code one 'id -u >/data/prepared' "$healthy"
+printf 'RUN mkdir /data && chown 1000:1000 /data\nUSER 1000:1000\n' >>"$work/code/Dockerfile"
+orcargo 0 create small "$work/code" --data /data --before 'sh ./prepare.sh' --health 3000/health
+said "Verified that"
+app=$(folder_of)
+expect "the command ran before the first start, as the user of the image" 1000 "$(inside 'cat /data/prepared')"
 
 say "a data folder that would hide the code"
 code one 'true' "$healthy"

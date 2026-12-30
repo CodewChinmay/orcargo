@@ -32,6 +32,7 @@ use crate::{check, status};
 mod entries;
 mod to_backup;
 
+pub(crate) use entries::moving;
 pub use entries::{entries, set_entries};
 pub use to_backup::{restore_to, Wish};
 
@@ -50,6 +51,9 @@ pub enum UpdateError {
     /// Only the removal can continue once the final backup has been made.
     #[error("this app has entered removal")]
     Removing,
+    /// The data is half on its way into a volume, so which container has it is not certain.
+    #[error("{MOVING}")]
+    Moving,
     /// The settings file has no update steps.
     #[error("no `update` steps are set for this environment")]
     NotSet,
@@ -138,6 +142,10 @@ pub(crate) const UNPROVEN: &str = concat!(
     "set `health.url` or `health.command`, ",
     "or give a service that runs the version a `healthcheck` in the Compose file",
 );
+
+/// Why nothing starts after a data folder was set and that was cut off.
+pub(crate) const MOVING: &str = "the data of this app was on its way into a volume when that was cut off. Finish it first, with the same command: \
+     orcargo build <app> --data <folder>";
 
 /// Why no backup can be made before a restore.
 const NO_COMMAND: &str = "no `backup.command` is set";
@@ -244,6 +252,9 @@ struct Seen {
     proof: Option<String>,
     /// The version runs and no service is in trouble, whatever the application itself answers.
     runs: bool,
+    /// How often Docker started the containers again, where running is enough. A version that crashes and is
+    /// started again looks as if it runs.
+    restarts: Vec<(String, u64)>,
 }
 
 /// What is asked of a change beyond the version. Most of it comes with a deployment from another machine.
@@ -263,6 +274,18 @@ pub struct Release<'a> {
 
 impl<'a> Change<'a> {
     fn new(
+        stack: &'a Stack,
+        machine: &'a dyn Machine,
+        person: &'a mut dyn Person,
+    ) -> Result<Self, UpdateError> {
+        if entries::moving(stack, machine) {
+            return Err(UpdateError::Moving);
+        }
+        Self::while_moving(stack, machine, person)
+    }
+
+    /// The same for the move of a data folder itself.
+    fn while_moving(
         stack: &'a Stack,
         machine: &'a dyn Machine,
         person: &'a mut dyn Person,
@@ -595,12 +618,14 @@ impl<'a> Change<'a> {
         ));
         let mut waited = Duration::ZERO;
         let mut good_since: Option<Duration> = None;
+        let mut runs_since: Option<(Duration, Vec<(String, u64)>)> = None;
         loop {
             let begin = self.machine.now();
             let Seen {
                 problem,
                 proof,
                 runs,
+                restarts,
             } = self.seen(version);
             // What was asked while the signal came says nothing.
             self.go_on()
@@ -620,7 +645,15 @@ impl<'a> Change<'a> {
                 (Some(_), _) => good_since = None,
             }
             // Something good at the limit may finish its steady time; something bad may not.
-            let enough = runs && self.running_is_enough;
+            runs_since = match runs_since {
+                _ if !runs || restarts.is_empty() => None,
+                Some((since, before)) if before == restarts => Some((since, before)),
+                _ => Some((waited, restarts)),
+            };
+            let enough = self.running_is_enough
+                && runs_since
+                    .as_ref()
+                    .is_some_and(|(since, _)| waited.saturating_sub(*since) >= STEADY);
             let limit = if enough { limit.min(ANSWERS) } else { limit };
             if let (Some(problem), true) = (problem, waited >= limit) {
                 if enough {
@@ -666,10 +699,16 @@ impl<'a> Change<'a> {
                 (self.must_prove && proof.is_none())
                     .then(|| "it runs, and nothing shows that it works".to_owned())
             });
+        let names: Vec<&str> = services
+            .iter()
+            .map(|service| service.container.as_str())
+            .filter(|name| !name.is_empty() && self.running_is_enough)
+            .collect();
         Seen {
             problem,
             proof,
             runs: good,
+            restarts: compose::restarts(self.machine, &names),
         }
     }
 
@@ -1223,6 +1262,8 @@ pub fn rollback(
     };
     change.first = last.first;
     change.before = last.before;
+    // As when it goes back by itself: the page that is asked for can be one that only the newer version has.
+    change.running_is_enough = stack.settings.rollback.automatic;
     change.files.clone_from(&last.files);
     still_kept(&change, &to)?;
     let moment = last.before.map(utc).unwrap_or_default();

@@ -325,3 +325,23 @@ fn a_drill_needs_a_list_a_service_and_a_step() {
     says(problem(list, "db", ""), "`backup.drill.steps`");
     assert_eq!(problem(list, "db", "y"), None);
 }
+
+#[test]
+fn going_back_by_itself_with_a_restore_needs_a_backup_that_is_known_to_be_new() {
+    let text = |more: &str| {
+        format!("version: 1\nname: shop\nenvironments:\n  dev:\n    compose_file: c.yaml\n    rollback: {{automatic: true{more}}}\n")
+    };
+    assert_eq!(look(&text(""), None).outcome, Outcome::Ok);
+    let report = look(&text(", restore_database: [restore]"), None);
+    assert_eq!(report.outcome, Outcome::Fail);
+    let found = details(&report);
+    assert!(
+        found
+            .iter()
+            .any(|one| one.2.contains("`backup` is missing")),
+        "{found:?}"
+    );
+    let with = text(", restore_database: [restore]")
+        + "    backup: {max_age: 1d, last_backup_command: last}\n";
+    assert_eq!(look(&with, None).outcome, Outcome::Ok);
+}

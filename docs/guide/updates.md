@@ -74,6 +74,7 @@ With `rollback.automatic: true` Orcargo does not wait for your choice after a fa
 the version before, and waits until that is healthy. What the new version wrote until then is lost, without a question. The history holds both:
 the update that failed, and the way back.
 
+- With `restore_database` it needs [`backup`](settings.md), so that Orcargo knows that the backup is from this update.
 - Without `restore_database` steps the version before starts on the data as it is then. Set it that way only when that version can work with it.
 - After an attempt that ended badly, or was interrupted, the next one does not go back by itself: people may have used the stack in between, and the
   backup is from before that. You get the choices.

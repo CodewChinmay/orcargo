@@ -31,6 +31,8 @@ struct Server {
     done: RefCell<Vec<String>>,
     /// A step holding this text fails.
     breaks: RefCell<&'static str>,
+    /// The app crashes and is started again all the time, and each look finds it up.
+    crashes: Cell<bool>,
     /// This version never becomes healthy.
     sick: RefCell<&'static str>,
     /// Whether the Compose file has a check for the app, and what Docker says of its health.
@@ -98,6 +100,7 @@ impl Server {
             done: RefCell::default(),
             breaks: RefCell::new("nothing"),
             sick: RefCell::new("nothing"),
+            crashes: Cell::new(false),
             checked: Cell::new(true),
             health: Cell::new("healthy"),
             backup: Cell::new(START - 3_600),
@@ -184,6 +187,19 @@ impl Server {
         })
     }
 
+    /// Answers how often the app was started again, and the command that asks the app itself.
+    fn health_of_the_app(&self, line: &str) -> Option<Output> {
+        if line == "sh -c ask-page" {
+            return Some(refused("404"));
+        }
+        line.starts_with("docker inspect --format {{.RestartCount}}")
+            .then(|| Output {
+                success: true,
+                stdout: format!("{} /app\n", if self.crashes.get() { self.now() } else { 0 }),
+                stderr: String::new(),
+            })
+    }
+
     fn history(&self) -> History {
         History::read(&stack(), self).unwrap()
     }
@@ -206,8 +222,8 @@ impl Machine for Server {
     fn run(&self, program: &str, args: &[&str], _: Duration) -> Result<Output, RunError> {
         let line = format!("{program} {}", args.join(" "));
         let running = self.running.borrow().clone();
-        if line == "sh -c ask-page" {
-            return Ok(refused("404"));
+        if let Some(output) = self.health_of_the_app(&line) {
+            return Ok(output);
         }
         let good = |stdout: String| {
             Ok(Output {
@@ -888,6 +904,18 @@ fn an_old_version_that_runs_is_taken_even_when_its_health_command_says_no() {
         (last.ending, last.proven),
         (Some(Ending::Succeeded), Some(false))
     );
+
+    // One that only looks as if it runs, as Docker starts it again after each crash, is not taken.
+    let server = Server::new();
+    *server.breaks.borrow_mut() = "migrate";
+    server.crashes.set(true);
+    let error = update::update(&stack, &server, &mut yes(), &version).unwrap_err();
+    assert!(matches!(error, UpdateError::Failed(_)), "{error}");
+    assert_eq!(last_ending(&server), Some(Ending::Failed));
+
+    // And a person can finish it, although the page is only in the new version.
+    server.crashes.set(false);
+    update::rollback(&stack, &server, &mut yes(), Some(RESTORE)).unwrap();
 }
 
 #[test]

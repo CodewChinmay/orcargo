@@ -1,15 +1,25 @@
 //! Changing what an app from code says about itself: its data folder, the command before a start and its health
 //! page. A new data folder is mounted at once, and what the app kept there inside its container moves along.
+//!
+//! The container that has the data goes only after the volume was filled and backed up. From the first step to the
+//! last a file says that this is going on: after a crash nothing starts the app, as only one of its containers has
+//! the newest data, and the same command finishes it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use super::{backup, Change, History, Kind, Machine, Person, Stack, UpdateError};
-use crate::code_app::Entries;
+use serde::{Deserialize, Serialize};
+
+use super::{backup, version, Change, History, Kind, Machine, Person, Stack, UpdateError};
+use crate::code_app::{DataFolder, Entries};
+use crate::compose::Container;
+use crate::history::{self, Attempt};
+use crate::probe::{self, message_of};
+use crate::settings::Settings;
 use crate::{compose, config};
 
 /// Copies the folder of the app's container into the new volume, with a Compose file that is not in its place yet.
-/// The container stays as it is, stopped. Only Orcargo made this volume, and the app never had it, so what an earlier
-/// try left there goes first.
+/// The container stays as it is, stopped. The app never had this volume, so what an earlier try left there goes first.
 const MOVE: &str = r#"set -eu
 umask 077
 next="$(mktemp ./.orcargo-next.XXXXXXXX)"
@@ -24,7 +34,10 @@ empty='find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'
 if docker cp "$ORCARGO_APP:$ORCARGO_FOLDER/." - > "$moved" 2> "$said"; then
   docker compose -f "$next" run --rm -T --no-deps snapshot sh -ec "$empty; tar -C /data -xpf -" < "$moved"
 elif grep -q 'Could not find the file' "$said"; then
-  echo "The version that runs now has nothing at $ORCARGO_FOLDER, so the folder begins as the image has it."
+  if [ "$ORCARGO_RAN" = 1 ]; then
+    echo "the version that runs has no folder $ORCARGO_FOLDER, and everything else in its container would be lost. Check the name. For a folder that only a newer version has, start that version first"
+    exit 1
+  fi
   docker compose -f "$next" run --rm -T --no-deps snapshot sh -ec "$empty"
 else
   cat "$said" >&2
@@ -34,7 +47,9 @@ fi
 
 /// The service of an app from code.
 const APP: &str = "app";
+const QUICK: Duration = Duration::from_secs(30);
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Files {
     compose: String,
     settings: String,
@@ -42,7 +57,7 @@ struct Files {
 
 impl Files {
     fn read(stack: &Stack, machine: &dyn Machine) -> Result<Self, UpdateError> {
-        let read = |path| {
+        let read = |path: &Path| {
             machine.read(path).map_err(|error| {
                 UpdateError::Settings(format!("cannot read {}: {error}", path.display()))
             })
@@ -62,6 +77,130 @@ impl Files {
         write(&stack.path(&stack.settings.compose_file), &self.compose)?;
         write(&stack.file, &self.settings)
     }
+
+    /// Writes both files, or leaves both as they were.
+    fn put(&self, old: &Self, stack: &Stack, machine: &dyn Machine) -> Result<(), UpdateError> {
+        self.write(stack, machine).map_err(|error| {
+            UpdateError::Failed(match old.write(stack, machine) {
+                Ok(()) => format!("{error}. Nothing was changed."),
+                Err(second) => {
+                    format!("{error}; and the files from before are not back: {second}")
+                }
+            })
+        })
+    }
+}
+
+/// A move of the data that began. It stands in a file until it is over.
+#[derive(Debug, Serialize, Deserialize)]
+struct Move {
+    old: Files,
+    new: Files,
+    folder: DataFolder,
+    /// Whether the app ran, so it starts again after.
+    ran: bool,
+}
+
+fn mark(stack: &Stack) -> PathBuf {
+    history::folder(stack).join("data-moving.json")
+}
+
+/// Whether the data of the app is on its way into a volume. An empty file is one that is over.
+pub(crate) fn moving(stack: &Stack, machine: &dyn Machine) -> bool {
+    machine
+        .read(&mark(stack))
+        .is_ok_and(|text| !text.is_empty())
+}
+
+impl Move {
+    fn begin(&self, stack: &Stack, machine: &dyn Machine) -> Result<(), String> {
+        let text = serde_json::to_string(self).map_err(|error| error.to_string())?;
+        let path = mark(stack);
+        match machine.create_private(&path, &text) {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                machine.replace(&path, &text)
+            }
+            result => result,
+        }
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))
+    }
+
+    fn end(stack: &Stack, machine: &dyn Machine) -> Result<(), UpdateError> {
+        let path = mark(stack);
+        machine.replace(&path, "").map_err(|error| {
+            UpdateError::Failed(format!(
+                "cannot write {}: {error}. Run the same command again.",
+                path.display()
+            ))
+        })
+    }
+
+    /// Takes a move that was cut off to a place where one container has the data for certain: forward when the
+    /// container has the volume already, and back to before it when it has not.
+    fn settle(
+        stack: &Stack,
+        machine: &dyn Machine,
+        person: &mut dyn Person,
+        settings: &Settings,
+    ) -> Result<(), UpdateError> {
+        if !moving(stack, machine) {
+            return Ok(());
+        }
+        let wrong = |error: String| UpdateError::Failed(message_of(settings, &error));
+        let text = machine
+            .read(&mark(stack))
+            .map_err(|error| wrong(error.to_string()))?;
+        let begun: Self = serde_json::from_str(&text).map_err(|error| wrong(error.to_string()))?;
+        person.show("An earlier move of the data was cut off. That comes first.");
+        let app = app_of(stack, machine).map_err(wrong)?;
+        let old = match &app {
+            Some(app) if !has_mount(machine, &app.name, &begun.folder).map_err(wrong)? => app,
+            _ => {
+                begun.new.write(stack, machine).map_err(wrong)?;
+                bring_up(stack, machine, person, begun.ran)?;
+                return Self::end(stack, machine);
+            }
+        };
+        begun.old.write(stack, machine).map_err(wrong)?;
+        if begun.ran {
+            compose::control(machine, "start", &old.name).map_err(wrong)?;
+        }
+        Self::end(stack, machine)
+    }
+}
+
+fn app_of(stack: &Stack, machine: &dyn Machine) -> Result<Option<Container>, String> {
+    let containers = compose::containers(stack, machine)?;
+    Ok(containers.into_iter().find(|one| one.service == APP))
+}
+
+fn asked(machine: &dyn Machine, args: &[&str]) -> Result<String, String> {
+    let output = machine
+        .run("docker", args, QUICK)
+        .map_err(|error| error.to_string())?;
+    if output.success {
+        Ok(output.stdout)
+    } else {
+        Err(output.stderr)
+    }
+}
+
+/// Whether a volume stands at this folder in the container.
+fn has_mount(machine: &dyn Machine, app: &str, folder: &DataFolder) -> Result<bool, String> {
+    let format =
+        "{{range .Mounts}}{{if eq .Type \"volume\"}}{{println .Destination}}{{end}}{{end}}";
+    let mounts = asked(machine, &["container", "inspect", "--format", format, app])?;
+    Ok(mounts.lines().any(|line| line == folder.as_str()))
+}
+
+/// Whether the app wrote something in this folder of its container, which is in no volume.
+fn wrote_beside(machine: &dyn Machine, app: &str, folder: &DataFolder) -> Result<bool, String> {
+    let changes = asked(machine, &["container", "diff", app])?;
+    let below = format!("{}/", folder.as_str());
+    Ok(changes
+        .lines()
+        .filter_map(|line| line.strip_prefix("A ").or_else(|| line.strip_prefix("C ")))
+        .any(|path| path.starts_with(&below)))
 }
 
 /// What an app from code says about itself now.
@@ -69,6 +208,14 @@ impl Files {
 /// # Errors
 /// When its files cannot be read, or were changed by hand.
 pub fn entries(stack: &Stack, machine: &dyn Machine) -> Result<Entries, UpdateError> {
+    // After a crash the two files can be of two times; those from before it belong together.
+    if let Some(begun) = machine
+        .read(&mark(stack))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Move>(&text).ok())
+    {
+        return Ok(Entries::read(&begun.old.compose, &begun.old.settings)?);
+    }
     let files = Files::read(stack, machine)?;
     Ok(Entries::read(&files.compose, &files.settings)?)
 }
@@ -87,6 +234,8 @@ pub fn set_entries(
     if crate::act::removal_started(stack, machine) {
         return Err(UpdateError::Removing);
     }
+    let settings = probe::settings(stack, machine).map_err(UpdateError::Settings)?;
+    Move::settle(stack, machine, person, &settings)?;
     let old = Files::read(stack, machine)?;
     let now = Entries::read(&old.compose, &old.settings)?;
     if now == *new {
@@ -96,115 +245,169 @@ pub fn set_entries(
         compose: new.compose(),
         settings: new.put_into(&old.settings, &now)?,
     };
-    if now.data.is_some() && new.data.is_none() {
-        return Err(UpdateError::Failed(
-            "a data folder can be changed and not taken away, as the app would lose its data. Nothing was changed."
-                .to_owned(),
-        ));
-    }
-    let failed = |error| UpdateError::Failed(format!("{error}. Nothing was changed."));
-    let loaded = || {
-        config::load(&stack.file, Some(&stack.environment))
-            .map_err(|error| UpdateError::Failed(error.to_string()))
+    let failed = |error: String| {
+        let error = message_of(&settings, &error);
+        UpdateError::Failed(format!("{error}. Nothing was changed."))
     };
-    let containers = if now.data == new.data {
-        Vec::new()
-    } else {
-        compose::containers(stack, machine).map_err(failed)?
-    };
-    let Some(app) = containers.iter().find(|one| one.service == APP) else {
-        put(&files, &old, stack, machine)?;
-        return loaded().map(Some);
-    };
-
-    let history = History::read(stack, machine)?;
-    // A first start that failed is the one change that a data folder can be the cure for.
-    let open = history.attempts.last().filter(|last| !last.settled());
-    if let Some(open) = open.filter(|open| open.kind != Kind::Install) {
-        return Err(UpdateError::Failed(format!(
-            "{}. Finish it or go back before the data folder changes. Nothing was changed.",
-            open.sentence()
-        )));
-    }
-    if let Some(data) = &new.data {
-        data.is_not_the_code_of(machine, &app.image)
-            .map_err(failed)?;
-    }
-    let ran = !matches!(app.state.as_str(), "exited" | "created" | "dead");
-    person.changes();
-    if now.data.is_none() {
-        let folder = new.data.as_ref().map_or("", |folder| folder.as_str());
-        person.show(&format!(
-            "The app stops while its data moves from {folder} in the container to a volume."
-        ));
-        if let Err(reason) = move_and_back_up(stack, machine, person, &files, &app.name, folder) {
-            // The container is still the one from before, with everything in it.
-            let back = old.write(stack, machine).and_then(|()| {
-                if ran {
-                    compose::control(machine, "start", &app.name)
-                } else {
-                    Ok(())
+    if now.data != new.data {
+        let Some(folder) = &new.data else {
+            return Err(failed(
+                "a data folder can be changed and not taken away, as the app would lose its data"
+                    .to_owned(),
+            ));
+        };
+        if let Some(app) = app_of(stack, machine).map_err(failed)? {
+            let history = History::read(stack, machine)?;
+            // A first start that failed is the one change that a data folder can be the cure for.
+            let open = history.attempts.last().filter(|last| !last.settled());
+            if let Some(open) = open.filter(|open| open.kind != Kind::Install) {
+                return Err(failed(format!(
+                    "{}. Finish it or go back before the data folder changes",
+                    open.sentence()
+                )));
+            }
+            folder
+                .is_not_the_code_of(machine, &app.image)
+                .map_err(failed)?;
+            let ran =
+                open.is_none() && !matches!(app.state.as_str(), "exited" | "created" | "dead");
+            let begun = Move {
+                old,
+                new: files,
+                folder: folder.clone(),
+                ran,
+            };
+            if let Some(volume) = &now.data {
+                if wrote_beside(machine, &app.name, folder).map_err(failed)? {
+                    return Err(failed(format!(
+                        "the app wrote into {} in its container, which is not in the volume and would be lost. \
+                         Copy what you need into {} and remove it from {0}, then try again",
+                        folder.as_str(),
+                        volume.as_str()
+                    )));
                 }
-            });
-            return Err(UpdateError::Failed(match back {
-                Ok(()) => format!("{reason}. The app is as it was before."),
-                Err(second) => format!(
-                    "{reason}; then the app did not start again: {second}. Its container still has the data: do not remove it."
-                ),
-            }));
+                person.changes();
+                begun.new.put(&begun.old, stack, machine)?;
+                bring_up(stack, machine, person, ran)?;
+            } else {
+                let worked = history.attempts.iter().any(Attempt::settled);
+                move_data(stack, machine, person, &settings, &begun, &app, worked)?;
+            }
+            return loaded(stack).map(Some);
         }
-    } else {
-        put(&files, &old, stack, machine)?;
     }
-
-    let stack = loaded()?;
-    let mut change = Change::new(&stack, machine, person)?;
-    change.running_is_enough = true;
-    let version = super::version::current(&change.settings, change.setting)?;
-    let started = if ran && open.is_none() {
-        change.start(&version).map(drop)
-    } else {
-        // Its container must get the volume all the same, or a later start would write beside it.
-        change.steps(&["docker compose up --no-start app".to_owned()], &version)
-    };
-    match started {
-        Ok(()) => Ok(Some(stack)),
-        Err(reason) => Err(UpdateError::Failed(format!(
-            "{reason}\n\nThe data folder is set and its data is in the volume `data` of the app, but {version} did not start well with it."
-        ))),
-    }
+    files.put(&old, stack, machine)?;
+    loaded(stack).map(Some)
 }
 
-/// Writes both files, or leaves both as they were.
-fn put(new: &Files, old: &Files, stack: &Stack, machine: &dyn Machine) -> Result<(), UpdateError> {
-    new.write(stack, machine).map_err(|error| {
-        UpdateError::Failed(match old.write(stack, machine) {
-            Ok(()) => format!("{error}. Nothing was changed."),
-            Err(second) => format!("{error}; and the files from before are not back: {second}"),
-        })
-    })
+fn loaded(stack: &Stack) -> Result<Stack, UpdateError> {
+    config::load(&stack.file, Some(&stack.environment))
+        .map_err(|error| UpdateError::Failed(error.to_string()))
 }
 
-/// Moves the data into the volume, puts the files in their places, and makes the first backup from the volume while
-/// the app still stands.
-fn move_and_back_up(
+/// Makes the container of the app anew by the files as they are now, and starts it when it ran.
+fn bring_up(
     stack: &Stack,
     machine: &dyn Machine,
     person: &mut dyn Person,
-    files: &Files,
-    app: &str,
-    folder: &str,
+    ran: bool,
+) -> Result<(), UpdateError> {
+    let stack = loaded(stack)?;
+    let mut change = Change::while_moving(&stack, machine, person)?;
+    change.running_is_enough = true;
+    let version = version::current(&change.settings, change.setting)?;
+    // Also one that stays stopped gets the volume, or a later start would write beside it.
+    change
+        .steps(&["docker compose up --no-start app".to_owned()], &version)
+        .and_then(|()| {
+            if ran {
+                change.start(&version).map(drop)
+            } else {
+                Ok(())
+            }
+        })
+        .map_err(|reason| {
+            UpdateError::Failed(format!(
+                "{reason}\n\nThe data folder is set and the data is in the volume of the app, but {version} did not start well with it."
+            ))
+        })
+}
+
+/// Moves the data of the container into the volume, and has the app go on there.
+fn move_data(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    settings: &Settings,
+    begun: &Move,
+    app: &Container,
+    worked: bool,
+) -> Result<(), UpdateError> {
+    person.changes();
+    begun
+        .begin(stack, machine)
+        .map_err(|error| UpdateError::Failed(format!("{error}. Nothing was changed.")))?;
+    person.show(&format!(
+        "The app stops while its data moves from {} in the container to a volume.",
+        begun.folder.as_str()
+    ));
+    if let Err(reason) = fill(stack, machine, person, settings, begun, app, worked) {
+        // The container is still the one from before, with everything in it.
+        let back = begun.old.write(stack, machine).and_then(|()| {
+            if begun.ran {
+                compose::control(machine, "start", &app.name)
+            } else {
+                Ok(())
+            }
+        });
+        return Err(UpdateError::Failed(match back {
+            Ok(()) => {
+                Move::end(stack, machine)?;
+                format!("{reason}. The app is as it was before.")
+            }
+            Err(second) => format!(
+                "{reason}; then the app did not start again: {}. Its container still has the data: do not remove it. \
+                 The same command tries again.",
+                message_of(settings, &second)
+            ),
+        }));
+    }
+    let up = bring_up(stack, machine, person, begun.ran);
+    // Once the container has the volume, there is one place for the data again, also when the version is not well.
+    let there = app_of(stack, machine).and_then(|app| {
+        app.map_or(Ok(false), |app| {
+            has_mount(machine, &app.name, &begun.folder)
+        })
+    });
+    if there == Ok(true) {
+        Move::end(stack, machine)?;
+    }
+    up
+}
+
+/// Fills the volume, puts the files in their places, and makes the first backup from the volume while the old
+/// container still stands.
+fn fill(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    settings: &Settings,
+    begun: &Move,
+    app: &Container,
+    worked: bool,
 ) -> Result<(), String> {
     let variables = [
-        ("ORCARGO_COMPOSE", files.compose.as_str()),
-        ("ORCARGO_APP", app),
-        ("ORCARGO_FOLDER", folder),
+        ("ORCARGO_COMPOSE", begun.new.compose.as_str()),
+        ("ORCARGO_APP", app.name.as_str()),
+        ("ORCARGO_FOLDER", begun.folder.as_str()),
+        ("ORCARGO_RAN", if worked { "1" } else { "0" }),
     ];
     let mut last = String::new();
     let moved = machine.step(MOVE, &variables, &mut |line| {
+        let line = probe::clean(settings, line);
         person.show(&format!("  {line}"));
         if !line.trim().is_empty() {
-            line.clone_into(&mut last);
+            last = line;
         }
     });
     if person.stopped() {
@@ -212,10 +415,15 @@ fn move_and_back_up(
     }
     match moved {
         Ok(true) => {}
-        Ok(false) => return Err(format!("the data could not be moved: {last}")),
+        Ok(false) => {
+            return Err(format!(
+                "the data could not be moved: {}",
+                message_of(settings, &last)
+            ))
+        }
         Err(error) => return Err(format!("the data could not be moved: {error}")),
     }
-    files.write(stack, machine)?;
+    begun.new.write(stack, machine)?;
     let stack =
         config::load(&stack.file, Some(&stack.environment)).map_err(|error| error.to_string())?;
     let by = person.asker();
@@ -229,13 +437,10 @@ fn move_and_back_up(
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
-    use std::path::PathBuf;
-    use std::time::Duration;
-
     use super::*;
-    use crate::history::{self, Event};
+    use crate::history::Event;
     use crate::machine::{Local, Output, RunError};
+    use std::cell::{Cell, RefCell};
 
     /// A stack whose files are real and whose Docker answers from here.
     struct Pretend {
@@ -247,6 +452,11 @@ mod tests {
         /// A step that holds this text fails.
         breaks: Cell<&'static str>,
         did: RefCell<Vec<String>>,
+        /// Whether the container has the volume, and what the app wrote in its own files.
+        mounted: Cell<bool>,
+        wrote: Cell<&'static str>,
+        /// The computer goes off at this step.
+        dies: Cell<&'static str>,
         clock: Cell<u64>,
     }
 
@@ -283,6 +493,9 @@ mod tests {
                 code: Cell::new("/app"),
                 breaks: Cell::new("nothing"),
                 did: RefCell::default(),
+                mounted: Cell::new(false),
+                wrote: Cell::new(""),
+                dies: Cell::new("never"),
                 clock: Cell::new(1_800_000_000),
             }
         }
@@ -305,6 +518,12 @@ mod tests {
         }
     }
 
+    /// The data folder that the settings file names.
+    fn entries_in(settings: &str) -> String {
+        let (_, rest) = settings.split_once(r#""data":""#).unwrap_or_default();
+        rest.split('"').next().unwrap_or_default().to_owned()
+    }
+
     struct Quiet;
 
     impl Person for Quiet {
@@ -318,7 +537,16 @@ mod tests {
         fn run(&self, program: &str, args: &[&str], _: Duration) -> Result<Output, RunError> {
             let line = format!("{program} {}", args.join(" "));
             let mut stdout = String::new();
-            if line.contains("ps -a") {
+            if line.contains("{{range .Mounts}}") {
+                let folder = entries_in(&self.files().1);
+                if self.mounted.get() {
+                    stdout = folder;
+                }
+            } else if line.contains("container diff") {
+                self.wrote.get().clone_into(&mut stdout);
+            } else if line.contains("RestartCount") {
+                "0 /blog-app-1\n".clone_into(&mut stdout);
+            } else if line.contains("ps -a") {
                 if let Some(state) = self.state.get() {
                     stdout = format!(
                         r#"{{"Name":"blog-app-1","Service":"app","Image":"orcargo-code/abc:1","State":"{state}"}}"#
@@ -357,6 +585,10 @@ mod tests {
                 other => other,
             };
             self.did.borrow_mut().push(name.to_owned());
+            assert!(!name.contains(self.dies.get()), "the computer went off");
+            if name.contains("--no-start") {
+                self.mounted.set(true);
+            }
             if name == "move" {
                 self.state.set(Some("exited"));
             }
@@ -367,6 +599,9 @@ mod tests {
         }
         fn replace(&self, path: &Path, text: &str) -> std::io::Result<()> {
             self.files.replace(path, text)
+        }
+        fn create_private(&self, path: &Path, text: &str) -> std::io::Result<()> {
+            self.files.create_private(path, text)
         }
         fn append(&self, path: &Path, line: &str) -> std::io::Result<()> {
             self.files.append(path, line)
@@ -411,13 +646,23 @@ mod tests {
     fn data_moves_and_is_backed_up_before_the_container_that_held_it_goes() {
         let machine = Pretend::new("moves");
         machine.set(&data("/data")).unwrap().unwrap();
-        assert_eq!(machine.did(), "move, backup, up");
+        assert_eq!(
+            machine.did(),
+            "move, backup, docker compose up --no-start app, up"
+        );
         assert_eq!(entries(&machine.stack(), &machine).unwrap(), data("/data"));
         assert!(machine.set(&data("/data")).unwrap().is_none());
         // The volume is there already; it is only mounted at another place.
         machine.did.borrow_mut().clear();
+        machine.wrote.set("C /etc\nA /store\nA /stores/a\n");
         machine.set(&data("/store")).unwrap();
-        assert_eq!(machine.did(), "up");
+        assert_eq!(machine.did(), "docker compose up --no-start app, up");
+        // What is beside the volume would go with the container.
+        machine.wrote.set("C /new\nA /new/notes\n");
+        let before = machine.files();
+        let error = machine.set(&data("/new")).unwrap_err();
+        assert!(error.to_string().contains("would be lost"), "{error}");
+        assert_eq!(machine.files(), before);
         let error = machine.set(&Entries::default()).unwrap_err();
         assert!(error.to_string().contains("not taken away"), "{error}");
     }
@@ -433,6 +678,7 @@ mod tests {
                 let error = machine.set(&data("/data")).unwrap_err();
                 assert!(error.to_string().ends_with("as it was before."), "{error}");
                 assert_eq!(machine.files(), before);
+                assert!(!moving(&machine.stack(), &machine));
                 assert!(!machine.did.borrow().iter().any(|one| one == "up"));
                 assert_eq!(
                     machine.did().contains("docker start blog-app-1"),
@@ -440,6 +686,73 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_move_that_was_cut_off_is_finished_before_anything_starts() {
+        for (dies, again) in [
+            (
+                "move",
+                "docker start blog-app-1, move, backup, docker compose up --no-start app, up",
+            ),
+            (
+                "backup",
+                "docker start blog-app-1, move, backup, docker compose up --no-start app, up",
+            ),
+            (
+                "--no-start",
+                "docker start blog-app-1, move, backup, docker compose up --no-start app, up",
+            ),
+        ] {
+            let machine = Pretend::new(&format!("dies{dies}"));
+            machine.dies.set(dies);
+            let cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                machine.set(&data("/data"))
+            }));
+            assert!(cut.is_err());
+            assert!(moving(&machine.stack(), &machine));
+            let stack = machine.stack();
+            let start = crate::act::Action::Start {
+                name: "blog-app-1".to_owned(),
+            };
+            let error = crate::act::run(&stack, &machine, &mut Quiet, &start).unwrap_err();
+            assert!(error.to_string().contains("on its way"), "{error}");
+            let error = Change::new(&stack, &machine, &mut Quiet).err().unwrap();
+            assert!(matches!(error, UpdateError::Moving));
+            assert_eq!(entries(&stack, &machine).unwrap(), Entries::default());
+
+            machine.dies.set("never");
+            machine.did.borrow_mut().clear();
+            machine.set(&data("/data")).unwrap().unwrap();
+            assert_eq!(machine.did(), again);
+            assert!(!moving(&machine.stack(), &machine));
+        }
+    }
+
+    #[test]
+    fn a_cut_after_the_container_got_the_volume_never_copies_over_it() {
+        let machine = Pretend::new("late");
+        machine.set(&data("/data")).unwrap();
+        let files = machine.files();
+        let old = Entries::default();
+        let begun = Move {
+            old: Files {
+                compose: old.compose(),
+                settings: old.put_into(&files.1, &data("/data")).unwrap(),
+            },
+            new: Files {
+                compose: files.0.clone(),
+                settings: files.1.clone(),
+            },
+            folder: data("/data").data.unwrap(),
+            ran: true,
+        };
+        begun.begin(&machine.stack(), &machine).unwrap();
+        machine.did.borrow_mut().clear();
+        assert!(machine.set(&data("/data")).unwrap().is_none());
+        assert_eq!(machine.did(), "docker compose up --no-start app, up");
+        assert_eq!(machine.files(), files);
+        assert!(!moving(&machine.stack(), &machine));
     }
 
     #[test]
