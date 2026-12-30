@@ -41,6 +41,8 @@ struct Server {
     listed: RefCell<String>,
     /// The backup command writes over the backup that is there.
     overwrites: Cell<bool>,
+    /// Every step ends within the second it began in.
+    quick: Cell<bool>,
     clock: Cell<u64>,
     in_shell: Cell<bool>,
     /// Nothing was ever started here.
@@ -101,6 +103,7 @@ impl Server {
             backup: Cell::new(START - 3_600),
             listed: RefCell::default(),
             overwrites: Cell::new(false),
+            quick: Cell::new(false),
             clock: Cell::new(START),
             in_shell: Cell::new(false),
             empty: Cell::new(false),
@@ -301,7 +304,9 @@ impl Machine for Server {
         variables: &[(&str, &str)],
         show: &mut dyn FnMut(&str),
     ) -> Result<bool, RunError> {
-        self.clock.set(self.clock.get() + 60);
+        if !self.quick.get() {
+            self.clock.set(self.clock.get() + 60);
+        }
         self.note(line);
         self.done.borrow_mut().push(line.to_owned());
         show("working with topsecret, made for 1.0.0");
@@ -321,7 +326,10 @@ impl Machine for Server {
                     self.listed.borrow_mut().clear();
                 }
                 let line = format!("{now} {line}-{now}.sql\n");
-                self.listed.borrow_mut().push_str(&line);
+                // As a script does that finds a file of this name.
+                if !self.listed.borrow().contains(&line) {
+                    self.listed.borrow_mut().push_str(&line);
+                }
             }
             "put-back" => {
                 let given = |wanted: &str| {
@@ -1360,6 +1368,19 @@ fn a_restore_needs_a_yes_and_a_backup_that_can_be_made() {
     assert!(person.saw.contains("NO backup of it is made"));
     assert_eq!(server.did(), format!("stop, put-back, from {name}, up"));
     assert_eq!(server.history().restores.last().unwrap().kept, None);
+}
+
+/// A command that names its files by the second makes no second one within it, and what it reports then is
+/// the time of the first.
+#[test]
+fn a_backup_made_this_very_second_is_not_taken_for_the_one_that_keeps_what_is_lost() {
+    let (server, name) = with_a_backup();
+    server.clock.set(server.backup.get());
+    server.quick.set(true);
+    put_back(&server, &name, &mut yes()).unwrap();
+    let history = server.history();
+    let last = history.restores.last().unwrap();
+    assert!(last.kept.unwrap() > last.made, "{last:?}");
 }
 
 #[test]

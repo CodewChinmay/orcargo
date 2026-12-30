@@ -23,6 +23,11 @@ Back to a backup of your choice, while the version stays.
 - In the panel, an owner does the same under **Put data back**.
 - A restore that did not finish is a problem in `status` and in the alerts, and no new version is taken until it is settled.
 
+**Fixed:**
+
+- A backup asked for in the same second as the one before it could be taken for a new one while the command had kept the old file. Before
+  `orcargo rollback --database restore` that meant that what is newer was not backed up. Orcargo now waits for the next second.
+
 ## [0.12.0] - 2026-12-30
 
 Backups at fixed times, by themselves.

@@ -304,6 +304,8 @@ file. Accounts, or answering a network, would change that; then look again, crat
   read again after the question and the safety backup, and the chosen one must still be there with the same time.
 - **A restore that did not end well sticks too,** until a restore or a change of the version succeeds. No new version is taken meanwhile, and
   a backup made after it is not offered, as it may hold half of the data.
+- **A new backup gets a second of its own.** Times and file names hold seconds, so Orcargo waits until the second of the newest backup is
+  over. Otherwise a script that finds its file already there would let an old backup pass for the new one.
 - **A step has no time limit.** Stopping a slow migration halfway does more harm than waiting.
 - **The machine of the stack decides which release it takes,** by the settings that are in force there before a release puts its files down, and
   by those of the release as well. A release can so make a rule stricter for itself, never looser. Settings in force that cannot be read refuse
