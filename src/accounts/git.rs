@@ -5,11 +5,11 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use super::api::{app_refusal, bad, read, session, text, Request};
+use super::entries::{given, Answers};
 use super::Accounts;
 use crate::act;
 use crate::apps;
 use crate::build;
-use crate::code_app::Entries;
 use crate::config::Stack;
 use crate::git::{self, Access, Address, Branch, GitError, Source};
 use crate::http::Endpoint;
@@ -56,6 +56,7 @@ struct Place {
 struct NewApp {
     name: String,
     git: Place,
+    entries: Option<Answers>,
 }
 
 #[derive(Serialize)]
@@ -143,8 +144,9 @@ impl Accounts {
             }
             Endpoint::GitApp => {
                 self.change(|change, now| change.may_create_app(by, now))?;
-                let NewApp { name, git } = read(request.body)?;
+                let NewApp { name, git, entries } = read(request.body)?;
                 let name = apps::Name::parse(name).map_err(|error| bad(&error))?;
+                let entries = given(entries)?;
                 let actor = &request.caller.ok_or_else(unknown)?.asker;
                 // First, so that a server that does not answer leaves no app behind.
                 let ready = self.ready(git, None)?;
@@ -157,7 +159,7 @@ impl Accounts {
                             &machine,
                             name,
                             &version,
-                            &Entries::default(),
+                            &entries,
                             Some(actor),
                             now,
                             |change| change.may_create_app(by, now),
@@ -227,7 +229,7 @@ impl Accounts {
     }
 
     /// An app of the panel that Orcargo builds, and that is still there.
-    fn app_of_code(&self, number: Number) -> Result<Stack, Refusal> {
+    pub(super) fn app_of_code(&self, number: Number) -> Result<Stack, Refusal> {
         let machine = self.messenger.as_ref();
         let stack = self
             .with(|store| {

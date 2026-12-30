@@ -436,8 +436,14 @@ A request that says it is larger is closed without an answer, as every request t
 A confirmed owner makes an app of the code that was sent, which needs a `Dockerfile`. It is built and started in a change of its own: `id` is
 its number, for `GET stacks/<number>/job`. `410` when the file is not here any more: send it again. A name that is refused does not use the file up.
 
+`entries` can be left out. It says what makes a new version safe, with the fields of [`POST stacks/<id>/entries`](#post-stacksidentries).
+
 ```json request
 {"name":"blog","upload":"0123456789abcdef0123456789abcdef"}
+```
+
+```json request
+{"name":"blog","upload":"0123456789abcdef0123456789abcdef","entries":{"data":"/data","before":"./migrate","health":"3000/health"}}
 ```
 
 ```json answer
@@ -458,6 +464,32 @@ version before goes on. `from_code` in `GET stacks` says which apps take this. T
 ```
 
 Without `upload`, so with `{}`, the newest commit of the Git server of the app is built. `409` when it has none.
+
+### `GET stacks/<id>/entries`
+
+What an app from code says about itself, for an owner; `null` is not said. `409` for an app that was not made from code, and for one whose
+`orcargo.yaml` or `compose.yaml` was changed by hand.
+
+```json answer
+{"data":"/data","before":"./migrate","health":"3000/health"}
+```
+
+### `POST stacks/<id>/entries`
+
+A confirmed owner sets all three; one that is `null` or left out is taken away. `data` is the folder in the container that holds the data, `before`
+a command that runs in the new version before it starts, and `health` the port and path of a page that answers while the app works. `400` when
+one of them cannot be used, and when a data folder would be taken away: it can only become another one.
+
+The answer is the number of a change, because a new data folder moves the data of the app into a volume: the app stops for it. The change asks
+before files outside that folder go. See [what makes a new version safe](apps.md#start-from-code-in-a-folder).
+
+```json request
+{"data":"/data","before":"./migrate","health":"3000/health"}
+```
+
+```json answer
+{"id":3}
+```
 
 ### `POST git/look`
 
@@ -481,6 +513,8 @@ server publishes. One with `https` gives `null`: its certificate says who it is.
 A confirmed owner makes an app whose code is on a Git server. Nothing is built yet: `POST stacks/<id>/build` with `{}` does that.
 `branch` is left out for the main one, and `token` for a public repository. An address with SSH takes no token and needs the
 `fingerprint` that the person agreed to; when the server shows another key by now, the answer is `409` and there is no app.
+
+`entries` can be there as in `POST apps/code`.
 
 `key` is the public half of the new key of this app. It has to be added to the repository, as a deploy key that may only read, before the
 first build. It is `null` when there is none to add. No address ever answers with a token or the private half.

@@ -14,6 +14,7 @@ import { AddressLink } from "./AddressLinks";
 import { BackupsKept } from "./BackupsKept";
 import { buildFromGit, Code, listed, useZip, ZipField } from "./Code";
 import { CopyCommand, shellArgument } from "./Commands";
+import { EntryFields, useEntries } from "./Entries";
 import type { Observations } from "./environment/observations";
 import { Field, Problem, useSending } from "./fields";
 import { GitFields, gitButton, useGit } from "./Git";
@@ -308,9 +309,14 @@ function NewAppFromCode({
   const [from, setFrom] = useState<"zip" | "git">("zip");
   const zip = useZip();
   const git = useGit();
+  const entries = useEntries();
   const fromZip = async () => {
     const app = await zip.use((upload) =>
-      send<{ number: number; id: number }>("apps/code", "POST", { name, upload }),
+      send<{ number: number; id: number }>("apps/code", "POST", {
+        name,
+        upload,
+        entries: entries.said,
+      }),
     );
     await listed(app.number);
     onBegun(app);
@@ -319,6 +325,7 @@ function NewAppFromCode({
     const { number, key } = await send<{ number: number; key: string | null }>("apps/git", "POST", {
       name,
       git: place,
+      entries: entries.said,
     });
     await listed(number);
     // The app is there. When its build does not begin, trying again here would make a second one.
@@ -368,10 +375,10 @@ function NewAppFromCode({
         ))}
       </fieldset>
       {from === "zip" ? <ZipField zip={zip} /> : <GitFields git={git} />}
+      <EntryFields entries={entries} />
       <p className={s.quiet}>
         Orcargo builds the code on this machine and starts the app. When it needs settings, add them
-        as variables on its page and build it again. Orcargo makes no backup of an app made from
-        code.
+        as variables on its page and build it again.
       </p>
     </ActWindow>
   );
@@ -799,7 +806,9 @@ export function StackPage({
           onChangeClosed={() => go(`stacks/${stack.number}`)}
         />
       )}
-      {app && stack.from_code ? <Code key={`code/${stack.number}`} stack={stack} /> : null}
+      {app && stack.from_code ? (
+        <Code key={`code/${stack.number}`} stack={stack} changes={changes} />
+      ) : null}
       {app ? <Variables key={stack.number} number={stack.number} /> : null}
       {stack && atLeast(me.role, "admin") ? (
         <section className={s.careful} aria-labelledby="careful">

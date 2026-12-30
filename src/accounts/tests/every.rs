@@ -81,6 +81,8 @@ const TABLE: &[Line] = &[
     line("POST", "uploads", From(Owner, false)),
     line("POST", "apps/code", From(Owner, false)),
     line("POST", "stacks/*/build", From(Owner, false)),
+    line("GET", "stacks/*/entries", From(Owner, false)),
+    line("POST", "stacks/*/entries", From(Owner, false)),
     line("POST", "git/look", From(Owner, false)),
     line("POST", "apps/git", From(Owner, false)),
     line("GET", "stacks/*/git", From(Owner, false)),
@@ -593,6 +595,11 @@ fn an_important_act_asks_for_the_password_again_after_10_minutes() {
             "POST",
             format!("stacks/{stack}/build"),
             json!({ "upload": "none" }),
+        ),
+        (
+            "POST",
+            format!("stacks/{stack}/entries"),
+            json!({ "data": "/data" }),
         ),
         (
             "POST",

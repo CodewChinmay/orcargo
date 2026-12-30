@@ -279,8 +279,12 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
     let sent = page.world.send("POST", "uploads", Some(&ann.token), "PK");
     assert!(fits(&shown("POST uploads").answers[0], &sent.json()));
     page.seen.insert("POST uploads".to_owned());
-    let code = json!({ "name": "blog", "upload": sent.json()["upload"] });
-    page.of("POST apps/code", "apps/code", &ann, &code);
+    let entries = json!({ "data": "/data", "before": "./migrate", "health": "3000/health" });
+    let code = json!({ "name": "blog", "upload": sent.json()["upload"], "entries": entries });
+    let blog = page.of("POST apps/code", "apps/code", &ann, &code);
+    let path = format!("stacks/{}/entries", blog["number"]);
+    page.of("GET stacks/<id>/entries", &path, &ann, &Value::Null);
+    page.of("POST stacks/<id>/entries", &path, &ann, &entries);
     page.git(&ann);
     let path = format!("stacks/{}/variables", app["number"]);
     page.of(
@@ -333,6 +337,7 @@ fn the_page_of_the_api_shows_what_is_taken_and_answered() {
             method == axum::http::Method::DELETE
                 || pattern.ends_with("/variables")
                 || pattern.ends_with("/git")
+                || pattern.ends_with("/entries")
                 || pattern.ends_with("/backups")
                 || pattern.ends_with("/backup-times")
                 || !(pattern.starts_with("stacks") || *pattern == "problems")

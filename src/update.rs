@@ -32,8 +32,8 @@ use crate::{check, status};
 mod entries;
 mod to_backup;
 
-pub(crate) use entries::moving;
 pub use entries::{entries, set_entries};
+pub(crate) use entries::{moving, KEEPS_ITS_FOLDER};
 pub use to_backup::{restore_to, Wish};
 
 /// A new version must stay good this long, so one that starts and then crashes does not pass.
@@ -144,8 +144,8 @@ pub(crate) const UNPROVEN: &str = concat!(
 );
 
 /// Why nothing starts after a data folder was set and that was cut off.
-pub(crate) const MOVING: &str = "the data of this app was on its way into a volume when that was cut off. Finish it first, with the same command: \
-     orcargo build <app> --data <folder>";
+pub(crate) const MOVING: &str = "the data of this app was on its way into a volume when that was cut off. Finish it first, with the same command, \
+     orcargo build <app> --data <folder>, or on the page of the app.";
 
 /// Why no backup can be made before a restore.
 const NO_COMMAND: &str = "no `backup.command` is set";

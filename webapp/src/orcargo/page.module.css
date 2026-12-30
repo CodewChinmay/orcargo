@@ -1044,6 +1044,22 @@ h1.brand {
 .field > .quiet {
   font-weight: 400;
 }
+/* What an app from code says about itself. */
+.said {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--bb-border);
+}
+.said dt {
+  color: var(--bb-text);
+  font-size: 13px;
+}
+.said dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 /* One backup on each line, with its button at the end. */
 .restoreRows {
   margin: 0;

@@ -61,7 +61,8 @@ In a terminal, `orcargo build` changes nothing that runs. It names the version, 
 `orcargo update` command that starts it. **Update** on the page takes the same version. Going back starts an earlier one, without a build.
 
 **Say where the app keeps its data,** or Orcargo makes no backup of it, and what it keeps inside its container is gone with every new version.
-Three answers make a new version safe. Give them in a terminal on the machine of the panel, with `create` or with any `build`:
+Three answers make a new version safe. On the page, an owner gives them with **New app from code**, or later on the page of the app with
+**Make new versions safe**. In a terminal on the machine of the panel they go with `create` or with any `build`:
 
 ```sh
 orcargo create blog . --data /data --before './migrate' --health 3000/health
@@ -89,8 +90,8 @@ changes: Orcargo has no backup of that. When going back fails too, Orcargo stops
 
 - **A data folder that you name later** is moved at once: the app stops, what it has there goes from its container into the volume, a
   first backup is made, and it starts again. When that fails, the app is as it was before. When it is cut off, as by a computer that goes off,
-  nothing starts the app until you run the same command again.
-- **Only the data folder moves.** Orcargo asks before other files that the app wrote in its container go; `--yes` answers that beforehand.
+  nothing starts the app until you run the same command again, or save the answers again on the page.
+- **Only the data folder moves.** Orcargo asks before other files that the app wrote in its container go; in a terminal `--yes` answers that beforehand.
 - **A folder that the app does not have is refused,** as the rest of its container would go. For a folder that only a newer version has, start
   that version first. A folder that you change later must hold nothing that is not in the volume yet.
 - **The folder of the code cannot hold the data.** A volume there would keep the code of the first version, so Orcargo refuses the `WORKDIR` of

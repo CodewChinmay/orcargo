@@ -4,10 +4,10 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use super::api::{app_refusal, bad, read, session, text, Request};
+use super::entries::{given, Answers};
 use super::Accounts;
 use crate::apps;
 use crate::build;
-use crate::code_app::Entries;
 use crate::machine::{Local, Machine};
 use crate::panel::{refuse, unknown, Panel, Refusal, Sent};
 use crate::store::{AccessError, Number};
@@ -21,6 +21,7 @@ type Answer = Result<String, Refusal>;
 struct NewApp {
     name: String,
     upload: String,
+    entries: Option<Answers>,
 }
 
 #[derive(Deserialize)]
@@ -66,8 +67,13 @@ impl Accounts {
         let by = session(request.caller)?;
         // Before the body is read: who may not, or has to give the password, learns nothing.
         self.change(|change, now| change.may_create_app(by, now))?;
-        let NewApp { name, upload } = read(request.body)?;
+        let NewApp {
+            name,
+            upload,
+            entries,
+        } = read(request.body)?;
         let name = apps::Name::parse(name).map_err(|error| bad(&error))?;
+        let entries = given(entries)?;
         let actor = &request.caller.ok_or_else(unknown)?.asker;
         let person = actor.person().ok_or_else(unknown)?;
         uploads::check(&self.data, person, &upload).map_err(|error| upload_refusal(&error))?;
@@ -80,7 +86,7 @@ impl Accounts {
                     &machine,
                     name,
                     &version,
-                    &Entries::default(),
+                    &entries,
                     Some(actor),
                     now,
                     |change| change.may_create_app(by, now),

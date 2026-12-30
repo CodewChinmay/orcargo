@@ -317,6 +317,10 @@ fn agrees_to_lose(
     )))
 }
 
+/// Why a data folder stays.
+pub(crate) const KEEPS_ITS_FOLDER: &str =
+    "a data folder can be changed and not taken away, as the app would lose its data";
+
 /// What an app from code says about itself now.
 ///
 /// # Errors
@@ -365,10 +369,7 @@ pub fn set_entries(
     };
     if now.data != new.data {
         let Some(folder) = &new.data else {
-            return Err(failed(
-                "a data folder can be changed and not taken away, as the app would lose its data"
-                    .to_owned(),
-            ));
+            return Err(failed(KEEPS_ITS_FOLDER.to_owned()));
         };
         if let Some(app) = app_of(stack, machine).map_err(failed)? {
             let history = History::read(stack, machine)?;

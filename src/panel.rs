@@ -14,6 +14,7 @@ use serde_json::json;
 
 use crate::addresses::AddressBook;
 use crate::asker::{Asker, Caller, Role};
+use crate::code_app::Entries;
 use crate::config::Stack;
 use crate::git::Source;
 use crate::history::{Attempt, Backup, History, Restore};
@@ -557,6 +558,19 @@ impl<M: Machine + Sync> Panel<M> {
         self.build(&ready.stack, &ready.machine, who, version, sent)
     }
 
+    /// Begins to change what an app from code says about itself, and gives the number of the change.
+    pub(crate) fn set_entries(
+        &self,
+        stack: &Stack,
+        machine: &dyn Machine,
+        who: &Asker,
+        entries: Entries,
+    ) -> Result<u64, Refusal> {
+        lock::make_folder(stack).map_err(|error| failed(error.to_string()))?;
+        let order = Order::Change(job::ChangeOrder::Entries { entries });
+        begin_order(&Jobs::of(stack), stack, machine, &self.launch, who, &order)
+    }
+
     /// Answers a request. A change goes on in a program of its own.
     ///
     /// # Errors
@@ -1078,6 +1092,12 @@ impl<M: Machine + Sync> Ready<M> {
             return Err(refuse(
                 StatusCode::FORBIDDEN,
                 "send the code as a zip file for this",
+            ));
+        }
+        if order.is_entries() {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "use the form of the app for this",
             ));
         }
         if order.is_deploy() {
