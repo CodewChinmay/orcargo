@@ -12,6 +12,8 @@ break something, and says so here.
   See [start from code in a folder](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#start-from-code-in-a-folder).
 - The same from a browser: an owner sends the code as a zip file, with **New app from code** on the page Stacks, or **New version from a zip
   file** on the page of the app. Orcargo builds it, shows the output, and starts it or updates to it.
+- The code can come from a Git server: `orcargo create blog --git <address>`, and later `orcargo build blog` for the newest commit. With SSH the
+  app gets a key of its own, which you add as a deploy key that may only read; with `https` a private repository needs a token.
 - A build has a limit on its memory, half of the machine unless you say otherwise, and on its time, 30 minutes. One runs at a time. It
   needs the buildx plugin of Docker, and runs in a privileged container that is stopped after it: build only code that you trust.
 

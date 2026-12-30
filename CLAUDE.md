@@ -73,6 +73,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/accounts/copies.rs`, `src/store/copies.rs`, `webapp/src/orcargo/panel/Copies.tsx` | The same storage from the page: its addresses, who may set it, its card in Settings |
 | `src/backup.rs`, `src/retention.rs` | A backup on demand; how many archives a catalogue app keeps, and which older ones go |
 | `src/source.rs` | What of a folder goes into a build: never what `.gitignore` names, `.git` or an env file |
+| `src/git.rs` | Code from a Git server: which addresses are allowed, the key of an app or its token, the container that fetches. A secret goes only into its input |
 | `src/uploads.rs`, `src/unzip.rs`, `src/http/upload.rs` | A zip file with code from the browser: where it waits and whose it is, unpacking it as if a stranger made it, and the only address that takes a large body |
 | `src/accounts/code.rs`, `webapp/src/orcargo/panel/Code.tsx` | An app or a new version from that file: the addresses and the windows |
 | `src/build.rs`, `src/build_command.rs` | `create` and `build`: the builder with its limits, one build at a time, the files of an app from code; their command line |

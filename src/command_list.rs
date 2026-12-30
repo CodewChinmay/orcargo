@@ -42,8 +42,8 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "watch", group: "inspect", place: "stack", changes: true, examples: &[("watch -e <environment>", ""),("watch --once -e <environment>", "Look one time and tell the chat what changed"),] },
     Entry { name: "deploy", group: "release", place: "project", changes: true, examples: &[("deploy <version> -e <environment>", ""),("deploy <version> --review -e <environment>", "Only show what this deployment would bring; nothing is sent"),("deploy --follow -e <environment>", "Read the output of the last deployment on the server"),("deploy <version> --version-only -e <environment>", "With a key from orcargo deploy-key: change the version, and send no file"),] },
     Entry { name: "deploy-key", group: "release", place: "stack", changes: false, examples: &[] },
-    Entry { name: "create", group: "release", place: "panel", changes: true, examples: &[("create <name> <folder>", "An app of the panel from the Dockerfile in this folder")] },
-    Entry { name: "build", group: "release", place: "panel", changes: true, examples: &[("build <app> <folder>", "Then start it with orcargo update")] },
+    Entry { name: "create", group: "release", place: "panel", changes: true, examples: &[("create <name> <folder>", "An app of the panel from the Dockerfile in this folder"),("create <name> --git <address>", "From a Git server, with a key of its own or --token")] },
+    Entry { name: "build", group: "release", place: "panel", changes: true, examples: &[("build <app> <folder>", "Then start it with orcargo update"),("build <app>", "The newest commit, for an app from a Git server")] },
     Entry { name: "install", group: "release", place: "stack", changes: true, examples: &[] },
     Entry { name: "update", group: "release", place: "stack", changes: true, examples: &[] },
     Entry { name: "rollback", group: "release", place: "stack", changes: true, examples: &[] },
@@ -182,6 +182,7 @@ fn filled(run: &str) -> Vec<String> {
             "<number>" | "<port>" | "<local-port>" => "8080".to_owned(),
             "<image>" => format!("example.com/shop@sha256:{}", "0".repeat(64)),
             "<name>" => "app.localhost".to_owned(),
+            "<address>" => "git@git.example.com:team/app.git".to_owned(),
             "<repository>" => "someone/shop".to_owned(),
             word => word.trim_matches(['<', '>']).to_owned(),
         })
