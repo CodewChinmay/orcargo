@@ -120,7 +120,8 @@ Then, on a machine without a panel:
 1. Install Docker and the same or a newer version of Orcargo.
 2. Run `orcargo panel restore <file>`. With apps made in the panel, the data folder must have the same path as before; Orcargo says
    which one, and you set it with `ORCARGO_DATA`.
-3. Copy the folders with the archives of the apps back to where they were (`cp -Rp` keeps their times).
+3. Copy the folders with the archives of the apps back to where they were (`cp -Rp` keeps their times), or run `orcargo copies fetch`
+   in the folder of each app that has [copies in S3](copies.md).
 4. Start the panel as before, with `ORCARGO_SECRET` when you used it, and start each app on its page.
 5. Put the data of each app back: `orcargo restore <backup>` in its folder, or from its page. See
    [Back to a backup of your choice](updates.md#back-to-a-backup-of-your-choice).

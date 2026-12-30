@@ -8,7 +8,7 @@ A command that checks, shows and updates Docker Compose stacks. Read `docs/desig
 - The workspace setup, stack list and panel commands use the store. Looking at and changing a stack work without it.
 - A program is started with `machine::program`, which keeps the passphrase from it.
 - Never print the value of a setting. A message of another program goes through `probe::message_of`.
-- `check`, `status`, `logs`, `history` and `config` change nothing in a stack; `watch` and `serve` only start a backup that is due by a schedule. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. `hold` only writes into the history. `backups` only reads. `panel restore` writes a data folder only where there is no panel. Only `src/update.rs` (with `src/update/`) and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
+- `check`, `status`, `logs`, `history` and `config` change nothing in a stack; `watch` and `serve` only start a backup that is due by a schedule. `service` changes only its own files of systemd or launchd, which hold a mark. `gateway` changes only the container, volume and network that carry its mark, and which networks its container is in. `init` only adds `orcargo.yaml`. `hold` only writes into the history. `backups` only reads. `copies` adds copies in the storage and, with `fetch`, files in the backup folder that were not there. `panel restore` writes a data folder only where there is no panel. Only `src/update.rs` (with `src/update/`) and `src/act.rs` (start, stop, restart) change one, and `src/deploy.rs` sends files and starts it on a server; read "Rules the updater keeps" in
   the design first, and rehearse a change to it on a throwaway stack. `backup` runs the stack's
   backup command under the same lock and records it in the history. After a verified backup or a finished update of a
   catalogue app, `src/retention.rs` removes older archives of Orcargo's own script when an owner chose a number to keep:
@@ -68,6 +68,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `scripts/pictures.mjs` | Makes `docs/images/` from the built page and invented data. Run it after a change of a screen that is in a picture, and before a release |
 | `src/schedule.rs` | When a backup is due, made, failed or missed. It decides; `src/watch.rs` follows it and `job::scheduled_backup` starts one |
 | `src/restore_drill.rs`, `src/restore_drill/own.rs` | `restore-drill`: the newest backup in a copy beside the stack. `own.rs` decides what of a service the copy may have; it never takes over a volume, a port or a network |
+| `src/copies.rs`, `src/copies_command.rs` | `copies`: the backups in S3 storage, with restic in a helper container. It never removes a copy, and only `init` makes a repository |
 | `src/backup.rs`, `src/retention.rs` | A backup on demand; how many archives a catalogue app keeps, and which older ones go |
 | `src/version.rs` | The version in the env file |
 | `src/watch.rs`, `src/telegram.rs` | `watch`: what is a problem, what was told; sending it |

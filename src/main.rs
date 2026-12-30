@@ -15,6 +15,7 @@ use orcargo::addresses::{AddressBook, Addresses};
 use orcargo::asker::Asker;
 use orcargo::backup::{self, BackupError};
 use orcargo::config::{ConfigError, Stack};
+use orcargo::copies;
 use orcargo::deploy::{DeployError, Plan, Server};
 use orcargo::deploy_key::KeyName;
 use orcargo::files::{self, Incoming, Recovered};
@@ -41,6 +42,7 @@ use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status,
 
 #[cfg(test)]
 mod command_list;
+mod copies_command;
 mod deploy_key_command;
 mod drill_command;
 mod gateway_command;
@@ -124,6 +126,11 @@ enum Command {
     Backup(Place),
     /// Which backups are there, with which version each was made, and which can be put back now. Changes nothing
     Backups(Look),
+    /// Copies of the backups in S3 storage, sealed with a passphrase
+    Copies {
+        #[command(subcommand)]
+        action: copies_command::Action,
+    },
     /// Put the data back to a backup of the version in use. A backup of the data as it is now comes first
     Restore(restore_command::Options),
     /// Hold releases: no new version may change the stack until the hold ends. Without a reason it only looks
@@ -1550,7 +1557,8 @@ fn show_status(options: &Look) -> anyhow::Result<ExitCode> {
 /// `orcargo backup`: makes one now, and says what became of older archives of a catalogue app.
 fn backup_now(place: &Place) -> anyhow::Result<ExitCode> {
     let (stack, machine) = open(place)?;
-    match backup::run(&stack, &machine, Asker::at_terminal(&machine)) {
+    let by = Asker::at_terminal(&machine);
+    match backup::run(&stack, &machine, by.clone()) {
         Ok(made) => {
             print(&format!(
                 "Backup made at {}.\n",
@@ -1558,6 +1566,14 @@ fn backup_now(place: &Place) -> anyhow::Result<ExitCode> {
             ))?;
             for line in &made.tidied {
                 print(&format!("{line}\n"))?;
+            }
+            match copies::after(&stack, &machine, by) {
+                None => {}
+                Some(Ok(sent)) => print(&copies_command::told(&sent))?,
+                Some(Err(error)) => {
+                    eprintln!("orcargo: the backup is good, but it was not copied: {error}");
+                    return Ok(ExitCode::from(1));
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1604,6 +1620,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::Backup(place) => backup_now(&place),
         Command::Backups(options) => restore_command::list(&options),
+        Command::Copies { action } => copies_command::run(action),
         Command::Restore(options) => options.run(),
         Command::Hold(options) => options.run(),
         Command::RestoreDrill(options) => options.run(),

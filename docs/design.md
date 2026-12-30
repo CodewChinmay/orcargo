@@ -65,6 +65,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo backup` | Runs the backup command under the update lock and records the result | Writes a backup | 5 |
 | `orcargo backups` | Lists the backups that are there, with their version and why one cannot be put back | No | |
 | `orcargo restore <name>` | Puts the data back to one of them; the version stays | Yes | |
+| `orcargo copies` | Sends the backups to S3 storage after each good one, lists the copies and fetches them | Adds copies in the storage; `fetch` adds files to the backup folder | |
 | `orcargo restore-drill` | Puts the newest backup back in a copy beside the stack, looks at it and removes the copy | A copy in Docker, removed after | |
 | `orcargo panel backup`, `panel restore` | Puts the data folder of a panel into one sealed file, and brings it back | A new file; the data folder, only where no panel is | |
 | `orcargo watch` | Runs the checks on a schedule and sends an alert when something changes | Sends messages | 3 |
@@ -226,6 +227,17 @@ over the live data:
 - `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` make `docker compose` in the steps mean the copy, so the script of the real restore is what is
   tried. A script that names the real containers cannot be held back; the guide says so.
 - The name of the project is written down before anything is made, so the next drill removes what a broken one left.
+
+**A copy of the backups goes to S3 with restic,** in a helper container, as Orcargo has no backup format of its own. The rules:
+
+- **Orcargo only adds.** It has no order that removes a copy, so the key on the server needs no right to delete one, and who breaks into the
+  server cannot take the copies along.
+- **Sending is not a part of the backup.** It has a lock of its own and begins when the lock of a change is free, so a slow line holds up no
+  update. A copy that fails is told, and the backup stays a good one.
+- **A copy counts when restic ends well and names it.** `status` judges by the history and does not ask the storage.
+- **A repository is made only by `init`,** never by sending, or a mistake in the address would quietly begin an empty one.
+- **What is fetched arrives apart** and is moved to its place whole. What is there already stays.
+- **The image is fixed by its digest,** because it gets the key, the passphrase and every backup.
 
 ## On a laptop
 

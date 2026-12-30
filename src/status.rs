@@ -102,6 +102,7 @@ pub fn slow(stack: &Stack, machine: &dyn Machine, settings: &Settings) -> Vec<Fi
         None => Finding::no_check("backup", "no backup command is set"),
     }];
     findings.extend(crate::retention::finding(stack, machine));
+    findings.extend(crate::copies::finding(stack, machine));
     let health = &stack.settings.health;
     let url = health
         .url

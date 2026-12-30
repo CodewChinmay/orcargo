@@ -356,6 +356,8 @@ impl Told {
             #[serde(default)]
             drills: Vec<Value>,
             #[serde(default)]
+            copies: Vec<Value>,
+            #[serde(default)]
             holds: Vec<Value>,
         }
         let mut seen = Vec::new();
@@ -400,6 +402,7 @@ impl Told {
             restores,
             backups: each(raw.backups, &mut unread),
             drills: each(raw.drills, &mut unread),
+            copies: each(raw.copies, &mut unread),
             holds: each(raw.holds, &mut unread),
         };
         Self::History {

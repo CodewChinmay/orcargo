@@ -105,7 +105,8 @@ fn everything() -> Value {
                        "certificate": {"address_setting": "APP_URL"}},
             "backup": {"max_age": "26h", "last_backup_command": "./last.sh", "command": "./backup.sh", "schedule": ["02:30"],
                        "list_command": "./list.sh", "restore": ["./restore.sh"],
-                       "drill": {"services": ["db"], "steps": ["./restore.sh"]}},
+                       "drill": {"services": ["db"], "steps": ["./restore.sh"]},
+                       "copy": {"env_file": "copy.env", "folder": "backups"}},
             "version_setting": "IMAGE",
             "confirm": true,
             "update": {"before_migrate": ["a"], "migrate": ["b"], "after_migrate": ["c"]},
@@ -157,7 +158,7 @@ fn the_schema_and_the_types_know_the_same_settings() {
     let schema = schema();
     let mut found = Vec::new();
     objects(&schema, &schema, "", &mut found);
-    assert_eq!(found.len(), 16);
+    assert_eq!(found.len(), 17);
     for (at, node) in found {
         let named: BTreeSet<&str> = node["properties"]
             .as_object()
@@ -280,6 +281,31 @@ fn steps_that_put_a_backup_back_need_a_list_and_a_version() {
         .unwrap()
         .contains("`version_setting` or `env_file` is missing"));
     assert_eq!(problem(list, version), None);
+}
+
+#[test]
+fn copies_take_a_folder_of_backups_and_never_their_own_passphrase() {
+    let problem = |env_file: &str, folder: &str| {
+        let text = format!(
+            "version: 1\nname: shop\nenvironments:\n  dev:\n    compose_file: c\n    backup: {{max_age: 1d, last_backup_command: x, copy: {{env_file: '{env_file}', folder: '{folder}'}}}}\n"
+        );
+        let config = config::parse(&text, "orcargo.yaml".as_ref()).unwrap();
+        let (name, settings) = config.environments().next().unwrap();
+        settings.verify(name).err().map(|error| error.to_string())
+    };
+    for folder in ["", ".", "./", "/"] {
+        assert!(problem("copy.env", folder)
+            .unwrap()
+            .contains("`backup.copy.folder`"));
+    }
+    assert!(problem("", "backups")
+        .unwrap()
+        .contains("`backup.copy.env_file` must"));
+    assert!(problem("backups/copy.env", "backups")
+        .unwrap()
+        .contains("would go into the copies"));
+    assert_eq!(problem("copy.env", "backups"), None);
+    assert_eq!(problem("/etc/copy.env", "/srv/backups"), None);
 }
 
 #[test]

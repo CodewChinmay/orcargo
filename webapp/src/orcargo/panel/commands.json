@@ -588,6 +588,110 @@
     "changes": true,
     "examples": [
       {
+        "about": "Make the repository in the storage, or use the one that is there. Do this once",
+        "run": "copies init -e <environment>"
+      },
+      {
+        "about": "For a catalogue app, in its folder",
+        "run": "copies init --env-file <file>"
+      }
+    ],
+    "group": "manage",
+    "name": "copies init",
+    "options": [
+      {
+        "about": "For a catalogue app: the file with the storage and its keys, which is then kept with the app",
+        "name": "--env-file <file>"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Send the backups now. After that every good backup is sent by itself",
+        "run": "copies send -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "copies send",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": false,
+    "examples": [
+      {
+        "about": "Which copies are in the storage",
+        "run": "copies list -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "copies list",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "The backups of the newest copy",
+        "run": "copies fetch -e <environment>"
+      },
+      {
+        "about": "The backups of the copy you name",
+        "run": "copies fetch <copy> -e <environment>"
+      }
+    ],
+    "group": "release",
+    "name": "copies fetch",
+    "options": [
+      {
+        "about": "The name of the copy, as `orcargo copies list` shows it; otherwise the newest",
+        "name": "<copy>"
+      },
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      }
+    ],
+    "place": "stack"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
         "about": "Put the data back to a backup of the version in use. A backup of the data as it is now comes first",
         "run": "restore <backup> -e <environment>"
       }

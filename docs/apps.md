@@ -106,6 +106,11 @@ them in your own time as well. The password is asked again, and the choice is wr
   rules are those of [a schedule in `orcargo.yaml`](guide/alerts.md#backups-on-a-schedule).
 - Every backup is a full copy. Choose below how many stay, or the disk fills up.
 
+## Copies on another machine
+
+`orcargo copies init --env-file copy.env` in the folder of a catalogue app sends its backups to S3 storage from then on, sealed with a
+passphrase. See [copies of backups in S3](guide/copies.md).
+
 ## Keep only the newest backups
 
 Every backup and every update of a catalogue app writes a full archive of its data into the

@@ -114,6 +114,27 @@
           "description": "The steps that put the backup named by `ORCARGO_BACKUP` back, for `orcargo restore`. Needs `list_command`, `version_setting` and `env_file`.",
           "$ref": "#/definitions/lines"
         },
+        "copy": {
+          "description": "Where the backups are copied to after each good one: S3 storage, sealed with a passphrase. `orcargo copies` works with them.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "env_file",
+            "folder"
+          ],
+          "properties": {
+            "env_file": {
+              "description": "The file with RESTIC_REPOSITORY, RESTIC_PASSWORD, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.",
+              "type": "string",
+              "minLength": 1
+            },
+            "folder": {
+              "description": "The folder that `command` writes into. All of it is copied.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
         "drill": {
           "description": "How `orcargo restore-drill` tries the newest backup in a copy, beside the stack. Needs `list_command`.",
           "type": "object",

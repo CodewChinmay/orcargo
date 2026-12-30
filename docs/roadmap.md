@@ -241,7 +241,10 @@ Two more points of the backup milestone came before the builds; the milestones a
 
 ## 0.16.0: backups on another machine
 
-- [ ] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
+- [x] **7.5** An encrypted copy of the backups in S3 storage, sent by a helper container. `build`
+  *Proof:* with a real S3 server and a key that may not delete, a panel and its app were deleted with everything. The panel came back from
+  its file, and the data of the app from the storage.
+  *Missing:* setting it up on the page, the backup of the panel itself, and a check of what the storage holds by itself.
 
 ## 0.17.0: daily work and trouble
 
