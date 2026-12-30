@@ -418,12 +418,21 @@ struct Summary {
     data_added_packed: u64,
 }
 
-pub(crate) fn hold(stack: &Stack) -> Result<std::fs::File, LockError> {
-    lock::hold(
-        stack,
-        &history::folder(stack).join(LOCK),
-        "a copy of the backups is being sent or fetched now",
-    )
+pub(crate) fn hold(stack: &Stack) -> Result<CopyLock, LockError> {
+    let path = history::folder(stack).join(LOCK);
+    let busy = "a copy of the backups is being sent or fetched now";
+    lock::hold(stack, &path, busy).map(CopyLock)
+}
+
+/// The lock of the copies of a stack, until this is dropped.
+pub(crate) struct CopyLock(std::fs::File);
+
+impl Drop for CopyLock {
+    fn drop(&mut self) {
+        // Closing the file is not enough: a program that another thread starts at this moment has it open too
+        // for an instant, and the lock would seem to be held on.
+        drop(self.0.unlock());
+    }
 }
 
 /// Makes the repository in the storage, or finds the one that is there. `text` is the file for a catalogue app,
@@ -996,6 +1005,19 @@ pub(crate) mod tests {
         let copies = History::read(&stack, host).unwrap().copies;
         let ended: Vec<_> = copies.iter().map(|copy| copy.succeeded).collect();
         assert_eq!(ended, [Some(true), Some(false), Some(false), Some(false)]);
+    }
+
+    #[test]
+    fn a_program_that_is_just_starting_does_not_keep_the_lock() {
+        let world = World::new("lock");
+        let stack = world.stack("./backup.sh", true);
+        let lock = hold(&stack).unwrap();
+        // What a program has for an instant that another thread starts now.
+        let theirs = lock.0.try_clone().unwrap();
+        assert!(sending(&stack, &world.host));
+        drop(lock);
+        assert!(!sending(&stack, &world.host));
+        drop(theirs);
     }
 
     #[test]

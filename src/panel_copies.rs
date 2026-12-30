@@ -370,7 +370,7 @@ impl Given {
 /// A storage that answered and opens, and is not kept yet. Its file goes away with this.
 pub(crate) struct Tried {
     file: PathBuf,
-    _lock: std::fs::File,
+    _lock: copies::CopyLock,
     /// Whether a new repository was made in it.
     pub(crate) new: bool,
 }

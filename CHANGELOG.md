@@ -5,14 +5,34 @@ break something, and says so here.
 
 ## [Unreleased]
 
-- `orcargo panel copies init --env-file <file>` gives the panel one S3 storage. From then on `serve` sends a sealed backup of the panel itself every
-  day, and the good backups of every catalogue app that has no storage of its own. What failed is tried again each hour, and the chat of the
-  panel is told. On a new machine, `orcargo panel copies fetch <folder> --env-file <file>` gets the panel back for `orcargo panel restore`.
-  See [one storage for the whole panel](https://github.com/faridlab/orcargo/blob/main/docs/guide/copies.md#one-storage-for-the-whole-panel).
-- An owner sets up that storage in the page too, under Settings: Orcargo tries it before keeping it, shows when the last copy arrived, and
-  sends one on request. The keys and the passphrase are never shown again. The API has `GET`, `POST` and `DELETE copies`, and `POST copies/send`.
-- Another storage in place of the one before gets its first copies at once, not at the next daily time.
-- A backup of a panel with such a storage opens with this version or newer only.
+## [0.16.0] - 2026-12-30
+
+One S3 storage for the whole panel, set up from the page.
+
+**Before you upgrade:**
+
+- Nothing breaks. No field of `--json` or the API went away, and the database did not change.
+- A backup of a panel that has such a storage opens with 0.16.0 or newer only.
+- Going back to 0.15.0 after an owner set, used or removed the storage on the page: the screen **Activity** does not open there. Nothing is lost,
+  and 0.16.0 shows it again.
+
+**New:**
+
+- An owner gives the panel one S3 storage, under Settings. From then on `serve` sends a sealed backup of the panel itself every day, and the
+  good backups of every catalogue app that has no storage of its own. Orcargo tries the storage before keeping it, shows when the last copy
+  arrived, and sends one on request. The keys and the passphrase are never shown again.
+  See [one storage for the whole panel](https://github.com/faridlab/orcargo/blob/v0.16.0/docs/guide/copies.md#one-storage-for-the-whole-panel).
+- What failed is tried again each hour, and the chat of the panel is told.
+- The same in a terminal: `orcargo panel copies init --env-file <file>`, `send`, `list` and `stop`. On a new machine,
+  `orcargo panel copies fetch <folder> --env-file <file>` gets the panel back for `orcargo panel restore`.
+- The API has `GET`, `POST` and `DELETE copies`, and `POST copies/send`.
+
+**Not in it yet:** `serve` makes no backup of an app for this; set its backup times on its page. Orcargo does not check by itself what the
+storage holds. It was tried with a storage server of our own, not with Amazon S3.
+
+**Better:**
+
+- A catalogue app that gets another storage sends its first copy there at once, not after its next backup.
 - The size of a small copy is told in KB; it said "0 MB" before.
 
 ## [0.15.0] - 2026-12-30
