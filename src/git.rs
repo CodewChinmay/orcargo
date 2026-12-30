@@ -42,7 +42,7 @@ const MAKE_KEY: &str =
     "umask 077; ssh-keygen -q -t ed25519 -N '' -C orcargo -f /secret/key && cat /secret/key.pub /secret/key";
 /// Asks a server for its key, and says the fingerprint after it. One kind is enough, the best that it has.
 const ASK_SERVER: &str = r#"for kind in ed25519 ecdsa rsa; do
-  ssh-keyscan -T 15 -p "$2" -t "$kind" -- "$1" 2> /dev/null | grep -v '^#' | head -n 1 > /secret/found
+  timeout 20 ssh-keyscan -T 15 -p "$2" -t "$kind" -- "$1" 2> /dev/null | grep -v '^#' | head -n 1 > /secret/found
   if [ -s /secret/found ]; then cat /secret/found; exec ssh-keygen -lf /secret/found; fi
 done
 exit 1"#;
@@ -83,9 +83,9 @@ timeout 600 git archive --format=zip FETCH_HEAD | head -c "$ORCARGO_GIT_MOST""#;
 /// Why the code cannot come from there.
 #[derive(Debug, Error)]
 pub enum GitError {
-    /// The address makes no sense, or is not safe.
-    #[error("`{0}` is not an address for `--git`: {1}")]
-    Address(String, &'static str),
+    /// The address makes no sense, or is not safe. It is not repeated, because it can hold a password or a token.
+    #[error("this is not an address of a repository: {0}")]
+    Address(&'static str),
     /// A name of a branch that Git does not allow.
     #[error("`{0}` is not the name of a branch")]
     Branch(String),
@@ -228,19 +228,17 @@ impl TryFrom<String> for Address {
     fn try_from(given: String) -> Result<Self, GitError> {
         const FORM: &str =
             "write it as `https://host/team/app.git`, `git@host:team/app.git` or `ssh://git@host:22/team/app.git`";
-        // The text is not repeated when it may hold a password.
+        const SECRET: &str =
+            "it holds a password or a token; leave that out and give the token by itself (in a terminal: `--token`)";
+        let wrong = GitError::Address;
         if given.split_once("://").is_some_and(|(_, rest)| {
             let server = rest.split('/').next().unwrap_or_default();
             server
                 .rsplit_once('@')
-                .is_some_and(|(who, _)| who.contains(':') || is_token(who))
+                .is_some_and(|(who, _)| who.contains(':'))
         }) {
-            return Err(GitError::Address(
-                "…".to_owned(),
-                "it holds a password or a token; leave that out and give the token by itself (in a terminal: `--token`)",
-            ));
+            return Err(wrong(SECRET));
         }
-        let wrong = |why| GitError::Address(given.clone(), why);
         if given.len() > LONGEST || !given.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(wrong(FORM));
         }
@@ -266,6 +264,9 @@ impl TryFrom<String> for Address {
             let (user, server) = server.split_once('@').ok_or_else(|| wrong(FORM))?;
             (Some(user), server, path, false)
         };
+        if user.is_some_and(is_token) {
+            return Err(wrong(SECRET));
+        }
         let (host, port) = host_and_port(server).ok_or_else(|| wrong(FORM))?;
         if !user.is_none_or(is_name) || path.is_empty() || path.starts_with('-') {
             return Err(wrong(FORM));
@@ -769,6 +770,13 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(!error.contains("topsecret") && error.contains("--token"));
+        for text in [
+            "me:topsecret@git.example.com/app.git",
+            "https://git.example.com/app.git?access_token=topsecret",
+        ] {
+            let error = text.parse::<Address>().unwrap_err().to_string();
+            assert!(!error.contains("topsecret"), "{error}");
+        }
         let long = "a1".repeat(20);
         for token in [
             "ghp_topsecret",
@@ -776,12 +784,17 @@ mod tests {
             "glpat-topsecret",
             &long,
         ] {
-            let given = format!("https://{token}@git.example.com/app.git");
-            let error = given.parse::<Address>().unwrap_err().to_string();
-            assert!(
-                !error.contains(token) && error.contains("--token"),
-                "{error}"
-            );
+            for given in [
+                format!("https://{token}@git.example.com/app.git"),
+                format!("ssh://{token}@git.example.com/app.git"),
+                format!("{token}@git.example.com:app.git"),
+            ] {
+                let error = given.parse::<Address>().unwrap_err().to_string();
+                assert!(
+                    !error.contains(token) && error.contains("--token"),
+                    "{error}"
+                );
+            }
         }
     }
 

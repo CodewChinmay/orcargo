@@ -87,7 +87,7 @@ struct Taken {
 
 pub(super) fn git_refusal(error: &GitError) -> Refusal {
     let status = match error {
-        GitError::Address(..)
+        GitError::Address(_)
         | GitError::Branch(_)
         | GitError::Token
         | GitError::NoToken
