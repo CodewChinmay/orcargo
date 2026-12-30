@@ -67,6 +67,8 @@ const ENTRIES: &[Entry] = &[
     Entry { name: "service remove", group: "manage", place: "panel", changes: true, examples: &[] },
     Entry { name: "setup-link", group: "manage", place: "panel", changes: true, examples: &[] },
     Entry { name: "reset-password", group: "manage", place: "panel", changes: true, examples: &[] },
+    Entry { name: "panel backup", group: "manage", place: "panel", changes: true, examples: &[] },
+    Entry { name: "panel restore", group: "manage", place: "panel", changes: true, examples: &[("panel restore <file>", ""),("panel restore <file> --check", "Only look whether the backup opens and is whole")] },
     Entry { name: "gateway install", group: "names", place: "panel", changes: true, examples: &[] },
     Entry { name: "gateway status", group: "names", place: "panel", changes: false, examples: &[] },
     Entry { name: "gateway add", group: "names", place: "panel", changes: true, examples: &[] },

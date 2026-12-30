@@ -66,6 +66,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo backups` | Lists the backups that are there, with their version and why one cannot be put back | No | |
 | `orcargo restore <name>` | Puts the data back to one of them; the version stays | Yes | |
 | `orcargo restore-drill` | Puts the newest backup back in a copy beside the stack, looks at it and removes the copy | A copy in Docker, removed after | |
+| `orcargo panel backup`, `panel restore` | Puts the data folder of a panel into one sealed file, and brings it back | A new file; the data folder, only where no panel is | |
 | `orcargo watch` | Runs the checks on a schedule and sends an alert when something changes | Sends messages | 3 |
 | `orcargo stacks` | The list of stacks of this machine | The list only | |
 | `orcargo gateway` | Names for stacks, through one Caddy container; see [addresses](addresses.md) | The gateway and its networks | |
@@ -269,6 +270,12 @@ Starting and stopping development stacks stays with `metaphor docker`. A second 
 - **Stored secrets are sealed** with XChaCha20-Poly1305, a new nonce each time, bound to their table, column and row. The key is a
   file in the folder, or comes from `ORCARGO_SECRET` with Argon2id. A sealed known value tells a wrong key before anything is written.
   This protects a copy of the database, not a machine: who can act as the owner of the folder can read the key file.
+- **A backup of the folder is one file, always sealed.** It holds the key next to what the key opens, so it is never written in plain:
+  a passphrase becomes its key with Argon2id, at a higher cost than for signing in, as somebody with the file can guess without limit.
+- **It is one moment of the database,** read in one transaction while others write. It is opened again before it is called made.
+- **A restore writes over nothing** and only where there is no database, which is written last. Sessions and links do not come back:
+  one that was ended after the backup would work again. Accounts and keys do, and the command says so.
+- **The archives of apps are left out,** as they may be very large and are files that any program can copy. The command names them.
 
 ### People
 

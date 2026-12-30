@@ -1058,6 +1058,58 @@
     "changes": true,
     "examples": [
       {
+        "about": "Write the accounts, the list, the key and the files of the apps into one sealed file. The panel may run",
+        "run": "panel backup <folder>"
+      }
+    ],
+    "group": "manage",
+    "name": "panel backup",
+    "options": [
+      {
+        "about": "The folder for the new file, better on another disk",
+        "name": "<folder>"
+      },
+      {
+        "about": "A file with the passphrase in its first line, for a schedule; without it you are asked",
+        "name": "--passphrase-file <file>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Put the panel back from such a file, where no panel is. Nothing is written over",
+        "run": "panel restore <file>"
+      },
+      {
+        "about": "Only look whether the backup opens and is whole",
+        "run": "panel restore <file> --check"
+      }
+    ],
+    "group": "manage",
+    "name": "panel restore",
+    "options": [
+      {
+        "about": "A file that `orcargo panel backup` wrote",
+        "name": "<file>"
+      },
+      {
+        "about": "Only look whether it opens and is whole, and what it holds; nothing is put back",
+        "name": "--check"
+      },
+      {
+        "about": "A file with the passphrase in its first line; without it you are asked",
+        "name": "--passphrase-file <file>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
         "about": "Make the gateway and start it: names such as `shop.localhost` for your stacks. Asks first",
         "run": "gateway install"
       }

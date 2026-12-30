@@ -74,3 +74,4 @@ Who can run these controls Docker on the machine already.
 - Wrong passwords and codes make the next try wait.
 - The page sends what it holds to whoever listens on the port. Through an SSH tunnel, use `-o ExitOnForwardFailure=yes`.
 - Keep the data folder: it holds the accounts, and `secret.key`, without which `serve` does not start.
+  [Back it up](stacks.md#back-up-the-panel) with `orcargo panel backup`.

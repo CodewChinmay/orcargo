@@ -24,6 +24,9 @@ pub(crate) const SALT: usize = 16;
 const MEMORY_KIB: u32 = 19 * 1024;
 const PASSES: u32 = 2;
 const LANES: u32 = 1;
+/// The same for a file that leaves the machine.
+const FILE_MEMORY_KIB: u32 = 64 * 1024;
+const FILE_PASSES: u32 = 3;
 
 /// Why a value cannot be sealed or opened.
 #[derive(Debug, Error)]
@@ -125,8 +128,23 @@ impl Vault {
 
     /// The key that a passphrase and a salt give, with Argon2id.
     pub(crate) fn derive(passphrase: &Secret, salt: &[u8]) -> Result<Self, SealError> {
+        Self::derive_at(MEMORY_KIB, PASSES, passphrase, salt)
+    }
+
+    /// The key of a file that leaves the machine. Whoever finds it can try passphrases for years, so each try
+    /// costs more than for a secret that stays.
+    pub(crate) fn derive_for_file(passphrase: &Secret, salt: &[u8]) -> Result<Self, SealError> {
+        Self::derive_at(FILE_MEMORY_KIB, FILE_PASSES, passphrase, salt)
+    }
+
+    fn derive_at(
+        memory: u32,
+        passes: u32,
+        passphrase: &Secret,
+        salt: &[u8],
+    ) -> Result<Self, SealError> {
         let params =
-            Params::new(MEMORY_KIB, PASSES, LANES, Some(KEY)).map_err(SealError::Passphrase)?;
+            Params::new(memory, passes, LANES, Some(KEY)).map_err(SealError::Passphrase)?;
         let mut key = Zeroizing::new([0; KEY]);
         Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
             .hash_password_into(passphrase.expose(), salt, key.as_mut_slice())

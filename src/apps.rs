@@ -14,6 +14,8 @@ use crate::stacks::{self, Listed};
 use crate::store::{AccessError, Change, Entry, Number, Store, StoreError, VaultError, What};
 use crate::trust::{self, TrustError};
 
+/// How the name of the folder of every app begins, in the data folder.
+pub(crate) const FOLDER_PREFIX: &str = "orcargo-app-";
 const ENVIRONMENT: &str = "default";
 const COMPOSE: &str = "compose.yaml";
 const ENV: &str = ".env";
@@ -160,7 +162,7 @@ pub(crate) fn make_when(
         trust::entry,
     )?;
     let id = data_encoding::HEXLOWER.encode(&crate::secret::random::<16>()?);
-    let folder = root.join(format!("orcargo-app-{id}"));
+    let folder = root.join(format!("{FOLDER_PREFIX}{id}"));
     let folder_text = folder.to_str().ok_or(Error::PathNotText)?;
     let settings = format!(
         "version: 1\nname: '{}'\nenvironments:\n  {ENVIRONMENT}:\n    compose_file: {COMPOSE}\n    env_file: {ENV}\n{}",
