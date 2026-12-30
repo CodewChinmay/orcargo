@@ -7,15 +7,18 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context as _};
 use clap::Subcommand;
+use orcargo::asker::Asker;
 use orcargo::machine::Machine as _;
 use orcargo::panel_backup::{self, Contents};
+use orcargo::panel_copies;
 use orcargo::secret::Secret;
-use orcargo::store;
+use orcargo::store::{self, Store};
 use orcargo::time::utc;
 use orcargo::units::Bytes;
 use rustix::termios::{tcgetattr, tcsetattr, LocalModes, OptionalActions, Termios};
 
 use super::{print, this_machine};
+use crate::copies_command::{failed, listed, prepared, private, told};
 
 #[derive(Subcommand)]
 pub(crate) enum Action {
@@ -38,11 +41,48 @@ pub(crate) enum Action {
         #[arg(long, value_name = "FILE")]
         passphrase_file: Option<PathBuf>,
     },
+    /// S3 storage of the panel: a backup of the panel every day, and the backups of its catalogue apps
+    Copies {
+        #[command(subcommand)]
+        action: Copies,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum Copies {
+    /// Try the storage and keep it. From then on `serve` sends a backup of the panel every day, and the good
+    /// backups of the catalogue apps that have no storage of their own
+    Init {
+        /// The file with the storage and its keys
+        #[arg(long, value_name = "FILE")]
+        env_file: PathBuf,
+    },
+    /// Make a backup of the panel now and send it
+    Send,
+    /// Which backups of the panel are in the storage. Changes nothing
+    List {
+        /// The file with the storage and its keys, where no panel is
+        #[arg(long, value_name = "FILE")]
+        env_file: Option<PathBuf>,
+    },
+    /// Bring a backup of the panel into a folder, for `orcargo panel restore`
+    Fetch {
+        /// The folder for it, which must be there
+        folder: PathBuf,
+        /// The name of the copy, as `orcargo panel copies list` shows it; otherwise the newest
+        copy: Option<String>,
+        /// The file with the storage and its keys, where no panel is
+        #[arg(long, value_name = "FILE")]
+        env_file: Option<PathBuf>,
+    },
+    /// Send no more copies and remove the file with the storage here. The copies stay in the storage
+    Stop,
 }
 
 pub(crate) fn run(action: Action) -> anyhow::Result<ExitCode> {
     let data = store::data_folder_here()?;
     match action {
+        Action::Copies { action } => return copies(action, &data),
         Action::Backup {
             folder,
             passphrase_file,
@@ -103,8 +143,84 @@ pub(crate) fn run(action: Action) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn copies(action: Copies, data: &Path) -> anyhow::Result<ExitCode> {
+    let own = panel_copies::own(data);
+    let machine = this_machine();
+    let here = || match Store::existing(data)? {
+        Some(_) => Ok(()),
+        None => Err(anyhow::Error::from(panel_backup::Error::NoPanel(
+            data.to_owned(),
+        ))),
+    };
+    let given = |file: Option<PathBuf>| -> anyhow::Result<Option<PathBuf>> {
+        let file = file.map(std::path::absolute).transpose()?;
+        file.as_deref().map(private).transpose()?;
+        Ok(file)
+    };
+    match action {
+        Copies::Init { env_file } => {
+            here()?;
+            let file = std::path::absolute(env_file)?;
+            private(&file)?;
+            let new = panel_copies::init(&own, &machine, &file)?;
+            print(&prepared(
+                new,
+                "`orcargo serve` sends the first backup of the panel within a minute.",
+            ))?;
+        }
+        Copies::Send => {
+            here()?;
+            match panel_copies::send(&own, &machine, Asker::at_terminal(&machine)) {
+                Ok(sent) => print(&told(&sent))?,
+                Err(panel_copies::Error::Copy(error)) => return failed(error),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Copies::List { env_file } => {
+            let found = panel_copies::list(&own, &machine, given(env_file)?.as_deref())?;
+            if found.is_empty() {
+                print("No backup of a panel is in the storage yet.\n")?;
+            }
+            print(&listed(&found))?;
+        }
+        Copies::Fetch {
+            folder,
+            copy,
+            env_file,
+        } => {
+            let file = given(env_file)?;
+            let folder = std::path::absolute(folder)?;
+            let (mut broken, copy) = (None, copy.as_deref());
+            let show = &mut |line: &str| {
+                if let Err(error) = print(&format!("  {line}\n")) {
+                    broken.get_or_insert(error);
+                }
+            };
+            match panel_copies::fetch(&own, &machine, file.as_deref(), &folder, copy, show) {
+                Ok(_) => print(
+                    "The backup of the panel is there. Look at it with `orcargo panel restore <file> --check`; its passphrase \
+                     is RESTIC_PASSWORD.\n",
+                )?,
+                Err(error) => return failed(error),
+            }
+            if let Some(error) = broken {
+                return Err(error);
+            }
+        }
+        Copies::Stop => {
+            here()?;
+            print(if panel_copies::stop(&own, &machine)? {
+                "No more copies are sent. Those in the storage stay there.\n"
+            } else {
+                "This panel had no storage for copies.\n"
+            })?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 /// A length for a person; most of these files are smaller than a megabyte.
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     if bytes < 1_000_000 {
         format!("{} KB", bytes.div_ceil(1000))
     } else {

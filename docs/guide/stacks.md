@@ -105,11 +105,14 @@ To make one every night, put the passphrase into a file that only you can read (
 30 3 * * * /usr/local/bin/orcargo panel backup /mnt/safe --passphrase-file /root/panel-passphrase
 ```
 
-Orcargo does not remove older files, and a file on the same disk is lost with the disk: copy it to another machine.
+Orcargo does not remove older files, and a file on the same disk is lost with the disk: copy it to another machine. Or let `serve` make one every
+day and send it to [S3 storage](copies.md#one-storage-for-the-whole-panel).
 
 ## Bring a panel back
 
-First look at the file. This writes nothing:
+With a backup in S3 storage, first get it: `orcargo panel copies fetch . --env-file copy.env`.
+
+Look at the file. This writes nothing:
 
 ```bash
 orcargo panel restore /mnt/safe/panel-1800000000.orcargo --check
@@ -121,7 +124,7 @@ Then, on a machine without a panel:
 2. Run `orcargo panel restore <file>`. With apps made in the panel, the data folder must have the same path as before; Orcargo says
    which one, and you set it with `ORCARGO_DATA`.
 3. Copy the folders with the archives of the apps back to where they were (`cp -Rp` keeps their times), or run `orcargo copies fetch`
-   in the folder of each app that has [copies in S3](copies.md).
+   in the folder of each app that has [copies in S3](copies.md). With a storage for the whole panel, that is every catalogue app.
 4. Start the panel as before, with `ORCARGO_SECRET` when you used it, and start each app on its page.
 5. Put the data of each app back: `orcargo restore <backup>` in its folder, or from its page. See
    [Back to a backup of your choice](updates.md#back-to-a-backup-of-your-choice).

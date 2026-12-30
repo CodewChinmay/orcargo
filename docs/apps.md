@@ -109,7 +109,8 @@ them in your own time as well. The password is asked again, and the choice is wr
 ## Copies on another machine
 
 `orcargo copies init --env-file copy.env` in the folder of a catalogue app sends its backups to S3 storage from then on, sealed with a
-passphrase. See [copies of backups in S3](guide/copies.md).
+passphrase. `orcargo panel copies init --env-file copy.env` does it for all of them and the panel itself. See
+[copies of backups in S3](guide/copies.md).
 
 ## Keep only the newest backups
 

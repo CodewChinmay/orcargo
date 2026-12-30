@@ -371,12 +371,7 @@ impl<'a> Watcher<'a> {
         looks.extend(look.map(|look| (schedule::LABEL.to_owned(), look)));
         self.compare(looks, complete);
         self.memory.looked = self.machine.now();
-        self.drop_untold(&mut log);
-        // Written before sending: a crash in between sends a message twice, never not at all.
-        self.save(&before, &mut log);
-        let before = self.memory.clone();
-        self.send(&mut log);
-        self.save(&before, &mut log);
+        self.tell_all(&before, &mut log);
         if let Some(logs) = &mut self.logs {
             logs.look(self.stack, self.machine, self.chat.as_ref(), &mut log);
         }
@@ -384,6 +379,17 @@ impl<'a> Watcher<'a> {
         if let Some(moment) = due {
             self.back_up(moment, &mut log);
         }
+        log
+    }
+
+    /// Takes one finding as everything there is to see: for the panel itself, which has no containers. Without one
+    /// a problem that was there is over. The answer is what to write in the log.
+    pub(crate) fn look_only_at(&mut self, finding: Option<&Finding>) -> Vec<String> {
+        let before = self.memory.clone();
+        let mut log = Vec::new();
+        let looks = finding.map(|finding| (finding.label.clone(), look_of(finding)));
+        self.compare(looks.into_iter().collect(), true);
+        self.tell_all(&before, &mut log);
         log
     }
 
@@ -647,6 +653,15 @@ impl<'a> Watcher<'a> {
                     .map(|line| format!("nobody is told: {}", line.text)),
             );
         }
+    }
+
+    fn tell_all(&mut self, before: &Memory, log: &mut Vec<String>) {
+        self.drop_untold(log);
+        // Written before sending: a crash in between sends a message twice, never not at all.
+        self.save(before, log);
+        let before = self.memory.clone();
+        self.send(log);
+        self.save(&before, log);
     }
 
     /// Sends what waits. What does not arrive waits for the next look.

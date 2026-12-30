@@ -17,9 +17,10 @@ use crate::lock::{self, LockError};
 use crate::machine::{Machine, RunError};
 use crate::probe::{clean, message_of};
 use crate::report::{Finding, Outcome};
+use crate::secret::Secret;
 use crate::settings::Settings;
 use crate::units::Length;
-use crate::{backup, retention};
+use crate::{backup, panel_copies, retention};
 
 /// restic 0.20.0 for every kind of processor. The digest holds what runs with the key and the backups.
 const IMAGE: &str =
@@ -33,6 +34,11 @@ const SHORTEST: usize = 12;
 const LIMIT: Duration = Duration::from_mins(10);
 /// How long a new backup may wait for its copy before that is a problem.
 const SOON: Duration = Duration::from_mins(15);
+/// How long whoever made a backup may take to begin sending it, before the panel does it.
+const BEGIN: Duration = Duration::from_mins(2);
+/// How long one that failed waits for the next try.
+pub(crate) const AGAIN: Duration = Duration::from_hours(1);
+const LABEL: &str = "backup copy";
 
 /// Without a limit restic asks again for a quarter of an hour when the key is wrong. It is ended without a word
 /// of its own, so that the last line is what the storage answered. The exit code goes to the output, as it says
@@ -40,7 +46,7 @@ const SOON: Duration = Duration::from_mins(15);
 const LOOK: &str =
     "code=0; timeout -s KILL 60 restic --no-cache cat config > /dev/null || code=$?; echo \"$code\"";
 const SEND: &str = r#"exec docker run --rm --init --env-file "$ORCARGO_COPY_ENV" --mount "type=bind,source=$ORCARGO_COPY_FOLDER,target=/copy,readonly" "$ORCARGO_COPY_IMAGE" backup --json --quiet --no-cache --host "$ORCARGO_COPY_HOST" --exclude '/copy/.orcargo-fetch.*' --exclude '/copy/.partial.*' /copy"#;
-const FETCH: &str = r#"exec docker run --rm --init --env-file "$ORCARGO_COPY_ENV" -e ORCARGO_COPY -e ORCARGO_COPY_HOST --mount "type=bind,source=$ORCARGO_COPY_FOLDER,target=/copy" --entrypoint sh "$ORCARGO_COPY_IMAGE" -ec "$ORCARGO_COPY_SCRIPT""#;
+const FETCH: &str = r#"exec docker run --rm --init --user "$ORCARGO_COPY_USER" --env-file "$ORCARGO_COPY_ENV" -e ORCARGO_COPY -e ORCARGO_COPY_HOST --mount "type=bind,source=$ORCARGO_COPY_FOLDER,target=/copy" --entrypoint sh "$ORCARGO_COPY_IMAGE" -ec "$ORCARGO_COPY_SCRIPT""#;
 /// Everything arrives apart and is moved to its place whole, so a broken connection leaves no half backup that
 /// looks like a good one. What is there already stays.
 const BRING: &str = r#"
@@ -71,6 +77,9 @@ pub enum CopyError {
     /// Nobody told Orcargo where the copies go.
     #[error("no storage for copies is set: set `backup.copy` for this environment, or give a catalogue app its file with `orcargo copies init --env-file <file>`")]
     NotSet,
+    /// The panel has no storage.
+    #[error("this panel has no storage for copies: give it one with `orcargo panel copies init --env-file <file>`")]
+    PanelNotSet,
     /// `--env-file` is for catalogue apps.
     #[error("the settings file names the file with the storage in `backup.copy.env_file`; put it there and leave out `--env-file`")]
     NamedInSettings,
@@ -117,16 +126,23 @@ pub enum CopyError {
     History(#[from] HistoryError),
 }
 
-/// Where the copies of a stack come from and go to.
-struct Target {
+/// Where the copies of a stack, or of the panel, come from and go to.
+pub(crate) struct Target {
     /// The file with the storage and its keys, as `docker run --env-file` reads it.
-    env: PathBuf,
+    pub(crate) env: PathBuf,
     /// The folder with the backups.
-    folder: PathBuf,
+    pub(crate) folder: PathBuf,
+    /// The name that every copy carries, so that several stacks can share a repository.
+    pub(crate) host: String,
 }
 
-fn choice_file(stack: &Stack) -> PathBuf {
+pub(crate) fn choice_file(stack: &Stack) -> PathBuf {
     history::folder(stack).join(CHOICE)
+}
+
+/// A stack has a `-` in this name, so the panel can have one without.
+fn host(stack: &Stack) -> String {
+    format!("{}-{}", stack.name, stack.environment)
 }
 
 impl Target {
@@ -141,29 +157,39 @@ impl Target {
             return Some(Self {
                 env: stack.path(&copy.env_file),
                 folder: stack.path(&copy.folder),
+                host: host(stack),
             });
         }
-        let env = choice_file(stack);
-        (backup::stops_app(stack) && machine.exists(&env)).then(|| Self {
+        if !backup::stops_app(stack) {
+            return None;
+        }
+        // An app with a file of its own keeps it; the others use the one of their panel.
+        let own = choice_file(stack);
+        let env = if machine.exists(&own) {
+            own
+        } else {
+            panel_copies::choice_of(stack).filter(|env| machine.exists(env))?
+        };
+        Some(Self {
             env,
             folder: retention::folder(stack),
+            host: host(stack),
         })
     }
 }
 
 /// The storage, ready to be asked.
-struct Storage<'a> {
+pub(crate) struct Storage<'a> {
     machine: &'a dyn Machine,
     env: String,
     folder: PathBuf,
-    /// The name that every copy of this stack carries, so that several stacks can share a repository.
     host: String,
-    /// Only to hide what the file holds.
+    /// What the file holds, to hide it in what is told.
     secrets: Settings,
 }
 
 impl<'a> Storage<'a> {
-    fn new(stack: &Stack, machine: &'a dyn Machine, target: Target) -> Result<Self, CopyError> {
+    pub(crate) fn new(machine: &'a dyn Machine, target: Target) -> Result<Self, CopyError> {
         let wrong = |reason: String| CopyError::Storage {
             path: target.env.clone(),
             reason,
@@ -185,9 +211,15 @@ impl<'a> Storage<'a> {
             machine,
             env,
             folder: target.folder,
-            host: format!("{}-{}", stack.name, stack.environment),
+            host: target.host,
             secrets: Settings::parse(&text),
         })
+    }
+
+    /// The passphrase that opens the copies.
+    pub(crate) fn passphrase(&self) -> Secret {
+        let text = self.secrets.get("RESTIC_PASSWORD").unwrap_or_default();
+        Secret::from(text.as_bytes().to_vec())
     }
 
     /// Runs restic without the folder.
@@ -237,7 +269,7 @@ impl<'a> Storage<'a> {
         Ok(self.machine.step(line, &variables, show)?)
     }
 
-    fn copies(&self) -> Result<Vec<Copy>, CopyError> {
+    pub(crate) fn copies(&self) -> Result<Vec<Copy>, CopyError> {
         self.look()?;
         let args = ["--no-cache", "--json", "snapshots", "--host", &self.host];
         let output = self.ask("restic", &args)?;
@@ -362,7 +394,7 @@ struct Summary {
     data_added_packed: u64,
 }
 
-fn hold(stack: &Stack) -> Result<std::fs::File, LockError> {
+pub(crate) fn hold(stack: &Stack) -> Result<std::fs::File, LockError> {
     lock::hold(
         stack,
         &history::folder(stack).join(LOCK),
@@ -387,31 +419,19 @@ pub fn init(stack: &Stack, machine: &dyn Machine, given: Option<&Path>) -> Resul
         Some(file) => Target {
             env: file.to_owned(),
             folder: retention::folder(stack),
+            host: host(stack),
         },
         None => Target::of(stack, machine).ok_or(CopyError::NotSet)?,
     };
     let _lock = hold(stack)?;
-    let storage = Storage::new(stack, machine, target)?;
-    let new = match storage.look() {
-        Ok(()) => false,
-        Err(CopyError::NoRepository) => {
-            let output = storage.ask("restic", &["--no-cache", "init"])?;
-            if !output.success {
-                let said = message_of(&storage.secrets, &output.stderr);
-                return Err(CopyError::Refused(said));
-            }
-            storage.look()?;
-            true
-        }
-        Err(error) => return Err(error),
-    };
+    let new = Storage::new(machine, target)?.prepare()?;
     if let Some(given) = given {
         keep(machine, given, &choice_file(stack))?;
     }
     Ok(new)
 }
 
-fn keep(machine: &dyn Machine, given: &Path, kept: &Path) -> Result<(), CopyError> {
+pub(crate) fn keep(machine: &dyn Machine, given: &Path, kept: &Path) -> Result<(), CopyError> {
     let wrong = |path: &Path| {
         let path = path.to_owned();
         move |error: std::io::Error| CopyError::Storage {
@@ -434,13 +454,23 @@ fn keep(machine: &dyn Machine, given: &Path, kept: &Path) -> Result<(), CopyErro
 /// Why there is no complete copy.
 pub fn send(stack: &Stack, machine: &dyn Machine, by: Option<Asker>) -> Result<Sent, CopyError> {
     let target = Target::of(stack, machine).ok_or(CopyError::NotSet)?;
+    recorded(stack, machine, by, || Storage::new(machine, target)?.send())
+}
+
+/// Does the work of sending under the lock. The history keeps that it began and how it ended.
+pub(crate) fn recorded<E: From<LockError> + From<HistoryError>>(
+    stack: &Stack,
+    machine: &dyn Machine,
+    by: Option<Asker>,
+    work: impl FnOnce() -> Result<Sent, E>,
+) -> Result<Sent, E> {
     let _lock = hold(stack)?;
     let begun = Event::CopyStarted {
         time: machine.now(),
         by,
     };
     history::write(stack, machine, &begun)?;
-    let result = Storage::new(stack, machine, target).and_then(|storage| storage.send());
+    let result = work();
     let ended = Event::CopyFinished {
         time: machine.now(),
         succeeded: result.is_ok(),
@@ -463,8 +493,56 @@ pub fn after(
     Some(send(stack, machine, by))
 }
 
+/// Whether an app of the panel has a good backup that should have been in a copy by now. One that failed is
+/// tried again after a while.
+#[must_use]
+pub fn behind(stack: &Stack, machine: &dyn Machine) -> bool {
+    if Target::of(stack, machine).is_none() || machine.locked(&history::folder(stack).join(LOCK)) {
+        return false;
+    }
+    History::read(stack, machine).is_ok_and(|history| late(&history, machine.now()))
+}
+
+fn late(history: &History, now: u64) -> bool {
+    let made = history
+        .backups
+        .iter()
+        .filter(|backup| backup.succeeded == Some(true))
+        .filter_map(|backup| backup.finished)
+        .max();
+    let Some(made) = made else { return false };
+    match history.copies.last() {
+        Some(last) if last.succeeded != Some(true) => passed(last.started, now, AGAIN),
+        Some(last) if last.started >= made => false,
+        // Whoever made the backup sends it too, and is left the time to begin.
+        _ => passed(made, now, BEGIN),
+    }
+}
+
+/// Whether so much time went by. A moment "later than now" is of a clock that went back, and holds nothing up.
+pub(crate) fn passed(since: u64, now: u64, time: Duration) -> bool {
+    since > now || now.saturating_sub(since) >= time.as_secs()
+}
+
 impl Storage<'_> {
-    fn send(&self) -> Result<Sent, CopyError> {
+    /// Makes the repository when there is none. The answer is whether a new one was made.
+    pub(crate) fn prepare(&self) -> Result<bool, CopyError> {
+        match self.look() {
+            Ok(()) => Ok(false),
+            Err(CopyError::NoRepository) => {
+                let output = self.ask("restic", &["--no-cache", "init"])?;
+                if !output.success {
+                    let said = message_of(&self.secrets, &output.stderr);
+                    return Err(CopyError::Refused(said));
+                }
+                self.look()?;
+                Ok(true)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn send(&self) -> Result<Sent, CopyError> {
         if !self.machine.exists(&self.folder) {
             return Err(CopyError::NoFolder(self.folder.clone()));
         }
@@ -522,7 +600,7 @@ fn read(line: &str) -> Line {
 /// Why they are not known.
 pub fn list(stack: &Stack, machine: &dyn Machine) -> Result<Vec<Copy>, CopyError> {
     let target = Target::of(stack, machine).ok_or(CopyError::NotSet)?;
-    Storage::new(stack, machine, target)?.copies()
+    Storage::new(machine, target)?.copies()
 }
 
 /// Brings the backups of a copy back into their folder, the newest copy when none is named. What is there
@@ -538,37 +616,50 @@ pub fn fetch(
 ) -> Result<Copy, CopyError> {
     let target = Target::of(stack, machine).ok_or(CopyError::NotSet)?;
     let _lock = hold(stack)?;
-    let storage = Storage::new(stack, machine, target)?;
-    let copies = storage.copies()?;
-    let copy = match wanted {
-        None => copies.into_iter().next(),
-        // Shorter than what is shown could be another one tomorrow.
-        Some(name) => copies
-            .into_iter()
-            .find(|copy| name.len() >= 8 && copy.id.starts_with(name)),
-    };
-    let copy = copy.ok_or_else(|| CopyError::Unknown(wanted.unwrap_or("at all").to_owned()))?;
-    if !machine.exists(&storage.folder) {
-        machine
-            .create_private_folder(&storage.folder)
-            .map_err(|_| CopyError::NoFolder(storage.folder.clone()))?;
-    }
-    let variables = [
-        ("ORCARGO_COPY", copy.id.as_str()),
-        ("ORCARGO_COPY_SCRIPT", BRING),
-    ];
-    let mut said = String::new();
-    let good = storage.step(FETCH, &variables, &mut |line| {
-        if line.starts_with("fetched ") || line.starts_with("kept ") {
-            show(&clean(&storage.secrets, line));
-        } else if !line.trim().is_empty() {
-            line.clone_into(&mut said);
+    // The files belong to whoever they belonged to: the restore script of an app reads them again.
+    Storage::new(machine, target)?.fetch(wanted, "0:0", show)
+}
+
+impl Storage<'_> {
+    /// Brings a copy into the folder. The helper works as `user`, a number and the number of a group.
+    pub(crate) fn fetch(
+        &self,
+        wanted: Option<&str>,
+        user: &str,
+        show: &mut dyn FnMut(&str),
+    ) -> Result<Copy, CopyError> {
+        let copies = self.copies()?;
+        let copy = match wanted {
+            None => copies.into_iter().next(),
+            // Shorter than what is shown could be another one tomorrow.
+            Some(name) => copies
+                .into_iter()
+                .find(|copy| name.len() >= 8 && copy.id.starts_with(name)),
+        };
+        let copy = copy.ok_or_else(|| CopyError::Unknown(wanted.unwrap_or("at all").to_owned()))?;
+        if !self.machine.exists(&self.folder) {
+            self.machine
+                .create_private_folder(&self.folder)
+                .map_err(|_| CopyError::NoFolder(self.folder.clone()))?;
         }
-    })?;
-    if good {
-        Ok(copy)
-    } else {
-        Err(CopyError::Broken(message_of(&storage.secrets, &said)))
+        let variables = [
+            ("ORCARGO_COPY", copy.id.as_str()),
+            ("ORCARGO_COPY_SCRIPT", BRING),
+            ("ORCARGO_COPY_USER", user),
+        ];
+        let mut said = String::new();
+        let good = self.step(FETCH, &variables, &mut |line| {
+            if line.starts_with("fetched ") || line.starts_with("kept ") {
+                show(&clean(&self.secrets, line));
+            } else if !line.trim().is_empty() {
+                line.clone_into(&mut said);
+            }
+        })?;
+        if good {
+            Ok(copy)
+        } else {
+            Err(CopyError::Broken(message_of(&self.secrets, &said)))
+        }
     }
 }
 
@@ -576,16 +667,33 @@ pub fn fetch(
 /// stack where nobody asked for copies.
 #[must_use]
 pub fn finding(stack: &Stack, machine: &dyn Machine) -> Option<Finding> {
-    Target::of(stack, machine)?;
-    let sending = machine.locked(&history::folder(stack).join(LOCK));
+    let target = Target::of(stack, machine)?;
     // A history that cannot be read is told by the last update.
     let history = History::read(stack, machine).ok()?;
+    // Nobody has to do anything for these: the panel sends them.
+    if history.copies.is_empty() && target.env != choice_file(stack) && backup::stops_app(stack) {
+        let detail = "none yet; the panel sends the good backups by itself";
+        return Some(Finding::new(LABEL, Outcome::Ok, detail));
+    }
     let max_age = stack.settings.backup.as_ref()?.max_age;
+    let sending = machine.locked(&history::folder(stack).join(LOCK));
     Some(judge(&history, max_age, sending, machine.now()))
 }
 
+/// How the copies of the panel itself stand by its history.
+pub(crate) fn finding_of_panel(own: &Stack, machine: &dyn Machine, max_age: Length) -> Finding {
+    let Ok(history) = History::read(own, machine) else {
+        return Finding::new(LABEL, Outcome::Unknown, "the history cannot be read");
+    };
+    if history.copies.is_empty() {
+        let detail = "none yet; `orcargo serve` sends the first within a minute";
+        return Finding::new(LABEL, Outcome::Ok, detail);
+    }
+    let sending = machine.locked(&history::folder(own).join(LOCK));
+    judge(&history, max_age, sending, machine.now())
+}
+
 fn judge(history: &History, max_age: Length, sending: bool, now: u64) -> Finding {
-    const LABEL: &str = "backup copy";
     let age = |time: u64| Length(Duration::from_secs(now.saturating_sub(time)));
     let good = history
         .copies
@@ -644,7 +752,7 @@ fn judge(history: &History, max_age: Length, sending: bool, now: u64) -> Finding
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::{Cell, RefCell};
     use std::io;
     use std::os::unix::fs::PermissionsExt as _;
@@ -655,19 +763,32 @@ mod tests {
     use crate::config;
     use crate::machine::{Local, Output};
 
-    const STORAGE: &str = "# where the copies go\nRESTIC_REPOSITORY=s3:https://s3.example.com/copies/shop\nRESTIC_PASSWORD=words of a passphrase\nAWS_ACCESS_KEY_ID=server\nAWS_SECRET_ACCESS_KEY=serversecret\n";
+    pub(crate) const STORAGE: &str = "# where the copies go\nRESTIC_REPOSITORY=s3:https://s3.example.com/copies/shop\nRESTIC_PASSWORD=words of a passphrase\nAWS_ACCESS_KEY_ID=server\nAWS_SECRET_ACCESS_KEY=serversecret\n";
     const SUMMARY: &str = r#"{"message_type":"summary","total_files_processed":2,"total_bytes_processed":3000,"data_added_packed":1000,"snapshot_id":"6ce3fcebc789623d"}"#;
     const TWO: &str = r#"[{"id":"aaaaaaaaaaaa","time":"2026-12-29T10:29:58.7Z"},{"id":"bbbbbbbbbbbb","time":"2026-12-30T10:29:58.7Z","summary":{"total_files_processed":2,"total_bytes_processed":3000}}]"#;
 
     /// The files of this machine, with a pretend Docker.
-    struct Host {
+    pub(crate) struct Host {
         files: Local,
         /// What the look at the storage answers, one after another; the last one stays.
-        looks: RefCell<Vec<&'static str>>,
-        lines: RefCell<Vec<&'static str>>,
-        good: Cell<bool>,
-        ran: RefCell<Vec<String>>,
-        clock: Cell<u64>,
+        pub(crate) looks: RefCell<Vec<&'static str>>,
+        pub(crate) lines: RefCell<Vec<&'static str>>,
+        pub(crate) good: Cell<bool>,
+        pub(crate) ran: RefCell<Vec<String>>,
+        pub(crate) clock: Cell<u64>,
+    }
+
+    impl Host {
+        pub(crate) fn new(folder: PathBuf) -> Self {
+            Self {
+                files: Local::new(folder),
+                looks: RefCell::new(vec!["0"]),
+                lines: RefCell::new(vec![SUMMARY]),
+                good: Cell::new(true),
+                ran: RefCell::default(),
+                clock: Cell::new(100),
+            }
+        }
     }
 
     impl Machine for Host {
@@ -702,7 +823,13 @@ mod tests {
             variables: &[(&str, &str)],
             show: &mut dyn FnMut(&str),
         ) -> Result<bool, RunError> {
-            self.ran.borrow_mut().push(format!("{line} {variables:?}"));
+            let folder = variables
+                .iter()
+                .find(|(name, _)| *name == "ORCARGO_COPY_FOLDER");
+            let held = folder.map(|(_, folder)| self.files.list(Path::new(folder)));
+            self.ran
+                .borrow_mut()
+                .push(format!("{line} {variables:?} {held:?}"));
             for line in self.lines.borrow().iter() {
                 show(line);
             }
@@ -758,14 +885,7 @@ mod tests {
             let folder =
                 std::env::temp_dir().join(format!("orcargo-copies-{}-{name}", std::process::id()));
             std::fs::create_dir_all(folder.join("backups")).unwrap();
-            let host = Host {
-                files: Local::new(folder.clone()),
-                looks: RefCell::new(vec!["0"]),
-                lines: RefCell::new(vec![SUMMARY]),
-                good: Cell::new(true),
-                ran: RefCell::default(),
-                clock: Cell::new(100),
-            };
+            let host = Host::new(folder.clone());
             Self { folder, host }
         }
 
@@ -877,6 +997,66 @@ mod tests {
             init(&other, host, Some(&given)),
             Err(CopyError::NotSet)
         ));
+    }
+
+    /// What happened to an app, by its history.
+    fn events(stack: &Stack, host: &Host, lines: &[(&str, u64, bool)]) {
+        std::fs::create_dir_all(history::folder(stack)).unwrap();
+        for (event, time, good) in lines {
+            let line = format!(
+                "{{\"event\":\"{event}\",\"time\":{time},\"succeeded\":{good},\"by\":null}}\n"
+            );
+            host.append(&history::folder(stack).join("history.jsonl"), &line)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn an_app_without_a_storage_uses_the_one_of_its_panel_and_is_sent_when_it_is_behind() {
+        let world = World::new("panel");
+        let mut stack = world.stack(BACKUP, false);
+        stack.folder = world.folder.join("orcargo-app-0123");
+        std::fs::create_dir_all(stack.folder.join("backups")).unwrap();
+        let host = &world.host;
+        assert!(finding(&stack, host).is_none() && !behind(&stack, host));
+        let of_panel = world.folder.join(panel_copies::STORAGE);
+        std::fs::create_dir_all(of_panel.parent().unwrap()).unwrap();
+        std::fs::write(&of_panel, STORAGE).unwrap();
+        // Nobody has to do anything, so it is no problem.
+        assert_eq!(finding(&stack, host).unwrap().outcome, Outcome::Ok);
+        assert!(!behind(&stack, host), "there is no backup to send");
+
+        events(
+            &stack,
+            host,
+            &[
+                ("backup_started", 1000, true),
+                ("backup_finished", 1010, true),
+            ],
+        );
+        host.clock.set(1020);
+        assert!(!behind(&stack, host), "whoever made it may still begin");
+        host.clock.set(1200);
+        assert!(behind(&stack, host));
+        host.good.set(false);
+        send(&stack, host, None).unwrap_err();
+        assert!(!behind(&stack, host), "it was tried just now");
+        host.clock.set(1200 + 3700);
+        assert!(behind(&stack, host));
+        host.good.set(true);
+        send(&stack, host, None).unwrap();
+        host.clock.set(90_000);
+        assert!(!behind(&stack, host), "nothing is new since");
+        let ran = host.ran.borrow().join("\n");
+        assert!(ran.contains(of_panel.to_str().unwrap()), "{ran}");
+
+        // Its own storage comes first, and a stack that no panel made never takes this one.
+        let own = choice_file(&stack);
+        std::fs::write(&own, STORAGE).unwrap();
+        assert_eq!(Target::of(&stack, host).unwrap().env, own);
+        std::fs::remove_file(&own).unwrap();
+        let other = world.stack(BACKUP, false);
+        assert!(Target::of(&other, host).is_none());
     }
 
     #[test]

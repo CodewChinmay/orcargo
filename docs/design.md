@@ -68,6 +68,7 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo copies` | Sends the backups to S3 storage after each good one, lists the copies and fetches them | Adds copies in the storage; `fetch` adds files to the backup folder | |
 | `orcargo restore-drill` | Puts the newest backup back in a copy beside the stack, looks at it and removes the copy | A copy in Docker, removed after | |
 | `orcargo panel backup`, `panel restore` | Puts the data folder of a panel into one sealed file, and brings it back | A new file; the data folder, only where no panel is | |
+| `orcargo panel copies` | Gives the panel its storage; `serve` then sends a backup of the panel every day, and the backups of the catalogue apps | Adds copies in the storage; keeps the file with the storage in the data folder | |
 | `orcargo watch` | Runs the checks on a schedule and sends an alert when something changes | Sends messages | 3 |
 | `orcargo stacks` | The list of stacks of this machine | The list only | |
 | `orcargo gateway` | Names for stacks, through one Caddy container; see [addresses](addresses.md) | The gateway and its networks | |
@@ -238,6 +239,12 @@ over the live data:
 - **A repository is made only by `init`,** never by sending, or a mistake in the address would quietly begin an empty one.
 - **What is fetched arrives apart** and is moved to its place whole. What is there already stays.
 - **The image is fixed by its digest,** because it gets the key, the passphrase and every backup.
+- **A panel has one storage,** and `serve` sends a backup of the panel there once a day. A catalogue app without a storage of its own uses it
+  too. One that failed is tried again each hour, and a problem goes to the chat of the panel.
+- **One passphrase opens everything there.** The backup of the panel is sealed with the passphrase of the storage, so a person has one to keep.
+  It is written into the data folder just before it is sent, and removed after.
+- **The storage is a private file and not a row in the database:** Docker reads it as a file, and `orcargo copies` in a terminal, which opens
+  no secrets of the panel, needs it too. A backup of the panel takes it along, so a panel that is brought back sends again.
 
 ## On a laptop
 

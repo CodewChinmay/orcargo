@@ -36,6 +36,7 @@ pub mod machine;
 pub mod manifest;
 pub mod panel;
 pub mod panel_backup;
+pub mod panel_copies;
 pub mod people;
 pub mod preview;
 pub mod probe;
