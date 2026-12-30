@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use thiserror::Error;
 
-use crate::apps::{self, Draft, Name};
+use crate::apps::{self, Name};
 use crate::asker::Asker;
+use crate::code_app::{Entries, NAME};
 use crate::config::Stack;
 use crate::git::{self, GitError};
 use crate::history::{self, Attempt, History};
@@ -34,16 +35,8 @@ const BUILDER: &str = "orcargo-build";
 /// `BuildKit` 0.33.1 for every kind of processor.
 const IMAGE: &str =
     "moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea";
-/// The settings of the app's env file with the name of its image and the version that runs.
-const NAME: &str = "APP_IMAGE";
-const VERSION: &str = "APP_VERSION";
 /// How the names of the images start that are built here. No other image is ever written over.
 const OURS: &str = "orcargo-code/";
-const START: &str = "docker compose up -d app";
-/// Shown in every update, before anything changes.
-const NO_BACKUP: &str = "echo 'Orcargo makes no backup of this app: it does not know where the app keeps its data. Going back starts the earlier version on the data as it is then.'";
-/// Stops an update to a version that was never built here, while the one before still runs.
-const THERE: &str = "docker image inspect \"$(docker compose config --images app)\" > /dev/null";
 
 const QUICK: Duration = Duration::from_secs(30);
 /// Getting the image of `BuildKit` can take long.
@@ -119,26 +112,12 @@ pub enum BuildError {
     /// A step was killed.
     #[error("the build failed: a step was killed, most likely because it needed more than {0} of memory. Give it more with --memory, or make the step smaller")]
     OutOfMemory(Bytes),
+    /// The data folder would hide the code.
+    #[error("version {0} is built and cannot be used: {1}. Name another folder with `orcargo build --data`")]
+    Data(Version, String),
     /// The Dockerfile did not work.
     #[error("the build failed; what is above says at which step")]
     Failed,
-}
-
-/// The files of an app whose image is built here.
-fn draft(image: &str, version: &Version) -> Draft {
-    Draft {
-        // An image that is not here was never sent anywhere, so asking a registry for it would only find another one.
-        compose: format!(
-            "services:\n  app:\n    image: \"${{{NAME}:?}}:${{{VERSION}:?}}\"\n    pull_policy: never\n    restart: unless-stopped\n    env_file: .env\n"
-        ),
-        env: format!("{NAME}={image}\n{VERSION}={version}\n"),
-        settings: format!(
-            "    version_setting: {VERSION}\n    install: {}\n    update:\n      before_migrate: {}\n      after_migrate: {}\n",
-            serde_json::json!([START]),
-            serde_json::json!([NO_BACKUP, THERE]),
-            serde_json::json!([START]),
-        ),
-    }
 }
 
 /// A name for the images of a new app, which no other app has.
@@ -151,16 +130,21 @@ fn new_image() -> Result<String, SealError> {
 ///
 /// # Errors
 /// When its files cannot be written, or the panel cannot keep it.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is said by the one who asks for the app"
+)]
 pub fn make(
     store: &mut Store,
     machine: &dyn Machine,
     name: Name,
     version: &Version,
+    entries: &Entries,
     by: Option<&Asker>,
     now: Moment,
     allowed: impl FnOnce(&Change<'_>) -> Result<(), AccessError>,
 ) -> Result<Listed, apps::Error> {
-    let draft = draft(&new_image()?, version);
+    let draft = entries.draft(&new_image()?, version);
     apps::make_when(store, machine, name, draft.definition(), by, now, allowed)
 }
 
@@ -502,7 +486,13 @@ pub fn run(
     let result = build(machine, &work.0, &image, memory, person);
     // Nothing privileged stays up between two builds. It starts again by itself, also when this did not work.
     drop(machine.run("docker", &["buildx", "stop", BUILDER], QUICK));
-    result
+    result?;
+    // Files that somebody changed by hand are theirs to get right.
+    let data = update::entries(stack, machine)
+        .ok()
+        .and_then(|said| said.data);
+    data.map_or(Ok(()), |data| data.is_not_the_code_of(machine, &image))
+        .map_err(|why| BuildError::Data(version.clone(), why))
 }
 
 fn build(
@@ -688,7 +678,7 @@ mod tests {
             std::fs::create_dir_all(path.join("code")).unwrap();
             std::fs::create_dir_all(path.join("app")).unwrap();
             std::fs::write(path.join("code/Dockerfile"), "FROM scratch").unwrap();
-            let draft = draft("orcargo-code/abc", &version("1"));
+            let draft = Entries::default().draft("orcargo-code/abc", &version("1"));
             let settings = format!(
                 "version: 1\nname: 'blog'\nenvironments:\n  default:\n    compose_file: compose.yaml\n    env_file: .env\n{}",
                 draft.settings

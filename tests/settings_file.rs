@@ -110,7 +110,7 @@ fn everything() -> Value {
             "version_setting": "IMAGE",
             "confirm": true,
             "update": {"before_migrate": ["a"], "migrate": ["b"], "after_migrate": ["c"]},
-            "rollback": {"restore_database": ["d"], "start": ["e"]},
+            "rollback": {"restore_database": ["d"], "start": ["e"], "automatic": true},
             "watch": {"every": "1m", "telegram": {"token_setting": "T", "chat_setting": "C"},
                       "logs": {"services": ["app"], "include_excerpt": false,
                                "webhook": {"url_setting": "WEBHOOK_URL", "token_setting": "WEBHOOK_TOKEN"}}},

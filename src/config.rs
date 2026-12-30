@@ -502,6 +502,10 @@ pub struct RollbackConfig {
     /// Start the old version. Without it, `docker compose up -d` does.
     #[serde(default)]
     pub start: Vec<String>,
+    /// Go back without asking when an update fails after the database could change: with `restore_database`, and
+    /// without such steps on the data as it is then.
+    #[serde(default)]
+    pub automatic: bool,
 }
 
 /// What `check` looks at besides the basics.

@@ -83,6 +83,18 @@ describe("the stages of a change", () => {
     expect(states(stages)).toEqual(["failed", "waiting", "waiting", "waiting"]);
   });
 
+  it("shows a way back after the migration as the same stage", () => {
+    const lines = [
+      ...UPDATE.slice(0, 6),
+      "\nIt broke\n\nIt goes back by itself. Starting 2.4.1 again.",
+      "\n> ./restore.sh",
+      "\nWaiting until 2.4.1 is healthy, at most 2m.",
+    ];
+    const stages = stagesOf(running, lines, 0);
+    expect(states(stages)).toEqual(["done", "failed", "waiting", "waiting", "current"]);
+    expect(stages?.[1]?.detail).toBe("docker compose pull");
+  });
+
   it("shows the old version starting again as a stage of its own", () => {
     const lines = [
       ...UPDATE.slice(0, 6),

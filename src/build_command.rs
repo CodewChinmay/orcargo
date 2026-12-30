@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use anyhow::{bail, Context as _};
 use clap::Args;
 use orcargo::apps::Name;
+use orcargo::code_app::{Entries, EntryError};
 use orcargo::config::Stack;
 use orcargo::git::{self, Access, Address, Branch, Key, Source};
 use orcargo::machine::{Local, Machine as _};
@@ -39,6 +40,16 @@ struct Code {
     /// The most memory the build may use, such as 2GB; half of the machine when it is not given
     #[arg(long, value_name = "SIZE")]
     memory: Option<Bytes>,
+    /// The folder in the container where the app keeps its data, such as `/data`: a volume that stays, with a backup
+    /// before every new version
+    #[arg(long, value_name = "FOLDER")]
+    data: Option<String>,
+    /// A command that runs in the new version before it starts, such as `./migrate`; `''` for none
+    #[arg(long, value_name = "COMMAND")]
+    before: Option<String>,
+    /// The page that answers while the app works, as its port and path, such as `3000/health`; `''` for none
+    #[arg(long, value_name = "PORT/PATH")]
+    health: Option<String>,
 }
 
 /// What a person agreed to before anything of an app changes.
@@ -75,6 +86,7 @@ impl Create {
         if agreed.is_none() {
             source::check(self.code.folder())?;
         }
+        let entries = self.code.entries(Entries::default())?;
         let version = version(&machine)?;
         let mut terminal = Terminal::new(true, &machine);
         let mut store = Store::create(&data)?;
@@ -85,6 +97,7 @@ impl Create {
             &machine,
             name,
             &version,
+            &entries,
             by.as_ref(),
             now,
             |_| Ok(()),
@@ -106,10 +119,15 @@ impl Build {
         let data = store::data_folder_here()?;
         let machine = Local::new(".".into());
         let store = Store::existing(&data)?.ok_or_else(|| ListError::Unknown(self.app.clone()))?;
-        let app = stacks::find(&store, &self.app)?;
+        let mut app = stacks::find(&store, &self.app)?;
         drop(store);
         let agreed = self.code.agree(&machine, app.stack.as_ref())?;
         let mut terminal = Terminal::new(true, &machine);
+        if let Some(stack) = &app.stack {
+            if let Some(stack) = self.code.tell(stack, &mut terminal)? {
+                app.stack = Some(stack);
+            }
+        }
         self.code
             .build(&data, &app, &version(&machine)?, agreed, &mut terminal)
     }
@@ -120,6 +138,47 @@ fn version(machine: &Local) -> anyhow::Result<Version> {
 }
 
 impl Code {
+    /// What the app says about itself after this command: an answer that is not given stays.
+    fn entries(&self, now: Entries) -> Result<Entries, EntryError> {
+        fn given<T: TryFrom<String, Error = EntryError>>(
+            text: Option<&String>,
+            now: Option<T>,
+        ) -> Result<Option<T>, EntryError> {
+            match text {
+                None => Ok(now),
+                Some(text) if text.is_empty() => Ok(None),
+                Some(text) => text.clone().try_into().map(Some),
+            }
+        }
+        Ok(Entries {
+            // An empty folder is a mistake, as in a script whose variable is not set.
+            data: match &self.data {
+                Some(folder) => Some(folder.clone().try_into()?),
+                None => now.data,
+            },
+            before: given(self.before.as_ref(), now.before)?,
+            health: given(self.health.as_ref(), now.health)?,
+        })
+    }
+
+    /// Keeps what this command says about the app. Answers with its new settings when something changed.
+    fn tell(&self, stack: &Stack, terminal: &mut Terminal) -> anyhow::Result<Option<Stack>> {
+        if self.data.is_none() && self.before.is_none() && self.health.is_none() {
+            return Ok(None);
+        }
+        let machine = Local::new(stack.folder.clone());
+        if !build::is_from_code(stack, &machine)? {
+            return Err(build::BuildError::NotCode(stack.name.clone()).into());
+        }
+        let _lock = lock::change(stack)?;
+        let entries = self.entries(update::entries(stack, &machine)?)?;
+        let changed = update::set_entries(stack, &machine, terminal, &entries)?;
+        if changed.is_some() {
+            terminal.show("The app keeps these answers from now on.");
+        }
+        Ok(changed)
+    }
+
     fn folder(&self) -> &Path {
         self.folder.as_deref().unwrap_or_else(|| Path::new("."))
     }

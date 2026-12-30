@@ -59,7 +59,44 @@ It is removed after the build. A name in it such as `../file` is refused.
 
 In a terminal, `orcargo build` changes nothing that runs. It names the version, such as `20261230-143012` (the moment it was asked for, in UTC), and the
 `orcargo update` command that starts it. **Update** on the page takes the same version. Going back starts an earlier one, without a build.
-As for an app from an image, no backup is made: Orcargo does not know where your app keeps its data.
+
+**Say where the app keeps its data,** or Orcargo makes no backup of it, and what it keeps inside its container is gone with every new version.
+Three answers make a new version safe. Give them in a terminal on the machine of the panel, with `create` or with any `build`:
+
+```sh
+orcargo create blog . --data /data --before './migrate' --health 3000/health
+```
+
+| | |
+|---|---|
+| `--data <folder>` | The folder in the container that holds the data, and only data. It becomes a volume that stays, with a backup before every new version |
+| `--before <command>` | Runs in the new version before it starts, with the data and the variables of the app; for a migration. The image needs `sh` for it |
+| `--health <port/path>` | A page that answers with a success code while the app works. Orcargo asks for it from a small container in the app's network |
+
+Orcargo keeps the answers. `orcargo build` changes the ones you name again; `--before ''` and `--health ''` take one away.
+
+**When a new version fails,** the version before runs again by itself:
+
+| It fails | What happens |
+|---|---|
+| In the build | Nothing of the app changed; it runs on |
+| In the backup | The version before starts again on its data |
+| In the command before the start | The data goes back to the backup made just before, and the version before starts again |
+| It ends, or its health page does not answer within two minutes | The same. What the new version wrote until then is lost |
+
+Without a data folder the version before starts again too, and no data is put back. That also holds for a database elsewhere that your command
+changes: Orcargo has no backup of that. When going back fails too, Orcargo stops and shows what you can do.
+
+- **A data folder that you name later** is moved at once: the app stops, what it has there goes from its container into the volume, a
+  first backup is made, and it starts again. When that fails, the app is as it was before.
+- **The folder of the code cannot hold the data.** A volume there would keep the code of the first version, so Orcargo refuses the `WORKDIR` of
+  the image and the folders above it. When your app does not run as root, make the data folder in the `Dockerfile` with the right owner.
+- **A health page that only the new version has** is asked of the version that runs now as well, so its status is bad until the update. After a failure Orcargo takes
+  the version before back when it runs, and says that its health was not verified.
+- Do not write a secret in the command: it stands in the settings file and in the history. Give it to the app as a variable.
+- With a data folder the app has what a catalogue app has: [backups](#put-the-data-back) by hand and at fixed times, copies in S3, a
+  number of archives to keep, and a last backup when it is removed. A restore drill works for catalogue apps only.
+- An `orcargo.yaml` or `compose.yaml` of the app that you changed by hand is yours: Orcargo does not write these answers into it any more, and says so.
 
 **From a Git server,** an owner uses **New app from code** in the browser and chooses **A Git server**. An app that gets a new key waits for you:
 add the key that its page shows to the repository, then use **Build the newest commit** there, as for every later version. **Change the Git server**
@@ -254,7 +291,7 @@ command, such as one from the catalogue, the background job must verify a final 
 removes the containers. A failed backup ends the job and leaves the containers in place, and
 nothing in the request can skip that backup.
 
-An app made from an image has no backup command, so Orcargo has no backup of it and cannot make
+An app made from an image, or from code without a data folder, has no backup command, so Orcargo has no backup of it and cannot make
 one. The page says so, and removes it only after you tick **I know that there is no backup** and
 type its name. What is stored only inside its containers is lost then. The change is listed as
 **Remove app without a backup**, with who asked.

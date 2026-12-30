@@ -38,7 +38,7 @@ What happens after a failure depends on where it is:
 |---|---|---|
 | In the check | Unchanged | Nothing was changed |
 | Before the migration | Unchanged | Starts the old version again by itself |
-| From the migration on | May be changed | Changes nothing more, and shows your choices |
+| From the migration on | May be changed | Changes nothing more, and shows your choices, unless you [let it go back](#going-back-by-itself) |
 
 **Ctrl-C stops a change in order.** It counts as a failure at that place, so the table above holds for it too: the old version starts again,
 or you get the choices. Wait for that; a third Ctrl-C ends Orcargo at once, and then only the history says that a change was interrupted.
@@ -67,6 +67,20 @@ What your steps must get right:
 - **A restore must also remove what the new version added.** For PostgreSQL that means a fresh database, not
   `pg_restore --clean` over the old one.
 - **Set `backup` as well.** Then Orcargo refuses to migrate when no backup was made.
+
+### Going back by itself
+
+With `rollback.automatic: true` Orcargo does not wait for your choice after a failure from the migration on: it runs the `restore_database` steps, starts
+the version before, and waits until that is healthy. What the new version wrote until then is lost, without a question. The history holds both:
+the update that failed, and the way back.
+
+- Without `restore_database` steps the version before starts on the data as it is then. Set it that way only when that version can work with it.
+- After an attempt that ended badly, or was interrupted, the next one does not go back by itself: people may have used the stack in between, and the
+  backup is from before that. You get the choices.
+- When going back fails too, Orcargo stops there and shows what you can do.
+- A version before that runs, and only fails its health address or command, is taken after half a minute, as "not verified".
+
+An app that Orcargo [builds from code](../apps.md#start-from-code-in-a-folder) works this way. For your own stack it is off.
 
 ## Back to a backup of your choice
 

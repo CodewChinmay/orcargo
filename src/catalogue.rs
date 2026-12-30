@@ -50,7 +50,7 @@ docker compose run --rm -T --no-deps snapshot sh -ec 'find /data -mindepth 1 -ma
 "#;
 
 /// The archive that the update made, for `rollback --database restore`.
-fn restore_of_update() -> String {
+pub(crate) fn restore_of_update() -> String {
     format!("set -eu\narchive=\"backups/update-${{ORCARGO_UPDATE:?}}.tar\"{RESTORE}")
 }
 

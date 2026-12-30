@@ -440,6 +440,18 @@
       {
         "about": "The most memory the build may use, such as 2GB; half of the machine when it is not given",
         "name": "--memory <size>"
+      },
+      {
+        "about": "The folder in the container where the app keeps its data, such as `/data`: a volume that stays, with a backup before every new version",
+        "name": "--data <folder>"
+      },
+      {
+        "about": "A command that runs in the new version before it starts, such as `./migrate`; `''` for none",
+        "name": "--before <command>"
+      },
+      {
+        "about": "The page that answers while the app works, as its port and path, such as `3000/health`; `''` for none",
+        "name": "--health <port/path>"
       }
     ],
     "place": "panel"
@@ -482,6 +494,18 @@
       {
         "about": "The most memory the build may use, such as 2GB; half of the machine when it is not given",
         "name": "--memory <size>"
+      },
+      {
+        "about": "The folder in the container where the app keeps its data, such as `/data`: a volume that stays, with a backup before every new version",
+        "name": "--data <folder>"
+      },
+      {
+        "about": "A command that runs in the new version before it starts, such as `./migrate`; `''` for none",
+        "name": "--before <command>"
+      },
+      {
+        "about": "The page that answers while the app works, as its port and path, such as `3000/health`; `''` for none",
+        "name": "--health <port/path>"
       }
     ],
     "place": "panel"

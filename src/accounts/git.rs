@@ -9,6 +9,7 @@ use super::Accounts;
 use crate::act;
 use crate::apps;
 use crate::build;
+use crate::code_app::Entries;
 use crate::config::Stack;
 use crate::git::{self, Access, Address, Branch, GitError, Source};
 use crate::http::Endpoint;
@@ -156,6 +157,7 @@ impl Accounts {
                             &machine,
                             name,
                             &version,
+                            &Entries::default(),
                             Some(actor),
                             now,
                             |change| change.may_create_app(by, now),
