@@ -16,6 +16,10 @@ break something, and says so here.
 
 - After an update of an app from code that ended well, Orcargo removes the images it built for older versions. The version in use and the five before it stay.
 
+**Fixed:**
+
+- Looking whether a change runs could make it seem, for an instant, that one does.
+
 ## [0.17.0] - 2026-12-31
 
 Your own code: Orcargo builds it, starts it, and goes back by itself when a new version fails.
