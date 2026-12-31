@@ -17,6 +17,7 @@ export function EarlierVersions({
   stack,
   changed,
   mayRestore,
+  running,
   held,
   onOrder,
 }: {
@@ -25,6 +26,8 @@ export function EarlierVersions({
   /** Another value after a change of the app ended: another version may be in use. */
   changed: unknown;
   mayRestore: boolean;
+  /** A change is under way. It is not settled yet, and that is no problem to tell about. */
+  running: boolean;
   /** Nothing can be started now. */
   held: boolean;
   onOrder: (order: Order) => Promise<void>;
@@ -61,7 +64,7 @@ export function EarlierVersions({
             use.
           </p>
         )}
-        {list.blocked ? (
+        {list.blocked && !running ? (
           <Callout tone="warn" title="Nobody can go back now" role="status">
             <Sentence>{list.blocked}</Sentence>
           </Callout>

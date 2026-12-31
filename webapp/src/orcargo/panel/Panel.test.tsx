@@ -2610,6 +2610,16 @@ describe("going back to an earlier version", () => {
     expect(await screen.findByText("Nobody can go back now")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Go back to version/ })).toBeNull();
     cleanup();
+    // A change that still runs is not settled either, and nothing is wrong with that.
+    server["GET stacks/3/jobs"] = [
+      { id: 9, title: "Go back", started: 1, finished: null, running: true, problem: null },
+    ];
+    await signedIn("owner", "#/stacks/3");
+    await screen.findByText("Earlier versions");
+    await screen.findByText(/A change is running/);
+    expect(screen.queryByText("Nobody can go back now")).toBeNull();
+    server["GET stacks/3/jobs"] = [];
+    cleanup();
     await signedIn("viewer", "#/stacks/3");
     await screen.findByText("shop-app-1");
     expect(screen.queryByText("Earlier versions")).toBeNull();

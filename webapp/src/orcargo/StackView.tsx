@@ -428,6 +428,7 @@ export function StackView({
               history.seen.value.last_restore?.finished,
             ].join()}
             mayRestore={mayRestore}
+            running={running}
             held={held}
             onOrder={orderHere}
           />
@@ -451,6 +452,7 @@ export function StackView({
               history.seen.value.last_restore?.finished,
             ].join()}
             mayRestore={mayRestore}
+            running={running}
             held={held}
             onOrder={orderHere}
           />
