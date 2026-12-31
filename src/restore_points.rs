@@ -290,6 +290,11 @@ fn blocked(stack: &Stack, history: &History) -> Option<String> {
                 .to_owned(),
         );
     }
+    unsettled(history)
+}
+
+/// Why the version and the data cannot be chosen now: the last change of the version is not settled.
+pub(crate) fn unsettled(history: &History) -> Option<String> {
     let open = history.attempts.last().filter(|last| !last.settled())?;
     Some(format!(
         "the last change of the version is not settled: {}. Finish it first, or go back with `orcargo rollback`",

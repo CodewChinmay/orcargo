@@ -613,8 +613,15 @@ impl Machine for Local {
     }
 
     fn locked(&self, path: &Path) -> bool {
-        std::fs::File::open(path)
-            .is_ok_and(|file| matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+        std::fs::File::open(path).is_ok_and(|file| match file.try_lock() {
+            Ok(()) => {
+                // Closing the file is not enough: a program that another thread starts at this moment has it open
+                // too for an instant, and the next one who asks would find it held.
+                drop(file.unlock());
+                false
+            }
+            Err(error) => matches!(error, std::fs::TryLockError::WouldBlock),
+        })
     }
 
     fn hold(&self, path: &Path, wait: Duration) -> std::io::Result<Option<Held>> {
@@ -884,6 +891,33 @@ mod tests {
             .unwrap()
             .is_some());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn asking_whether_a_file_is_held_never_holds_it() {
+        let path = std::env::temp_dir().join(format!("orcargo-asked-{}", std::process::id()));
+        std::fs::write(&path, "").unwrap();
+        let machine = Local::new(std::env::temp_dir());
+        // A program that starts has every open file for an instant, also the one that was just asked about.
+        let over = std::sync::atomic::AtomicBool::new(false);
+        let held = std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                        sh("true", Duration::from_secs(10)).unwrap();
+                    }
+                });
+            }
+            let until = Instant::now() + Duration::from_secs(1);
+            let mut held = 0;
+            while Instant::now() < until {
+                held += u32::from(machine.locked(&path));
+            }
+            over.store(true, std::sync::atomic::Ordering::Relaxed);
+            held
+        });
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(held, 0);
     }
 
     #[test]

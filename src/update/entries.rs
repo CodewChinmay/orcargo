@@ -914,6 +914,7 @@ mod tests {
                 deployment: None,
                 files: None,
                 let_through: None,
+                backup: None,
             },
         )
         .unwrap();
@@ -1025,6 +1026,7 @@ mod tests {
                 deployment: None,
                 files: None,
                 let_through: None,
+                backup: None,
             },
         )
         .unwrap();

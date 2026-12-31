@@ -105,6 +105,30 @@ changes: Orcargo has no backup of that. When going back fails too, Orcargo stops
   number of archives to keep, and a last backup when it is removed. A restore drill works for catalogue apps only.
 - An `orcargo.yaml` or `compose.yaml` of the app that you changed by hand is yours: Orcargo does not write these answers into it any more, and says so.
 
+### Back to an earlier version
+
+```sh
+orcargo versions                                         # the last five that ran well before the one in use
+orcargo rollback --to 20261230-143012 --database keep
+```
+
+Run them in the folder of the app, or name its settings file with `--file`. Nothing is built again, so the version starts at once; Orcargo then
+watches it for ten seconds. An app with a data folder needs your choice about the data, every time:
+
+- **`--database keep`:** the version starts on the data as it is now. Later versions may have changed that data. When the version does not
+  work with it, the one that ran before starts again by itself.
+- **`--database restore`:** after a backup of now, the newest backup that was made while this version ran takes its place. That is also the one that a
+  restore makes first, so look at the time in `orcargo versions`. Everything written since then is gone from the app. When that fails, `orcargo rollback --database restore` goes on with it.
+
+You can go forward again the same way. The command before a start does not run on the way back. A backup that was removed, by the number you chose to
+keep, cannot go back: then only `keep` is left.
+
+**Images of older versions are removed** after an update that ended well: the version in use and the five before it stay, and so does a newer one
+that you built and did not start yet. Data and backups are not touched.
+
+An app from an image does the same with `orcargo rollback --to <tag>`. Orcargo has no backup of its data, so it always starts on the data as it is, and
+its images are never removed. An app from the catalogue goes back one version only.
+
 **From a Git server,** an owner uses **New app from code** in the browser and chooses **A Git server**. An app that gets a new key waits for you:
 add the key that its page shows to the repository, then use **Build the newest commit** there, as for every later version. **Change the Git server**
 sets another address or branch, or a new token. For the same address, a token that you leave empty stays.
@@ -149,7 +173,7 @@ Builds run in a container of their own, `buildx_buildkit_orcargo-build0`, with B
 makes containers itself, so **build only code that you trust**. It runs only during a build. It needs the buildx plugin of Docker
 (`docker buildx version`; the package is `docker-buildx-plugin`).
 
-Nothing removes the images of older versions or what the builder keeps to be faster next time. `orcargo disk` shows the images. `docker buildx prune
+Nothing removes what the builder keeps to be faster next time. `orcargo disk` shows the images. `docker buildx prune
 --builder orcargo-build` empties what the builder keeps, and `docker buildx rm orcargo-build` removes it; the next build makes it again.
 
 ## After a restart of the machine

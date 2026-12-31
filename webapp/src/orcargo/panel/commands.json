@@ -583,16 +583,50 @@
     "place": "stack"
   },
   {
+    "changes": false,
+    "examples": [
+      {
+        "about": "The versions of an app from code or from an image that it can go back to. This changes nothing",
+        "run": "versions -e <environment>"
+      }
+    ],
+    "group": "inspect",
+    "name": "versions",
+    "options": [
+      {
+        "about": "The environment in the settings file; needed when it has more than one",
+        "name": "--env <env>"
+      },
+      {
+        "about": "The settings file; found by itself from this folder upward",
+        "name": "--file <file>"
+      },
+      {
+        "about": "The result as JSON",
+        "name": "--json"
+      }
+    ],
+    "place": "stack"
+  },
+  {
     "changes": true,
     "examples": [
       {
-        "about": "Go back to the version before the last update",
+        "about": "Go back to the version before the last update, or to an earlier one of an app from code or an image",
         "run": "rollback -e <environment>"
+      },
+      {
+        "about": "For an app from code or an image: one of the versions of orcargo versions",
+        "run": "rollback --to <version> -e <environment>"
       }
     ],
     "group": "release",
     "name": "rollback",
     "options": [
+      {
+        "about": "One of the versions that `orcargo versions` lists, for an app made in the panel. Nothing is built again",
+        "name": "--to <version>"
+      },
       {
         "about": "What to do with a database the update may have changed",
         "name": "--database <database>"

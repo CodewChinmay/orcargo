@@ -301,6 +301,12 @@ pub(crate) fn image_of(settings: &Settings) -> Option<&str> {
     settings.get(NAME).filter(|name| name.starts_with(OURS))
 }
 
+/// Whether a name is one that [`new_image`] gives, and so belongs to one app and nothing else.
+pub(crate) fn is_own_name(name: &str) -> bool {
+    name.strip_prefix(OURS)
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 /// Whether the image of this app is built here.
 ///
 /// # Errors
