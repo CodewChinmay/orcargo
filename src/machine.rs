@@ -304,6 +304,8 @@ fn collect(stream: Option<impl Read + Send + 'static>) -> mpsc::Receiver<std::io
 const LONGEST_FOLLOWED: u64 = 4096;
 /// The same for a step of a change, whose lines are read by Orcargo too.
 const LONGEST_OF_STEP: u64 = 1024 * 1024;
+/// How long the last lines of a step are waited for after it ended.
+const LAST_LINES: Duration = Duration::from_secs(2);
 
 /// Sends every line of a stream as soon as it is there, each at most `longest` bytes, so that one without an end does
 /// not fill the memory.
@@ -491,7 +493,10 @@ impl Machine for Local {
                 Err(mpsc::RecvTimeoutError::Disconnected) => break child.wait().map_err(failed)?,
             }
         };
-        while let Ok(line) = lines.try_recv() {
+        // The program can end before its last lines were read here, on a busy machine above all. The readers say
+        // when they are done; a program left in the background can keep them, so this waits with a limit.
+        let end = Instant::now() + LAST_LINES;
+        while let Ok(line) = lines.recv_timeout(end.saturating_duration_since(Instant::now())) {
             show(&line);
         }
         Ok(status.success())
@@ -872,7 +877,12 @@ mod tests {
         assert!(held.is_some());
         assert!(machine.hold(&path, Duration::ZERO).unwrap().is_none());
         drop(held);
-        assert!(machine.hold(&path, Duration::ZERO).unwrap().is_some());
+        // Another test that starts a program at this moment has the file open in the new process until that
+        // process becomes the program, so the file can be free a moment later.
+        assert!(machine
+            .hold(&path, Duration::from_secs(5))
+            .unwrap()
+            .is_some());
         std::fs::remove_file(&path).unwrap();
     }
 
@@ -915,6 +925,16 @@ mod tests {
         let good = machine.step(long, &[], &mut |line| lengths.push(line.len()));
         assert!(good.unwrap());
         assert_eq!(lengths, [1024 * 1024, 4]);
+    }
+
+    #[test]
+    fn a_line_that_arrives_just_after_the_end_of_a_step_is_shown() {
+        let machine = Local::new(std::env::temp_dir());
+        let mut lines = Vec::new();
+        let late = "(sleep 0.4; echo why it failed) & exit 1";
+        let good = machine.step(late, &[], &mut |line| lines.push(line.to_owned()));
+        assert!(!good.unwrap());
+        assert_eq!(lines, ["why it failed"]);
     }
 
     #[test]
