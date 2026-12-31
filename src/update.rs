@@ -36,7 +36,7 @@ mod to_version;
 pub use entries::{entries, set_entries};
 pub(crate) use entries::{moving, moving_to, KEEPS_ITS_FOLDER};
 pub use to_backup::{restore_to, Wish};
-pub use to_version::rollback_to;
+pub use to_version::{rollback_to, Back};
 
 /// A new version must stay good this long, so one that starts and then crashes does not pass.
 const STEADY: Duration = Duration::from_secs(10);

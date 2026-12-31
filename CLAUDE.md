@@ -57,6 +57,7 @@ For people: `README.md` (short) and `docs/guide/`. A new setting goes into the t
 | `src/update.rs` | `install`, `update` and `rollback` |
 | `src/restore_points.rs`, `src/update/to_backup.rs`, `src/restore_command.rs` | `backups` and `restore`: which backups are there and which may go back, putting one back, their command line |
 | `src/versions.rs`, `src/update/to_version.rs` | `versions` and `rollback --to`: which versions an app from code or an image can go back to, and going there. `versions.rs` also removes the images of older versions after an update: read its rules before changing which one may go |
+| `webapp/src/orcargo/EarlierVersions.tsx` | The same from the page: its card and window. The order is `BackTo` in `src/job.rs` |
 | `src/interrupt.rs`, `tests/interrupt.rs` | Ctrl-C while a stack is being changed: it is noted, and the change says how things stand before it ends |
 | `src/deploy.rs` | `deploy`: the same from a laptop, over SSH |
 | `src/files.rs`, `tests/releasing.rs` | The files of a release on the server: they arrive apart, change all at once under the lock, and come back; the test runs the program itself on both sides |

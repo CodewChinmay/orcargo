@@ -17,6 +17,8 @@ export interface Stack {
   can_update: boolean;
   /** A backup can be ordered for the stack. It does not say that an update makes one. */
   can_backup?: boolean;
+  /** It can go back to one of its last versions, and not only to the one before. */
+  versions?: boolean;
   /** Orcargo builds its image from code. */
   from_code?: boolean;
   /** The backup command is the one Orcargo wrote: the app stops while it runs. Left out when that is not known. */
@@ -116,6 +118,27 @@ export interface RestorePoints {
   can_backup: boolean;
 }
 
+/** A version that ran before the one in use. */
+export interface EarlierVersion {
+  version: string;
+  /** When it was last started, in seconds since 1970; null when that is not written down. */
+  started: number | null;
+  /** When the newest backup was made while it ran; null when there is none. */
+  backup: number | null;
+  /** Why it cannot start again now; null when it can. */
+  refused: string | null;
+}
+
+/** The last versions before the one in use, the last one that ran first. */
+export interface Versions {
+  version: string;
+  /** Whether Orcargo makes backups of the data, so that there is a choice about it. */
+  data: boolean;
+  /** Why nobody can go back now, whatever the version; null when that can be done. */
+  blocked: string | null;
+  earlier: EarlierVersion[];
+}
+
 /** A backup made by `orcargo backup`, the page, a restore or the removal of an app. Times are seconds since 1970. */
 export interface Backup {
   started: number;
@@ -138,6 +161,11 @@ export type Order =
   | { do: "start_all" | "stop_all" | "backup" }
   | { do: "update"; version: string }
   | { do: "restore"; backup: string; made: number; name: string; without_backup?: true }
+  | {
+      do: "back_to";
+      version: string;
+      data?: "keep" | { restore: { made: number; name: string; without_backup?: true } };
+    }
   | { do: "rollback"; database: "keep" | "restore" | null; without_backup?: true };
 
 /** Orcargo answered, and said no. */
@@ -335,6 +363,7 @@ export const api = {
   usage: (stack: number) => ask<Usage[]>(`stacks/${stack}/usage`),
   history: (stack: number, before?: number) =>
     ask<History>(`stacks/${stack}/history${before === undefined ? "" : `?before=${before}`}`),
+  versions: (stack: number) => ask<Versions>(`stacks/${stack}/versions`),
   restorePoints: (stack: number) => ask<RestorePoints>(`stacks/${stack}/restore-points`),
   /** The last `lines` lines, at most 2000. */
   logs: (stack: number, name: string, lines: number) =>

@@ -13,6 +13,7 @@ import {
   problemOf,
   type Stack,
 } from "./api";
+import { EarlierVersions } from "./EarlierVersions";
 import { attemptEnding, attemptStages, NOT_VERIFIED, type Stage } from "./flow";
 import { JobWindow } from "./JobWindow";
 import { LogWindow } from "./LogWindow";
@@ -172,6 +173,13 @@ export function StackView({
     document.title = `${old ? "(?) " : report?.outcome === "fail" ? "(!) " : ""}${stack.managed ? stack.name : `${stack.name}, ${stack.environment}`} · Orcargo`;
   }, [old, report, stack]);
 
+  /** Sends an order of a window, which stays open and says why when it is refused. */
+  const orderHere = async (order: Order) => {
+    setProblem(null);
+    await api.act(number, order);
+    setOpen({ what: "job" });
+    job.again();
+  };
   const begin = async (order: Order) => {
     setProblem(null);
     try {
@@ -409,6 +417,21 @@ export function StackView({
             />
           </Card>
         ) : null}
+        {mayOperate && stack.versions && history.seen ? (
+          <EarlierVersions
+            number={number}
+            stack={stack}
+            changed={[
+              stack.version,
+              last?.finished,
+              history.seen.value.last_backup?.finished,
+              history.seen.value.last_restore?.finished,
+            ].join()}
+            mayRestore={mayRestore}
+            held={held}
+            onOrder={orderHere}
+          />
+        ) : null}
         <BackupCard
           stack={stack}
           last={history.seen ? (history.seen.value.last_backup ?? null) : undefined}
@@ -429,12 +452,7 @@ export function StackView({
             ].join()}
             mayRestore={mayRestore}
             held={held}
-            onOrder={async (order) => {
-              setProblem(null);
-              await api.act(number, order);
-              setOpen({ what: "job" });
-              job.again();
-            }}
+            onOrder={orderHere}
           />
         ) : null}
         {afterBackup}
@@ -527,12 +545,7 @@ export function StackView({
           title={`Back up ${stack.managed ? stack.name : `${stack.name}, ${stack.environment}`} now?`}
           yes="Back up now"
           onClose={() => setOpen(null)}
-          work={async () => {
-            setProblem(null);
-            await api.act(number, { do: "backup" });
-            setOpen({ what: "job" });
-            job.again();
-          }}
+          work={() => orderHere({ do: "backup" })}
         >
           {stack.backup_stops_app ? (
             <p>
