@@ -431,6 +431,22 @@ describe("after a failed migration", () => {
     expect(details?.open).toBe(false);
     expect(details?.textContent).toContain("Run orcargo rollback");
   });
+  it("the window of a failed change says that the version before runs again, without opening the details", async () => {
+    const job = {
+      ...IDLE,
+      id: 8,
+      title: "Build 1.5.0",
+      started: 100,
+      problem: "it broke\n\nThe data is as it was. Version 1.4.0 runs again.",
+    };
+    server["stacks/0/jobs"] = [job];
+    server["stacks/0/job"] = { ...job, lines: ["migrating"], next: 1 };
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Output of Build/ }));
+    const window = within(await screen.findByRole("dialog"));
+    const said = await window.findByText("The data is as it was. Version 1.4.0 runs again.");
+    expect(said.closest("details")).toBeNull();
+  });
 });
 
 describe("a log", () => {

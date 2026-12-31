@@ -21,6 +21,7 @@ break something, and says so here.
   **Make new versions safe** on the page of the app.
   See [start from code in a folder](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#start-from-code-in-a-folder).
 - `rollback.automatic: true` does the same for your own stack: it goes back without a question when an update fails from the migration on. It is off unless you set it.
+- When an update fails and the version before runs again, the window of the change says so at once, and not only under **Technical details**.
 - A build has a limit on its memory, half of the machine unless you say otherwise, and on its time, 30 minutes. One runs at a time. It
   needs the buildx plugin of Docker, and runs in a privileged container that is stopped after it: build only code that you trust.
 

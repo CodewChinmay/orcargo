@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Callout } from "@/components/page/Callout";
-import { stagesOf } from "./flow";
+import { stagesOf, wentBack } from "./flow";
 import s from "./page.module.css";
 import { Button, Flow, Lines, Sentence, Window } from "./parts";
 import { JOB_EVERY, type JobOf, useJob } from "./useJob";
@@ -42,6 +42,7 @@ export function JobWindow({
         missing,
       )
     : null;
+  const back = job?.problem ? wentBack(job.problem) : null;
 
   return (
     <Window
@@ -91,6 +92,11 @@ export function JobWindow({
               <p className={s.why}>
                 <Sentence>{job.problem.split("\n\n")[0] ?? ""}</Sentence>
               </p>
+              {back ? (
+                <p>
+                  <Sentence>{back}</Sentence>
+                </p>
+              ) : null}
               {next}
               {next || job.problem.includes("\n\n") ? (
                 <details className={s.more}>
