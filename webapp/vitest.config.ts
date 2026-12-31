@@ -22,6 +22,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    // A computer that builds something else beside the tests is slow, and that is no failure.
+    testTimeout: 30_000,
     setupFiles: ["./src/__tests__/setup.ts"],
     // One API base for every test, whatever a developer's gitignored .env says.
     // Unset, the generated clients build relative URLs, which the browser

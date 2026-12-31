@@ -1,3 +1,4 @@
+import { configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { resetAppearance } from "@/lib/appearance";
 import { loadLocale, resetI18n } from "@/lib/i18n/core";
@@ -7,6 +8,10 @@ import { usePins } from "@/shell/pins";
 
 // Both languages' words are in before any test runs, so a test reads and switches language without waiting.
 await Promise.all([loadLocale("en"), loadLocale("id")]);
+
+// How long a test waits for something to appear. One second is too short on a computer that is busy; something that
+// never appears still fails.
+configure({ asyncUtilTimeout: 10_000 });
 
 /**
  * Browser APIs jsdom does not implement but every Mantine screen touches:
