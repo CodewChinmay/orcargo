@@ -347,6 +347,15 @@ const pictures = {
   },
   backups: { path: "stacks/4", height: 860, before: async () => { await click("Change the times…"); await see("What happens at that time"); } },
   restore: { path: "stacks/1", height: 860, before: async () => { await see("Put back…"); await run('document.querySelector("[aria-label^=\\"Put back the backup of\\"]").click()'); await see("is lost"); } },
+  code: {
+    path: "stacks", height: 860, before: async () => {
+      await see("Everything is good.");
+      await click("New app from code");
+      await see("Data folder");
+      const typed = "dialog input:not([type=file]):not([type=radio]):not([type=checkbox])";
+      for (const [at, text] of ["blog", "/data", "./migrate", "3000/health"].entries()) await fill(typed, text, at);
+    },
+  },
   activity: { path: "activity", height: 860, before: () => see("Scheduled backup") },
   disk: { path: "disk", height: 860, before: () => see("ghcr.io/example/shop:2.3.0") },
   commands: { path: "commands", height: 860, before: async () => { await see("orcargo"); await fill("main select", "production"); } },

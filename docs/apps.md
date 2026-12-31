@@ -52,6 +52,8 @@ A new version later:
 orcargo build blog .
 ```
 
+![The window for a new app from code: a zip file or a Git server, the data folder, and the command before a start](images/code.png)
+
 **From a browser,** an owner uses **New app from code** on the page Stacks, with a zip file of the folder. The `Dockerfile` is at the top of the zip
 file, or in its only folder, as in what a Git website gives you. For a new version, open the app and use **New version from a zip file**: Orcargo
 builds it, asks, and updates; the version before goes on until then. A zip file has at most 200 MB, and 1 GB and 100,000 files and folders when unpacked.

@@ -5,11 +5,22 @@ break something, and says so here.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-31
+
+Your own code: Orcargo builds it, starts it, and goes back by itself when a new version fails.
+
+**Before you upgrade:**
+
+- Nothing breaks. No field of `--json` or the API went away, and the database did not change.
+- Going back to 0.16.0 after you made an app from code: that app keeps running, but 0.16.0 cannot read its settings file, so it cannot look at the
+  app or change it. The same holds for a stack of your own with `rollback.automatic`. After an owner set a Git server, the screen **Activity** does
+  not open in 0.16.0 either. Nothing is lost, and 0.17.0 shows it all again.
+
 **New:**
 
 - `orcargo create blog .` makes an app from the code in a folder: it builds the `Dockerfile` there and starts the app. `orcargo build blog .` builds
   a new version, and `orcargo update` and `rollback` change to it and back. What `.gitignore` names and `.env` files are not in the build.
-  See [start from code in a folder](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#start-from-code-in-a-folder).
+  See [start from code in a folder](https://github.com/faridlab/orcargo/blob/v0.17.0/docs/apps.md#start-from-code-in-a-folder).
 - The same from a browser: an owner sends the code as a zip file, with **New app from code** on the page Stacks, or **New version from a zip
   file** on the page of the app. Orcargo builds it, shows the output, and starts it or updates to it.
 - The code can come from a Git server: `orcargo create blog --git <address>`, and later `orcargo build blog` for the newest commit. With SSH the
@@ -19,11 +30,23 @@ break something, and says so here.
   `orcargo create blog . --data /data --before './migrate' --health 3000/health`, or the same with `orcargo build`. It makes a backup before
   every new version, and when that version fails, the one before runs again by itself, with its data. On the page: **New app from code**, or
   **Make new versions safe** on the page of the app.
-  See [start from code in a folder](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#start-from-code-in-a-folder).
+  See [start from code in a folder](https://github.com/faridlab/orcargo/blob/v0.17.0/docs/apps.md#start-from-code-in-a-folder).
 - `rollback.automatic: true` does the same for your own stack: it goes back without a question when an update fails from the migration on. It is off unless you set it.
-- When an update fails and the version before runs again, the window of the change says so at once, and not only under **Technical details**.
 - A build has a limit on its memory, half of the machine unless you say otherwise, and on its time, 30 minutes. One runs at a time. It
   needs the buildx plugin of Docker, and runs in a privileged container that is stopped after it: build only code that you trust.
+
+**Not in it yet:** an app needs a `Dockerfile`. New commits do not go live by themselves: you press the button or run the command. Submodules and files
+in Git LFS are not fetched. Old images that Orcargo built stay until you remove them. It was tried with Git servers of our own, not with a private
+repository at GitHub or GitLab.
+
+**Better:**
+
+- When an update fails and the version before runs again, the window of the change says so at once, and not only under **Technical details**.
+
+**Fixed:**
+
+- On a busy machine the last lines of a command could get lost when it ended, so an update could fail without its cause, and
+  `orcargo logs --server` could show nothing. They are waited for now.
 
 ## [0.16.0] - 2026-12-30
 

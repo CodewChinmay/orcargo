@@ -233,6 +233,8 @@ This finished the copies before the builds, which moved to 0.17.0.
 
 ## 0.17.0: your code, built
 
+The rest of what builds do by themselves moved to 0.18.0, so that this could be used first.
+
 - [x] **6.1** A build is a change like any other: its own program, a job file, a limit on memory and time. One build at a time
   on a small machine; a newer request takes the place of one that waits. `build`
   *Proof:* a build that takes all memory is stopped, and the apps that run go on.
@@ -244,6 +246,9 @@ This finished the copies before the builds, which moved to 0.17.0.
 - [x] **6.4** A new version from code goes through the safe update: build, backup, the "before" command, start, healthy. A
   version that does not become healthy never replaces the one that works. `core`
   *Proof:* the demo, with a build that fails, a migration that fails, and a version that never becomes healthy.
+
+## 0.18.0: new versions by themselves
+
 - [ ] **6.5** Going back to one of the last five versions takes seconds; nothing is built again. `core`
 - [ ] **6.6** New commits go live by themselves: Orcargo asks the Git server every minute. This can be switched off. `build`
 - [ ] **6.7** A webhook that only says "look now". It is signed, and Orcargo then asks the Git server itself. `server`
@@ -254,7 +259,7 @@ This finished the copies before the builds, which moved to 0.17.0.
 - [ ] **6.10** Connect GitHub with one click, and choose repositories from a list. `build`
 - [ ] **6.11** New app, build output as it happens, and versions on the page. `page`
 
-## 0.18.0: daily work and trouble
+## 0.19.0: daily work and trouble
 
 - [ ] **8.1** Named tasks of an app, such as clearing a cache, from the terminal and the page; also at fixed times. `core`
 - [ ] **8.2** Alerts by webhook and email, beside Telegram; a message when a change ends. `core`
@@ -266,7 +271,7 @@ This finished the copies before the builds, which moved to 0.17.0.
 - [ ] **8.6** A restart from the page ends when the service is healthy, or says that it is not. `core`
 - [ ] **8.7** Protect an app with a password, or open it to some addresses only. `gateway`
 
-## 0.19.0: reach
+## 0.20.0: reach
 
 - [ ] **9.1** `orcargo open <server>` opens the tunnel and the panel. `server`
 - [ ] **9.2** The panel under a public name: only by choice, through the gateway, on a name no app can take, with the second
