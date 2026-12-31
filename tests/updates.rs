@@ -15,12 +15,15 @@ use orcargo::machine::{Held, Machine, Output, RunError};
 use orcargo::report::Outcome;
 use orcargo::restore_points::BackupName;
 use orcargo::status;
-use orcargo::update::{self, Database, Person, UpdateError, Wish};
+use orcargo::update::{self, Back, Database, Person, UpdateError, Wish};
+use orcargo::versions;
 
 const RESTORE: Database = Database::Restore {
     without_backup: false,
 };
 const START: u64 = 1_800_000_000;
+/// The name of the images of an app that is built here.
+const CODE: &str = "orcargo-code/0123456789abcdef";
 
 struct Server {
     /// The number of a deployment that this machine is told; empty when none is.
@@ -57,6 +60,9 @@ struct Server {
     /// The digests of the image of the app here, and what fetching it brings.
     here: RefCell<String>,
     fetches: Cell<Option<&'static str>>,
+    /// The versions of the images that were built here, and one that a container still uses.
+    built: RefCell<Vec<String>>,
+    used: Cell<&'static str>,
 }
 
 /// Lets the gateway in again.
@@ -116,6 +122,8 @@ impl Server {
             open: RefCell::default(),
             here: RefCell::new("null".to_owned()),
             fetches: Cell::new(None),
+            built: RefCell::default(),
+            used: Cell::new("none"),
         }
     }
 
@@ -162,6 +170,25 @@ impl Server {
                         ""
                     }
                 ),
+                stderr: String::new(),
+            });
+        }
+        if line == format!("docker image ls --format {{{{.Tag}}}} {CODE}") {
+            return Some(Output {
+                success: true,
+                stdout: self.built.borrow().join("\n") + "\n<none>\n",
+                stderr: String::new(),
+            });
+        }
+        if let Some(image) = line.strip_prefix("docker image rm ") {
+            let version = image.strip_prefix(&format!("{CODE}:")).unwrap();
+            if version == self.used.get() {
+                return Some(refused("image is being used by running container 1"));
+            }
+            self.built.borrow_mut().retain(|one| one != version);
+            return Some(Output {
+                success: true,
+                stdout: String::new(),
                 stderr: String::new(),
             });
         }
@@ -1626,4 +1653,238 @@ fn a_restore_that_failed_stops_new_versions_until_one_succeeds() {
     let error = put_back(&server, &format!("safety-{second}.sql"), &mut yes()).unwrap_err();
     assert!(error.to_string().contains("only partly there"), "{error}");
     update_to(&server, "1.2").unwrap();
+}
+
+/// An app from code of which every version up to this one ran, each a day after the one before.
+fn from_code(last: u8) -> Server {
+    let server = Server::new();
+    let env = format!("IMAGE=shop:{}\nKEY=topsecret\nAPP_IMAGE={CODE}\n", day(1));
+    server
+        .files
+        .borrow_mut()
+        .insert("/srv/shop/.env".into(), env);
+    *server.running.borrow_mut() = day(1);
+    server.built.borrow_mut().push(day(1));
+    for next in 2..=last {
+        server.built.borrow_mut().push(day(next));
+        update_code(&server, next).unwrap();
+    }
+    server.done.borrow_mut().clear();
+    server
+}
+
+fn day(number: u8) -> String {
+    format!("202612{number:02}-100000")
+}
+
+fn update_code(server: &Server, to: u8) -> Result<String, UpdateError> {
+    let mut person = yes();
+    let to = day(to).parse().unwrap();
+    update::update(&by_itself(true), server, &mut person, &to).map(|()| person.saw)
+}
+
+/// Goes back to a version, and answers with the error and what the person saw.
+fn back_to(server: &Server, to: &str, database: Option<Database>) -> (Option<UpdateError>, String) {
+    let wish = Back {
+        version: &to.parse().unwrap(),
+        database,
+        made: None,
+        agreed: false,
+    };
+    let mut person = yes();
+    let error = update::rollback_to(&by_itself(true), server, &mut person, &wish).err();
+    (error, person.saw)
+}
+
+fn earlier(server: &Server) -> Vec<String> {
+    let list = versions::list(&by_itself(true), server).unwrap();
+    list.earlier
+        .iter()
+        .map(|one| one.version.to_string())
+        .collect()
+}
+
+#[test]
+fn an_app_goes_back_several_versions_on_the_data_of_now_without_a_build_or_a_migration() {
+    let server = from_code(4);
+    assert_eq!(earlier(&server), [day(3), day(2), day(1)]);
+    let (error, saw) = back_to(&server, &day(2), Some(Database::Keep));
+    assert!(error.is_none(), "{error:?}");
+    assert!(saw.contains("on the data as it is now"), "{saw}");
+    assert_eq!(server.did(), "up");
+    assert_eq!(*server.running.borrow(), day(2));
+    assert_eq!(last_ending(&server), Some(Ending::Succeeded));
+    // The way forward is the same.
+    assert_eq!(earlier(&server), [day(4), day(3), day(1)]);
+}
+
+#[test]
+fn a_person_who_agreed_on_the_page_is_not_asked_again_and_gets_the_backup_they_saw() {
+    let server = from_code(4);
+    let list = versions::list(&by_itself(true), &server).unwrap();
+    let seen = list.earlier[1].backup.unwrap();
+    let to = day(2).parse().unwrap();
+    let back = |made| {
+        let wish = Back {
+            version: &to,
+            database: Some(RESTORE),
+            made: Some(made),
+            agreed: true,
+        };
+        let mut says_no = Someone {
+            says_yes: false,
+            saw: String::new(),
+        };
+        update::rollback_to(&by_itself(true), &server, &mut says_no, &wish)
+    };
+    let error = back(seen + 1).unwrap_err().to_string();
+    assert!(error.contains("is another one now"), "{error}");
+    assert_eq!(server.did(), "");
+    back(seen).unwrap();
+    assert_eq!(*server.running.borrow(), day(2));
+}
+
+#[test]
+fn an_app_goes_back_with_the_data_that_the_version_left_and_keeps_the_data_of_now() {
+    let server = from_code(4);
+    let (error, saw) = back_to(&server, &day(2), Some(RESTORE));
+    assert!(error.is_none(), "{error:?}");
+    assert!(saw.contains("A backup is made first"), "{saw}");
+    // The backup that the update from the second to the third version made.
+    let history = server.history();
+    let left = history
+        .attempts
+        .iter()
+        .find(|one| one.to.to_string() == day(3));
+    let name = history.attempts.last().unwrap().backup.clone().unwrap();
+    let made: u64 = name
+        .strip_prefix("backup-")
+        .and_then(|name| name.strip_suffix(".sql"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let left = left.unwrap();
+    assert!(left.started < made && made < left.finished.unwrap());
+    assert_eq!(
+        server.did(),
+        format!("safety, stop, put-back, from {name}, up")
+    );
+    assert_eq!(*server.running.borrow(), day(2));
+}
+
+#[test]
+fn a_person_chooses_the_data_and_nothing_changes_before() {
+    let server = from_code(3);
+    let (error, _) = back_to(&server, &day(1), None);
+    let error = error.unwrap().to_string();
+    assert!(
+        error.contains("--database keep") && error.contains("--database restore"),
+        "{error}"
+    );
+    for (to, why) in [
+        (day(3), "already the version in use"),
+        (day(9), "not one of the last versions"),
+    ] {
+        let (error, _) = back_to(&server, &to, Some(Database::Keep));
+        assert!(error.unwrap().to_string().contains(why));
+    }
+    server.built.borrow_mut().remove(0);
+    let (error, _) = back_to(&server, &day(1), Some(Database::Keep));
+    assert!(error.unwrap().to_string().contains("built again"));
+    // Without a backup of its data only the data of now is left.
+    server.listed.borrow_mut().clear();
+    let (error, _) = back_to(&server, &day(2), Some(RESTORE));
+    assert!(error
+        .unwrap()
+        .to_string()
+        .contains("no backup with the data"));
+    assert_eq!(server.did(), "");
+    assert_eq!(server.written_version(), day(3));
+}
+
+#[test]
+fn a_version_that_does_not_work_on_the_data_of_now_makes_room_again() {
+    let server = from_code(3);
+    *server.sick.borrow_mut() = "20261201-100000";
+    let (error, _) = back_to(&server, &day(1), Some(Database::Keep));
+    let error = error.unwrap().to_string();
+    assert!(
+        error.ends_with(&format!("Version {} runs again.", day(3))),
+        "{error}"
+    );
+    assert_eq!(*server.running.borrow(), day(3));
+    assert_eq!(last_ending(&server), Some(Ending::Restored));
+    // It is settled, and there is nothing that plain going back could finish.
+    let again = update::rollback(&by_itself(true), &server, &mut yes(), None).unwrap_err();
+    assert!(again.to_string().contains("taken back already"), "{again}");
+    assert_eq!(earlier(&server), [day(2), day(1)]);
+}
+
+#[test]
+fn a_way_back_with_data_that_was_cut_off_goes_on_with_the_same_backup() {
+    let server = from_code(4);
+    *server.breaks.borrow_mut() = "put-back";
+    let (error, _) = back_to(&server, &day(2), Some(RESTORE));
+    let error = error.unwrap().to_string();
+    assert!(error.contains("rollback --database restore"), "{error}");
+    let name = server.history().attempts.last().unwrap().backup.clone();
+    // Nobody jumps elsewhere from data that may be only partly there.
+    let (error, _) = back_to(&server, &day(1), Some(Database::Keep));
+    assert!(error.unwrap().to_string().contains("not settled"));
+    *server.breaks.borrow_mut() = "nothing";
+    server.done.borrow_mut().clear();
+    update::rollback(&by_itself(true), &server, &mut yes(), Some(RESTORE)).unwrap();
+    let name = name.unwrap();
+    assert_eq!(
+        server.did(),
+        format!("safety, stop, put-back, from {name}, up")
+    );
+    assert_eq!(server.history().attempts.last().unwrap().backup, Some(name));
+    assert_eq!(*server.running.borrow(), day(2));
+}
+
+#[test]
+fn after_a_way_back_that_failed_the_version_of_before_can_come_back_with_its_data() {
+    let server = from_code(3);
+    *server.breaks.borrow_mut() = "put-back";
+    back_to(&server, &day(1), Some(RESTORE)).0.unwrap();
+    *server.breaks.borrow_mut() = "nothing";
+    let safety = server.listed.borrow().lines().last().unwrap().to_owned();
+    let safety = safety.split_once(' ').unwrap().1.parse().unwrap();
+    update_code(&server, 3).unwrap();
+    let stack = by_itself(true);
+    update::restore_to(&stack, &server, &mut yes(), &wish(&safety)).unwrap();
+    assert_eq!(*server.running.borrow(), day(3));
+}
+
+#[test]
+fn only_the_images_of_the_last_versions_stay_after_an_update() {
+    let server = from_code(6);
+    assert_eq!(server.built.borrow().len(), 6);
+    server.built.borrow_mut().extend([day(7), day(9)]);
+    server.used.set("20261201-100000");
+    let saw = update_code(&server, 7).unwrap();
+    assert!(
+        saw.contains("could not be removed: image is being used"),
+        "{saw}"
+    );
+    server.used.set("none");
+    server.built.borrow_mut().push(day(8));
+    let saw = update_code(&server, 8).unwrap();
+    assert!(saw.contains("Removed 2 older images"), "{saw}");
+    // The one that waits for its start stays too.
+    let mut built = server.built.borrow().clone();
+    built.sort();
+    assert_eq!(built, (3..=9).map(day).collect::<Vec<_>>());
+    assert_eq!(earlier(&server), (3..=7).rev().map(day).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_stack_that_was_not_made_in_the_panel_goes_back_one_version_only() {
+    let server = Server::new();
+    update_to(&server, "1.1").unwrap();
+    server.done.borrow_mut().clear();
+    let (error, _) = back_to(&server, "1.0", Some(Database::Keep));
+    assert!(error.unwrap().to_string().contains("made in the panel"));
+    assert_eq!(server.did(), "");
 }

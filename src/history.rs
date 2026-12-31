@@ -120,6 +120,10 @@ pub enum Event {
         /// What spoke against it, and why it went on; absent when nothing did.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         let_through: Option<LetThrough>,
+        /// The backup whose data goes back with the version, when a person chose that version; absent in any
+        /// other change, which has only the backup of its own update.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backup: Option<BackupName>,
     },
     /// The next step can change the database.
     DatabaseTouched {
@@ -455,6 +459,9 @@ pub struct Attempt {
     /// What spoke against it, and why it went on all the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_through: Option<LetThrough>,
+    /// The name of the backup whose data goes back with a version that a person chose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<ProgramText>,
 }
 
 impl Attempt {
@@ -613,6 +620,7 @@ impl History {
                     deployment,
                     files,
                     let_through,
+                    backup,
                 } => {
                     history.attempts.push(Attempt {
                         kind,
@@ -629,6 +637,7 @@ impl History {
                         deployment,
                         files,
                         let_through,
+                        backup: backup.map(|name| name.to_string().into()),
                     });
                 }
                 Event::DatabaseTouched { time } => {
@@ -667,17 +676,8 @@ impl History {
                 }
                 // Kept in the file for whoever asks what went away; it is no change of a version.
                 Event::BackupsRemoved { .. } => {}
-                Event::DrillStarted { time, by } => history.drills.push(Drill {
-                    started: time,
-                    finished: None,
-                    succeeded: None,
-                    by,
-                }),
-                Event::DrillFinished { time, succeeded } => {
-                    if let Some(last) = history.drills.last_mut() {
-                        last.finished = Some(time);
-                        last.succeeded = Some(succeeded);
-                    }
+                Event::DrillStarted { .. } | Event::DrillFinished { .. } => {
+                    history.note_drill(event);
                 }
                 Event::CopyStarted { .. } | Event::CopyFinished { .. } => {
                     history.note_copy(event);
@@ -738,6 +738,24 @@ impl History {
     }
 
     /// The start or the end of a copy to the storage.
+    fn note_drill(&mut self, event: Event) {
+        match event {
+            Event::DrillStarted { time, by } => self.drills.push(Drill {
+                started: time,
+                finished: None,
+                succeeded: None,
+                by,
+            }),
+            Event::DrillFinished { time, succeeded } => {
+                if let Some(last) = self.drills.last_mut() {
+                    last.finished = Some(time);
+                    last.succeeded = Some(succeeded);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn note_copy(&mut self, event: Event) {
         match event {
             Event::CopyStarted { time, by } => self.copies.push(Copied {

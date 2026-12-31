@@ -93,6 +93,9 @@ impl Machine for Shared {
                 stderr: "2026-12-25T10:00:02.000000000Z \u{1b}[31msecond\u{1b}[0m\n".to_owned(),
             });
         }
+        if line.starts_with("docker image ls") {
+            return Ok(good("2.0\n1.0\n"));
+        }
         if line == "sh -c ./list.sh" {
             return Ok(good("1799999000 daily.sql\n1799990000 older.sql\n"));
         }
@@ -134,7 +137,9 @@ impl Machine for Shared {
         Ok(self.0.steps_work.load(Ordering::Relaxed))
     }
     fn read(&self, path: &Path) -> std::io::Result<String> {
-        if path.ends_with(".env") {
+        if path.ends_with(".env") && path.to_string_lossy().contains("-from-code") {
+            Ok("IMAGE=2.0\nAPP_IMAGE=orcargo-code/0123456789abcdef\nKEY=topsecret1\n".to_owned())
+        } else if path.ends_with(".env") {
             Ok("IMAGE=shop:1.0\nKEY=topsecret1\n".to_owned())
         } else if path.ends_with("history.jsonl") {
             Ok(self.0.history.lock().unwrap().clone())
@@ -852,6 +857,77 @@ fn the_page_lists_the_backups_and_puts_one_back() {
 }
 
 #[test]
+fn the_page_lists_the_earlier_versions_and_starts_one() {
+    let docker = Arc::<Docker>::default();
+    *docker.history.lock().unwrap() = [("0.9", "1.0", 1_799_980_000), ("1.0", "2.0", 1_799_995_000)]
+        .map(|(from, to, time)| {
+            let ended = time + 100;
+            format!(
+                "{{\"event\":\"started\",\"time\":{time},\"kind\":\"update\",\"from\":\"{from}\",\"to\":\"{to}\",\"first\":{time},\"before\":null}}\n\
+                 {{\"event\":\"finished\",\"time\":{ended},\"ending\":\"succeeded\",\"message\":\"\"}}\n"
+            )
+        })
+        .concat();
+    docker.steps_work.store(true, Ordering::Relaxed);
+    with_page("backup-from-code", &docker, |page| {
+        let versions = |page: Page| page("stacks/0/versions", None).unwrap();
+        assert_eq!(page("stacks", None).unwrap()[0]["versions"], true);
+        let seen = versions(page);
+        assert_eq!(
+            (&seen["version"], &seen["data"]),
+            (&json!("2.0"), &json!(true))
+        );
+        assert_eq!(seen["blocked"], Value::Null);
+        let first = &seen["earlier"][0];
+        assert_eq!(
+            (&first["version"], &first["started"], &first["backup"]),
+            (&json!("1.0"), &json!(1_799_980_100), &json!(1_799_990_000))
+        );
+        assert_eq!(first["refused"], Value::Null);
+        // Its image was removed.
+        assert!(seen["earlier"][1]["refused"]
+            .as_str()
+            .unwrap()
+            .contains("image"));
+
+        let restore = |name: &str| {
+            json!({ "do": "back_to", "version": "1.0", "data": { "restore": { "made": 1_799_990_000, "name": name } } })
+                .to_string()
+        };
+        for odd in [
+            restore("other"),
+            json!({ "do": "back_to", "version": "$(id)", "data": "keep" }).to_string(),
+            json!({ "do": "back_to", "version": "1.0", "data": { "restore": { "name": "shop" } } })
+                .to_string(),
+        ] {
+            let refused = page("stacks/0/act", Some(&odd)).unwrap_err();
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{odd}");
+        }
+        assert_eq!(docker.did(), Vec::<String>::new());
+
+        // The person agreed in the window, so nothing asks once more. A service of this machine is always down,
+        // so there is no good end here.
+        let ended = act(page, &restore("shop"));
+        assert_eq!(
+            ended["title"],
+            "Go back to 1.0 and its data of 2027-01-15 05:13:20+00"
+        );
+        assert_eq!(ended["question"], Value::Null);
+        assert!(
+            ended["problem"]
+                .as_str()
+                .unwrap()
+                .contains("Going back did not finish"),
+            "{ended}"
+        );
+        assert_eq!(docker.did()[..2], ["./backup.sh", "put-back"]);
+        // Until that is settled nobody chooses another one.
+        assert!(versions(page)["blocked"].is_string());
+    });
+    drop(std::fs::remove_dir_all(stack("backup-from-code").folder));
+}
+
+#[test]
 fn a_stack_without_a_backup_command_refuses_before_anything_begins() {
     let docker = Arc::<Docker>::default();
     with_page("plain", &docker, |page| {
@@ -863,8 +939,11 @@ fn a_stack_without_a_backup_command_refuses_before_anything_begins() {
         let refused = page("stacks/0/act", Some(restore)).unwrap_err();
         assert_eq!(refused.status, StatusCode::CONFLICT);
         assert!(refused.message.contains("without_backup"));
-        let unknown = page("stacks/0/restore-points", None).unwrap_err();
-        assert_eq!(unknown.status, StatusCode::CONFLICT);
+        for what in ["restore-points", "versions"] {
+            let unknown = page(&format!("stacks/0/{what}"), None).unwrap_err();
+            assert_eq!(unknown.status, StatusCode::CONFLICT);
+        }
+        assert_eq!(page("stacks", None).unwrap()[0].get("versions"), None);
         assert_eq!(page("stacks/0/jobs", None).unwrap(), serde_json::json!([]));
         // An order names nothing of its own: no command, and no other field.
         for order in [

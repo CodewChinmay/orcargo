@@ -133,6 +133,15 @@ export function stagesOf(job: Followed, lines: string[], missing: number): Stage
   return stages;
 }
 
+/**
+ * How things stand after a failed change that went back by itself: the end of its message, such as "The database
+ * was not changed. Version 1.4.0 runs again." Null when no version runs again.
+ */
+export function wentBack(problem: string): string | null {
+  const last = problem.trimEnd().split("\n\n").slice(1).pop();
+  return last && /Version \S+ runs again\.$/.test(last) ? last : null;
+}
+
 const MADE = /^Backup made at (.+)\.$/;
 
 /**

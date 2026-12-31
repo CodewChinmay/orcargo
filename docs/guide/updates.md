@@ -83,6 +83,8 @@ the update that failed, and the way back.
 
 An app that Orcargo [builds from code](../apps.md#start-from-code-in-a-folder) works this way. For your own stack it is off.
 
+An app from code or from an image can also go back [to one of its last five versions](../apps.md#back-to-an-earlier-version).
+
 ## Back to a backup of your choice
 
 Somebody deleted the wrong thing, and the version is fine. Then the data goes back and the version stays:

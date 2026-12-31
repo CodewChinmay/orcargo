@@ -310,9 +310,10 @@ fn agrees_to_lose(
     }
     let some: Vec<&str> = lost.iter().take(5).map(String::as_str).collect();
     Ok(person.agrees(&format!(
-        "The container of the app is made anew, and only {} is kept. It also wrote {} other files, which will be LOST:\n  {}\nGo on?",
+        "The container of the app is made anew, and only {} is kept. It also wrote {} other {}, which will be LOST:\n  {}\nGo on?",
         folder.as_str(),
         lost.len(),
+        if lost.len() == 1 { "file" } else { "files" },
         some.join("\n  ")
     )))
 }
@@ -913,6 +914,7 @@ mod tests {
                 deployment: None,
                 files: None,
                 let_through: None,
+                backup: None,
             },
         )
         .unwrap();
@@ -1024,6 +1026,7 @@ mod tests {
                 deployment: None,
                 files: None,
                 let_through: None,
+                backup: None,
             },
         )
         .unwrap();

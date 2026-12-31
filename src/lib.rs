@@ -72,4 +72,5 @@ pub mod update;
 mod uploads;
 mod variables;
 pub mod version;
+pub mod versions;
 pub mod watch;

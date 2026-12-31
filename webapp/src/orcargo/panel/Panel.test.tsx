@@ -2517,6 +2517,121 @@ describe("putting data back", () => {
   });
 });
 
+describe("going back to an earlier version", () => {
+  const VERSIONS = {
+    format: 1,
+    version: "20261230-100000",
+    data: true,
+    blocked: null,
+    earlier: [
+      { version: "20261229-100000", started: 1_798_000_000, backup: 1_798_100_000, refused: null },
+      { version: "20261228-100000", started: null, backup: null, refused: null },
+      {
+        version: "20261227-100000",
+        started: 1_797_000_000,
+        backup: null,
+        refused: "its image is not on this machine any more",
+      },
+    ],
+  };
+  const APP = { ...STACK, managed: true, can_backup: true, from_code: true, versions: true };
+  const open = async (version: string) => {
+    const found = await screen.findByRole("button", { name: `Go back to version ${version}` });
+    await waitFor(() => expect((found as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(found);
+  };
+  const radio = (name: RegExp) => dialog().getByRole("radio", { name }) as HTMLInputElement;
+
+  beforeEach(() => {
+    server["GET stacks"] = [APP];
+    server["GET stacks/3/versions"] = VERSIONS;
+    server["POST stacks/3/act"] = { id: 9 };
+  });
+
+  it("chooses nothing about the data by itself, and keeps it when the person says so", async () => {
+    await signedIn("operator", "#/stacks/3");
+    await open("20261229-100000");
+    expect(radio(/Keep the data/).checked || radio(/Put the data of/).checked).toBe(false);
+    expect(radio(/Keep the data/).required).toBe(true);
+    // An operator may go back, and may not throw data away.
+    expect(radio(/Put the data of/).disabled).toBe(true);
+    expect(dialog().getByText(/Only an owner can do this/)).toBeTruthy();
+    fireEvent.click(radio(/Keep the data/));
+    click("Go back");
+    await waitFor(() => expect(sent("POST stacks/3/act")).toHaveLength(1));
+    expect(sent("POST stacks/3/act")[0]?.body).toEqual({
+      do: "back_to",
+      version: "20261229-100000",
+      data: "keep",
+    });
+  });
+
+  it("puts the data of the version back for an owner who types the name", async () => {
+    await signedIn("owner", "#/stacks/3");
+    await open("20261229-100000");
+    fireEvent.click(radio(/Put the data of/));
+    expect(dialog().getByText(/Everything written since .* is lost/)).toBeTruthy();
+    type("Type shop to confirm", "shop");
+    click("Back up, then go back");
+    await waitFor(() => expect(sent("POST stacks/3/act")).toHaveLength(1));
+    expect(sent("POST stacks/3/act")[0]?.body).toEqual({
+      do: "back_to",
+      version: "20261229-100000",
+      data: { restore: { made: 1_798_100_000, name: "shop" } },
+    });
+  });
+
+  it("offers no data where there is no backup, and no button where the image is gone", async () => {
+    await signedIn("owner", "#/stacks/3");
+    await open("20261228-100000");
+    expect(radio(/Put older data back/).disabled).toBe(true);
+    expect(dialog().getByText(/there is no backup from this version/)).toBeTruthy();
+    expect(screen.getByText(/its image is not on this machine any more/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Go back to version 20261227-100000" })).toBeNull();
+  });
+
+  it("asks nothing about data that Orcargo does not know", async () => {
+    server["GET stacks/3/versions"] = { ...VERSIONS, data: false };
+    await signedIn("operator", "#/stacks/3");
+    await open("20261229-100000");
+    expect(dialog().queryByRole("radio")).toBeNull();
+    expect(dialog().getByText(/so its data stays as it is now/)).toBeTruthy();
+    click("Go back");
+    await waitFor(() => expect(sent("POST stacks/3/act")).toHaveLength(1));
+    expect(sent("POST stacks/3/act")[0]?.body).toEqual({
+      do: "back_to",
+      version: "20261229-100000",
+    });
+  });
+
+  it("says why nobody can go back, and is not there for another stack or a viewer", async () => {
+    server["GET stacks/3/versions"] = { ...VERSIONS, blocked: "the last update did not finish" };
+    await signedIn("owner", "#/stacks/3");
+    expect(await screen.findByText("Nobody can go back now")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Go back to version/ })).toBeNull();
+    cleanup();
+    // A change that still runs is not settled either, and nothing is wrong with that.
+    server["GET stacks/3/jobs"] = [
+      { id: 9, title: "Go back", started: 1, finished: null, running: true, problem: null },
+    ];
+    await signedIn("owner", "#/stacks/3");
+    await screen.findByText("Earlier versions");
+    await screen.findByText(/A change is running/);
+    expect(screen.queryByText("Nobody can go back now")).toBeNull();
+    server["GET stacks/3/jobs"] = [];
+    cleanup();
+    await signedIn("viewer", "#/stacks/3");
+    await screen.findByText("shop-app-1");
+    expect(screen.queryByText("Earlier versions")).toBeNull();
+    cleanup();
+    server["GET stacks"] = [STACK];
+    const before = sent("GET stacks/3/versions").length;
+    await signedIn("owner", "#/stacks/3");
+    await screen.findByText("shop-app-1");
+    expect(sent("GET stacks/3/versions")).toHaveLength(before);
+  });
+});
+
 describe("the backups that are kept", () => {
   const APP = { ...STACK, managed: true, can_backup: true, backup_stops_app: true };
   const KEPT = {

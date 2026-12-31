@@ -31,7 +31,7 @@ use crate::restore_points::BackupName;
 use crate::rules::Reason;
 use crate::text::ProgramText;
 use crate::time::utc;
-use crate::update::{self, Database, Person, Wish};
+use crate::update::{self, Back, Database, Person, Wish};
 use crate::version::Version;
 
 /// How long a question waits. Then the answer is no, so a closed page does not hold the stack.
@@ -128,11 +128,37 @@ pub enum ChangeOrder {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         without_backup: bool,
     },
+    /// `orcargo rollback --to`: one of the last versions of an app starts again.
+    BackTo {
+        /// Which one.
+        version: Version,
+        /// What becomes of the data; nothing for an app whose data Orcargo does not know.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<DataThen>,
+    },
     /// `orcargo rollback`.
     Rollback {
         /// What happens to a database that may have changed.
         database: Option<Choice>,
         /// The person accepts that no backup is made before a restore.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        without_backup: bool,
+    },
+}
+
+/// What becomes of the data when an earlier version starts again.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DataThen {
+    /// It stays as it is now.
+    Keep,
+    /// The newest backup of that version takes its place.
+    Restore {
+        /// When that backup was made, as the page showed it.
+        made: u64,
+        /// The name of the app, which the person typed.
+        name: String,
+        /// The person accepts that no backup is made first.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         without_backup: bool,
     },
@@ -146,6 +172,58 @@ pub enum Choice {
     Keep,
     /// It goes back too.
     Restore,
+}
+
+/// Goes back to a version of choice, as a person agreed to in the window of the page.
+fn start_earlier(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+    data: Option<&DataThen>,
+) -> Result<(), String> {
+    let (database, made) = match data {
+        None => (None, None),
+        Some(DataThen::Keep) => (Some(Database::Keep), None),
+        Some(DataThen::Restore {
+            made,
+            without_backup,
+            ..
+        }) => {
+            let without_backup = *without_backup;
+            (Some(Database::Restore { without_backup }), Some(*made))
+        }
+    };
+    let wish = Back {
+        version,
+        database,
+        made,
+        agreed: true,
+    };
+    update::rollback_to(stack, machine, person, &wish).map_err(|error| error.to_string())
+}
+
+/// The title of going back to a version of choice. The activity keeps it, so it says what became of the data.
+fn back_to(version: &Version, data: Option<&DataThen>) -> String {
+    match data {
+        None => format!("Go back to {version}"),
+        Some(DataThen::Keep) => format!("Go back to {version}, keep the data"),
+        Some(DataThen::Restore {
+            made,
+            without_backup,
+            ..
+        }) => {
+            let without = if *without_backup {
+                ", without a backup first"
+            } else {
+                ""
+            };
+            format!(
+                "Go back to {version} and its data of {}{without}",
+                utc(*made)
+            )
+        }
+    }
 }
 
 impl Order {
@@ -165,6 +243,9 @@ impl Order {
                 ChangeOrder::Rollback {
                     database: Some(Choice::Restore),
                     ..
+                } | ChangeOrder::BackTo {
+                    data: Some(DataThen::Restore { .. }),
+                    ..
                 } | ChangeOrder::Restore { .. }
             )
         )
@@ -178,6 +259,12 @@ impl Order {
                 ChangeOrder::Rollback {
                     without_backup: true,
                     ..
+                } | ChangeOrder::BackTo {
+                    data: Some(DataThen::Restore {
+                        without_backup: true,
+                        ..
+                    }),
+                    ..
                 } | ChangeOrder::Restore {
                     without_backup: true,
                     ..
@@ -188,7 +275,16 @@ impl Order {
 
     /// Whether it is a restore for which somebody typed another name than this one.
     pub(crate) fn names_another(&self, stack: &str) -> bool {
-        matches!(self, Self::Change(ChangeOrder::Restore { name, .. }) if name != stack)
+        matches!(
+            self,
+            Self::Change(
+                ChangeOrder::Restore { name, .. }
+                    | ChangeOrder::BackTo {
+                        data: Some(DataThen::Restore { name, .. }),
+                        ..
+                    }
+            ) if name != stack
+        )
     }
 
     pub(crate) const fn is_build(&self) -> bool {
@@ -216,6 +312,7 @@ impl Order {
             Self::Change(ChangeOrder::Entries { .. }) => ENTRIES.to_owned(),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Deploy { version, .. }) => deployment(version),
+            Self::Change(ChangeOrder::BackTo { version, data }) => back_to(version, data.as_ref()),
             Self::Change(ChangeOrder::Rollback {
                 without_backup: false,
                 ..
@@ -310,6 +407,9 @@ impl Order {
                         )
                     })
                     .map_err(|error| error.to_string())
+            }
+            Self::Change(ChangeOrder::BackTo { version, data }) => {
+                start_earlier(stack, machine, person, version, data.as_ref())
             }
             Self::Change(ChangeOrder::Rollback {
                 database,

@@ -96,6 +96,33 @@ A refusal is a sentence as plain text, to show as it is, except where the page h
 - `GET stacks/<n>/history` has `last_restore`: `{"started", "finished", "succeeded", "proven", "backup", "made", "version", "kept", "message",
   "by"}`, or `null`. `kept` is the moment of the backup made just before, and `succeeded` is `null` without a known end.
 
+### Together with an earlier version
+
+An app made in the panel from code or from an image has `"versions": true` in `GET stacks`. For any other stack the address answers `409`.
+
+`GET stacks/<n>/versions`, for an operator or a key of one, lists the last five that ran well before the one in use, the last one first:
+
+```json
+{
+  "format": 1,
+  "version": "20261230-100000",
+  "data": true,
+  "blocked": null,
+  "earlier": [
+    { "version": "20261229-100000", "started": 1800000000, "backup": 1800003600, "refused": null },
+    { "version": "20261220-100000", "started": 1799000000, "backup": null,
+      "refused": "its image is not on this machine any more, so the code has to be built again" }
+  ]
+}
+```
+
+- `data` says whether Orcargo makes backups of the app. `started` and `backup`, the moment of the newest backup made while that version ran, are
+  `null` when there is none. `refused` and `blocked` are as above.
+- `POST stacks/<n>/act` with `{"do": "back_to", "version": "20261229-100000", "data": "keep"}` starts it on the data as it is, for an operator or a
+  key of one. When it does not work, the version in use starts again by itself. An app with `"data": false` needs no `data` in the order.
+- `"data": {"restore": {"made": 1800003600, "name": "blog"}}` puts that backup back too, for the same owner as above, with `name` as the person
+  typed it. `made` is `backup` in the list: when another one is the newest by now, nothing is changed. `"without_backup": true` stands beside them.
+
 ## Before signing in
 
 ### `GET hello`

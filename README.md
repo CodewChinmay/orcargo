@@ -28,7 +28,8 @@ ready, how the stack is doing, and brings it safely to another version.
 | `orcargo update <version>` | Check, back up, migrate, start, and wait until the new version is healthy | Yes |
 | `orcargo create <name> <folder>` | An app of the panel from the code in a folder, or on a Git server with `--git <address>`: build its Dockerfile with a limit on memory and time, and start it. `--data`, `--before` and `--health` make its new versions safe | A new app |
 | `orcargo build <app> <folder>` | Build a new version of such an app; `orcargo update` starts it, and goes back by itself when it fails | A new image; with a new `--data` the app is started again |
-| `orcargo rollback` | Go back to the version before the last update | Yes |
+| `orcargo versions` | The last versions of an app from code or from an image, and which it can go back to now | No |
+| `orcargo rollback` | Go back to the version before the last update, or with `--to <version>` to one that `versions` lists | Yes |
 | `orcargo install <version>` | The first start on a new server | Yes |
 | `orcargo deploy <version>` | From a laptop: send the files of a version, and update or install on the server | Yes |
 | `orcargo deploy-key <name> <file.pub>` | On the server: print the line that lets an SSH key only look at one environment and change its version, for a CI | No |
@@ -73,6 +74,7 @@ A `?` means Orcargo could not tell. It never shows that as good.
 | [![The review of a release: the server, the version, each image with its digest, and what changes in the declarations](docs/images/release.png)](docs/guide/servers.md#what-a-review-tells)<br>**Before a release:** what it changes on the server | [![The window for scheduled backups: every day at two times, and what happens then](docs/images/backups.png)](docs/apps.md#backups-at-fixed-times)<br>**Backups** by themselves, at times you set |
 | [![The window that puts the data of a stack back: what is lost, that a backup comes first, and the name to type](docs/images/restore.png)](docs/guide/updates.md#back-to-a-backup-of-your-choice)<br>**Data back** to a backup you choose, with a backup first | [![The log of a service, showing only the lines with the word payment](docs/images/logs.png)](docs/guide/browser.md)<br>**Logs,** followed and searched |
 | [![The activity: scheduled backups, updates by a person and by a deploy key, and one update that was taken back](docs/images/activity.png)](docs/guide/serve.md#the-panel-in-the-browser)<br>**Activity:** who did what, and how it ended | [![What uses the disk: how full it is, and what images, containers, volumes and the build cache hold](docs/images/disk.png)](docs/guide/good-to-know.md#what-uses-the-disk)<br>**Disk:** what fills it |
+| [![The window for a new app from code: a zip file or a Git server, the data folder, and the command before a start](docs/images/code.png)](docs/apps.md#start-from-code-in-a-folder)<br>**Your code,** from a zip file or a Git server, built and started | [![The list of commands, filled in for one environment and ready to copy](docs/images/commands.png)](docs/guide/serve.md#the-panel-in-the-browser)<br>**Commands,** filled in and ready to copy |
 
 The names and numbers in these pictures are invented. It works [on a phone](docs/guide/serve.md#on-a-phone) too.
 
@@ -96,7 +98,7 @@ brew install faridlab/tap/orcargo
 ```
 
 On a server, the script compares the checksum of the program and puts it in `/usr/local/bin`, or in `~/.local/bin` when you may not
-write there. `ORCARGO_VERSION=0.16.0` before `sh` takes that version.
+write there. `ORCARGO_VERSION=0.17.0` before `sh` takes that version.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/faridlab/orcargo/main/scripts/install.sh | sh

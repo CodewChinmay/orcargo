@@ -22,6 +22,7 @@ export function RestorePoints({
   last,
   changed,
   mayRestore,
+  running,
   held,
   onOrder,
 }: {
@@ -32,6 +33,8 @@ export function RestorePoints({
   /** Another value after a change of the stack ended: there may be another backup. */
   changed: unknown;
   mayRestore: boolean;
+  /** A change is under way. It is not settled yet, and that is no problem to tell about. */
+  running: boolean;
   /** Nothing can be started now. */
   held: boolean;
   onOrder: (order: Order) => Promise<void>;
@@ -75,7 +78,7 @@ export function RestorePoints({
             backup of the version in use can be put back.
           </p>
         )}
-        {list.blocked ? (
+        {list.blocked && !running ? (
           <Callout tone="warn" title="Nothing can be put back now" role="status">
             <Sentence>{list.blocked}</Sentence>
           </Callout>

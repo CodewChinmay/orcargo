@@ -16,25 +16,27 @@ use crate::compose::{self, Container, Project};
 use crate::config::{self, Stack, UpdateConfig};
 use crate::files;
 use crate::gateway::way;
-use crate::history::{self, DeploymentId, Ending, Event, History, HistoryError, Kind};
+use crate::history::{self, Attempt, DeploymentId, Ending, Event, History, HistoryError, Kind};
 use crate::machine::{Held, Machine};
 use crate::probe::{self, message_of};
 use crate::progress::{Artifact, ReleaseRef, Stage};
 use crate::report::{Outcome, Report};
-use crate::restore_points::BackupName;
+use crate::restore_points::{self, BackupName, NameError};
 use crate::retention::{self, New};
 use crate::rules::{self, InForce, LetThrough, Reason};
 use crate::settings::Settings;
 use crate::time::utc;
 use crate::version::{self, Version, VersionError};
-use crate::{check, status};
+use crate::{check, status, versions};
 
 mod entries;
 mod to_backup;
+mod to_version;
 
 pub use entries::{entries, set_entries};
 pub(crate) use entries::{moving, moving_to, KEEPS_ITS_FOLDER};
 pub use to_backup::{restore_to, Wish};
+pub use to_version::{rollback_to, Back};
 
 /// A new version must stay good this long, so one that starts and then crashes does not pass.
 const STEADY: Duration = Duration::from_secs(10);
@@ -713,10 +715,13 @@ impl<'a> Change<'a> {
         }
     }
 
-    /// Removes older archives after a finished update, where an owner chose how many stay.
-    fn tidy(&mut self) {
+    /// Removes older archives after a finished update, where an owner chose how many stay, and the images of
+    /// older versions that were built here.
+    fn tidy(&mut self, version: &Version) {
         let new = New::OfUpdate { first: self.first };
-        for line in retention::after(self.stack, self.machine, new).lines() {
+        let mut lines = retention::after(self.stack, self.machine, new).lines();
+        lines.extend(versions::remove_old(self.stack, self.machine, version));
+        for line in lines {
             self.person.show(&line);
         }
     }
@@ -892,6 +897,7 @@ pub fn update_to(
         deployment: DeploymentId::of(machine),
         files: change.files.clone(),
         let_through,
+        backup: None,
     })?;
     change.settle();
 
@@ -925,7 +931,7 @@ pub fn update_to(
     change.person.show(&format!("\n{to} runs."));
     // Only now, with the new version running: the backup of this update was made and verified
     // above, and it is the one that going back puts back, so it stays whatever was chosen.
-    change.tidy();
+    change.tidy(to);
     Ok(())
 }
 
@@ -996,6 +1002,7 @@ pub fn install_of(
         deployment: DeploymentId::of(machine),
         files: change.files.clone(),
         let_through,
+        backup: None,
     })?;
     change.settle();
     let result = change
@@ -1089,6 +1096,7 @@ fn take_back(
         deployment: None,
         files: change.files.clone(),
         let_through: None,
+        backup: None,
     })?;
     // It ran before this change, and there is no other version to turn to.
     change.running_is_enough = true;
@@ -1182,6 +1190,42 @@ fn still_kept(change: &Change, to: &Version) -> Result<(), UpdateError> {
     })
 }
 
+/// The backup that a person chose together with the version. When that change did not finish, the same one goes on.
+fn chosen_backup(last: &Attempt) -> Result<Option<BackupName>, UpdateError> {
+    last.backup
+        .as_ref()
+        .map(|name| name.to_string().parse())
+        .transpose()
+        .map_err(|error: NameError| UpdateError::NotRestored(error.to_string()))
+}
+
+/// The version that going back begins from, and the one it leads to.
+fn way_back(last: &Attempt) -> Result<(Version, Version), UpdateError> {
+    let nothing = |text: &str| Err(UpdateError::NothingBefore(text.to_owned()));
+    match (last.kind, last.ending) {
+        (Kind::Update | Kind::Rollback, Some(Ending::Restored)) => {
+            nothing(&format!(
+                "the last change was taken back already; {} runs",
+                last.from
+            ))
+        }
+        (Kind::Rollback, Some(Ending::Succeeded)) => {
+            nothing(&format!(
+                "the last change already went back to {}; use `orcargo update <version>` for another one",
+                last.to
+            ))
+        }
+        (Kind::Install, _) => {
+            nothing(
+                "only the first start happened here, so there is no version to go back to",
+            )
+        }
+        (Kind::Update, _) => Ok((last.to.clone(), last.from.clone())),
+        // An unfinished rollback goes on to where it was going.
+        (Kind::Rollback, _) => Ok((last.from.clone(), last.to.clone())),
+    }
+}
+
 /// What the person has to agree to before going back.
 fn question(stack: &Stack, database: Database, moment: &str) -> Result<String, UpdateError> {
     let Database::Restore { without_backup } = database else {
@@ -1248,33 +1292,13 @@ pub fn rollback(
         .attempts
         .last()
         .ok_or_else(|| nothing("nothing was updated yet, so there is no version to go back to"))?;
-    let (from, to) = match (last.kind, last.ending) {
-        (Kind::Update, Some(Ending::Restored)) => {
-            return Err(nothing(&format!(
-                "the last update was taken back already; {} runs",
-                last.from
-            )));
-        }
-        (Kind::Rollback, Some(Ending::Succeeded)) => {
-            return Err(nothing(&format!(
-                "the last change already went back to {}; use `orcargo update <version>` for another one",
-                last.to
-            )));
-        }
-        (Kind::Install, _) => {
-            return Err(nothing(
-                "only the first start happened here, so there is no version to go back to",
-            ));
-        }
-        (Kind::Update, _) => (last.to.clone(), last.from.clone()),
-        // An unfinished rollback goes on to where it was going.
-        (Kind::Rollback, _) => (last.from.clone(), last.to.clone()),
-    };
+    let (from, to) = way_back(last)?;
     change.first = last.first;
     change.before = last.before;
     // As when it goes back by itself: the page that is asked for can be one that only the newer version has.
     change.running_is_enough = stack.settings.rollback.automatic;
     change.files.clone_from(&last.files);
+    let named = chosen_backup(last)?;
     still_kept(&change, &to)?;
     let moment = last.before.map(utc).unwrap_or_default();
 
@@ -1292,7 +1316,12 @@ pub fn rollback(
         (true, Some(database)) => database,
         (true, None) => return Err(UpdateError::Failed(choices(stack, &to, &moment))),
     };
-    let restore = &stack.settings.rollback.restore_database;
+    let restore = if named.is_some() {
+        restore_points::steps(stack).unwrap_or_default()
+    } else {
+        stack.settings.rollback.restore_database.clone()
+    };
+    change.backup = named.as_ref();
     let question = question(stack, database, &moment)?;
     // Losing data is always asked, also where other changes are not.
     let ask = stack.settings.confirm || matches!(database, Database::Restore { .. });
@@ -1319,9 +1348,10 @@ pub fn rollback(
         deployment: None,
         files: change.files.clone(),
         let_through: None,
+        backup: named.clone(),
     })?;
     let steps: &[String] = if matches!(database, Database::Restore { .. }) {
-        restore
+        &restore
     } else {
         &[]
     };

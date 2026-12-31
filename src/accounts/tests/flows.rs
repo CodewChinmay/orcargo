@@ -734,6 +734,13 @@ fn an_app_from_an_image_with_a_tag_can_be_updated_and_one_with_a_digest_stays() 
         compose.contains("image: \"registry.example.com:5000/team/app:${APP_VERSION:?}\"\n"),
         "{compose}"
     );
+    // It goes back to a version of choice, and Orcargo knows no data of it.
+    let list = crate::versions::list(&stack, &crate::machine::Local::new(folder.clone())).unwrap();
+    assert_eq!(
+        (list.version.to_string().as_str(), list.data),
+        ("1.4", false)
+    );
+    assert_eq!(list.earlier.len(), 0);
     // A variable of the owner leaves the version where an update finds and changes it.
     let path = format!("stacks/{}/variables", made["number"]);
     let variable = json!({ "name": "KEY", "value": "synthetic", "secret": false });
@@ -942,25 +949,45 @@ fn only_an_owner_who_gave_the_password_again_may_put_a_database_back() {
     let (key, _) = world.key(&ann, Operator);
     let to_backup = json!({ "do": "restore", "backup": "a.sql", "made": 1, "name": "shop", "without_backup": true })
         .to_string();
+    let to_version = json!({ "do": "back_to", "version": "1.0", "data": { "restore": { "made": 1, "name": "shop", "without_backup": true } } })
+        .to_string();
     for who in [&otto.token, &adam.token, &key] {
         // Written in another way it is the same order.
         for body in [
             &restore,
             &restore.replace("restore", "r\\u0065store"),
             &to_backup,
+            &to_version,
         ] {
             let reply = order(who, body);
             assert_eq!(reply.status, 403, "{}", reply.body);
         }
     }
     world.clock.fetch_add(3600, Ordering::SeqCst);
-    for body in [&restore, &to_backup] {
+    for body in [&restore, &to_backup, &to_version] {
         let reply = order(&ann.token, body);
         assert_eq!(reply.json(), json!({ "needs": "confirm" }));
     }
     assert_eq!(Jobs::of(&world.folder.stack()).last().unwrap(), 0);
 
     world.ok("POST", "me/confirm", &ann, &json!({ "password": PASSWORD }));
+    for (body, said) in [
+        (
+            to_version.replace("shop", "other"),
+            "not the name of this stack",
+        ),
+        (
+            to_version.replace(",\"without_backup\":true", ""),
+            "without_backup",
+        ),
+    ] {
+        let reply = order(&ann.token, &body);
+        assert!(
+            reply.status != 200 && reply.body.contains(said),
+            "{}",
+            reply.body
+        );
+    }
     let reply = order(&ann.token, &restore);
     assert_eq!(reply.status, 200, "{}", reply.body);
     let begun = Jobs::of(&world.folder.stack()).read(1).unwrap();
@@ -992,9 +1019,18 @@ fn an_operator_still_goes_back_with_the_database_as_it_is() {
     let world = World::empty();
     let ann = world.owner("ann");
     let otto = world.add(&ann, "otto", Operator);
-    let keep = json!({ "do": "rollback", "database": "keep" }).to_string();
-    let reply = world.send("POST", "stacks/0/act", Some(&otto.token), &keep);
-    assert_eq!(reply.status, 200, "{}", reply.body);
+    for (keep, title) in [
+        (json!({ "do": "rollback", "database": "keep" }), "Go back"),
+        (
+            json!({ "do": "back_to", "version": "1.0", "data": "keep" }),
+            "Go back to 1.0, keep the data",
+        ),
+    ] {
+        let reply = world.send("POST", "stacks/0/act", Some(&otto.token), &keep.to_string());
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        let jobs = Jobs::of(&world.folder.stack());
+        assert_eq!(jobs.read(jobs.last().unwrap()).unwrap().title, title);
+    }
 }
 
 #[test]
