@@ -53,7 +53,8 @@ their documentation, never code. We read them; we did not run them.
 | `orcargo check` | Is this machine and its settings ready? Tools, disk, memory, ports, missing settings, a valid Compose file | No | 1 |
 | `orcargo status` | Version, state and health of every service, disk, last backup | No | 1 |
 | `orcargo update <version>` | Runs the update steps in order and stops at the first failure | Yes | 2 |
-| `orcargo rollback` | Goes back to the previous version | Yes | 2 |
+| `orcargo rollback` | Goes back to the previous version; with `--to`, to one of the last five of an app from code or an image | Yes | 2 |
+| `orcargo versions` | Lists those five, with the moment of the newest backup that has the data of each | No | |
 | `orcargo install <version>` | The first start on a new server | Yes | 2 |
 | `orcargo deploy <version>` | From a laptop: sends the files of a version, and installs or updates on the server | Yes | 2 |
 | `orcargo deploy-key` | Prints the line for `authorized_keys` that binds an SSH key to one environment: it may look, and change the version | No | |
@@ -388,6 +389,13 @@ file. Accounts, or answering a network, would change that; then look again, crat
   from code does: there the backup and the steps that put it back are Orcargo's own. The failed update ends in the history first, then the way
   back begins as a change of its own, so a crash in between leaves something that `rollback` can finish. It never follows an attempt that was
   left open: the backup is from before that one, and people may have used the stack since.
+- **Going back to a version of choice is for an app that was made in the panel from code or an image.** Only what ran well is offered, and only
+  while the last change is settled. A person says each time whether the data stays or goes back; with a choice missing, nothing happens. When the
+  version does not work on the data of now, the one before starts again: no step touched its data. After data was put back, only a
+  person decides. The history names the backup, so a plain `rollback` goes on with the same one after a failure.
+- **Only images that Orcargo built for this very app are removed,** by name, after an update that ended well: those that ran before the last five
+  versions, and those that never ran and were built before all that stay. While fewer than five ran, all stay. `docker image rm` runs without force, so
+  Docker keeps one that a container uses.
 - **The version lives in the env file only.** A variable of the same name in the shell would win over the file, so
   Orcargo refuses to start then.
 - **A backup is put back only under the version that made it.** Its version comes from the history; what is not certain is refused. The list is

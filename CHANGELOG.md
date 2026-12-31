@@ -5,6 +5,17 @@ break something, and says so here.
 
 ## [Unreleased]
 
+**New:**
+
+- An app from code or from an image goes back to one of its last five versions, without a build: `orcargo versions` lists them, and
+  `orcargo rollback --to <version>` starts one. You say whether the data stays or goes back to the backup of that version. When it does not work on the
+  data as it is, the version that ran before starts again by itself.
+  See [back to an earlier version](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#back-to-an-earlier-version).
+
+**Changed:**
+
+- After an update of an app from code that ended well, Orcargo removes the images it built for older versions. The version in use and the five before it stay.
+
 ## [0.17.0] - 2026-12-31
 
 Your own code: Orcargo builds it, starts it, and goes back by itself when a new version fails.

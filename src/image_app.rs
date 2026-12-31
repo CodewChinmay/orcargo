@@ -4,6 +4,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use crate::apps::Draft;
+use crate::config::Stack;
 use crate::version::Version;
 
 /// The setting in the app's dotenv file that holds the tag, as in the catalogue.
@@ -102,9 +103,34 @@ impl Reference {
     }
 }
 
+/// Whether the settings are those of an app that was made from an image whose tag can change.
+pub(crate) fn made(stack: &Stack) -> bool {
+    let update = stack.settings.update.as_ref();
+    update.is_some_and(|update| update.before_migrate.iter().any(|step| step == NO_BACKUP))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_of_this_kind_is_known_by_its_settings() {
+        let folder = std::env::temp_dir().join(format!("orcargo-image-app-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("orcargo.yaml");
+        for (reference, known) in [("nginx:1.28", true), (PINNED, false)] {
+            let settings = draft(reference).0.settings;
+            let text = format!(
+                "version: 1\nname: web\nenvironments:\n  default:\n    compose_file: compose.yaml\n    env_file: .env\n{settings}"
+            );
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(made(&crate::config::load(&path, None).unwrap()), known);
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    const PINNED: &str =
+        "nginx@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     fn draft(text: &str) -> (Draft, bool) {
         let reference = Reference::try_from(text.to_owned()).unwrap();

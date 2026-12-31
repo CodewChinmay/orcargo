@@ -149,8 +149,13 @@ enum Command {
         #[command(flatten)]
         options: Act,
     },
-    /// Go back to the version before the last update
+    /// The versions of an app from code or from an image that it can go back to. This changes nothing
+    Versions(Look),
+    /// Go back to the version before the last update, or to an earlier one of an app from code or an image
     Rollback {
+        /// One of the versions that `orcargo versions` lists, for an app made in the panel. Nothing is built again
+        #[arg(long, value_name = "VERSION")]
+        to: Option<Version>,
         /// What to do with a database the update may have changed
         #[arg(long, value_enum)]
         database: Option<DatabaseChoice>,
@@ -564,14 +569,16 @@ fn changed(result: Result<(), UpdateError>) -> anyhow::Result<ExitCode> {
 
 fn roll_back(
     options: &Act,
+    to: Option<&Version>,
     database: Option<DatabaseChoice>,
     without_backup: bool,
 ) -> anyhow::Result<ExitCode> {
     let database = database
         .map(|choice| choice.with(without_backup))
         .transpose()?;
-    change(options, |stack, machine, terminal| {
-        update::rollback(stack, machine, terminal, database)
+    change(options, |stack, machine, terminal| match to {
+        Some(to) => update::rollback_to(stack, machine, terminal, to, database),
+        None => update::rollback(stack, machine, terminal, database),
     })
 }
 
@@ -1651,11 +1658,13 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
                 update::update_to(stack, machine, terminal, &version, release)
             },
         ),
+        Command::Versions(options) => restore_command::versions(&options),
         Command::Rollback {
+            to,
             database,
             without_backup,
             options,
-        } => roll_back(&options, database, without_backup),
+        } => roll_back(&options, to.as_ref(), database, without_backup),
         Command::Install {
             version,
             sent,

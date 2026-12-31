@@ -267,6 +267,60 @@ backup=$(cd "$app/backups" && find . -name 'manual.*' -newer "$work/earlier")
 orcargo 0 restore "${backup#./}" --yes --file "$app/orcargo.yaml"
 expect "the notes" "$notes" "$(inside 'cat /data/notes')"
 
+running() {
+  sed -n 's/^APP_VERSION=//p' "$app/.env"
+}
+
+say "back to an earlier version on the data as it is now, without a build"
+five=$(running)
+orcargo 1 rollback --to "$two" --yes --file "$app/orcargo.yaml"
+said "--database keep"
+said "--database restore"
+expect "version served" five "$(page)"
+# The restore above made a backup with the note that it took away, and the newest one counts.
+orcargo 0 backup --file "$app/orcargo.yaml"
+began=$SECONDS
+orcargo 0 rollback --to "$two" --database keep --yes --file "$app/orcargo.yaml"
+printf 'it took %s seconds, with the ten that a version must stay good\n' "$((SECONDS - began))"
+expect "version served" two "$(page)"
+expect "the notes" "$notes" "$(inside 'cat /data/notes')"
+
+say "and to another one with the data of its newest backup"
+inside 'echo "of version two" >>/data/notes'
+orcargo 0 rollback --to "$five" --database restore --yes --file "$app/orcargo.yaml"
+expect "version served" five "$(page)"
+expect "the notes" "$notes" "$(inside 'cat /data/notes')"
+orcargo 0 rollback --to "$two" --database restore --yes --file "$app/orcargo.yaml"
+expect "the notes that version two left" "of version two" "$(inside 'tail -n 1 /data/notes')"
+orcargo 0 rollback --to "$five" --database restore --yes --file "$app/orcargo.yaml"
+expect "the notes" "$notes" "$(inside 'cat /data/notes')"
+
+say "an earlier version that does not work on the data of now makes room again"
+code six 'true' 'test ! -e /data/newer || exit 1; echo ok >/tmp/www/health'
+update 0
+six=$(running)
+code seven 'touch /data/newer' "$healthy"
+update 0
+seven=$(running)
+impatient
+orcargo 1 rollback --to "$six" --database keep --yes --file "$app/orcargo.yaml"
+patient
+said "Version $seven runs again."
+expect "version served" seven "$(page)"
+
+say "only the version in use and the five before it keep their images"
+built() {
+  docker image ls "$(sed -n 's/^APP_IMAGE=//p' "$app/.env")" --format '{{.Tag}}' | sort
+}
+for number in eight nine; do
+  code "$number" 'true' "$healthy"
+  update 0
+done
+said "older images of this app"
+expect "the oldest image" "$two" "$(built | head -n 1)"
+orcargo 0 versions --file "$app/orcargo.yaml"
+expect "versions to go back to" 5 "$(grep -cE '^ +[0-9]{8}-[0-9]{6} +[0-9-]+ ' "$work/output")"
+
 say "a new app that says it all at once and does not run as root"
 code one 'id -u >/data/prepared' "$healthy"
 printf 'RUN mkdir /data && chown 1000:1000 /data\nUSER 1000:1000\n' >>"$work/code/Dockerfile"
