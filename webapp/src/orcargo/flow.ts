@@ -30,7 +30,7 @@ export interface Followed {
 const STARTS = /: (?:from \S+ to|back from \S+ to) (\S+)\.$/;
 const STEP = /^> (.+)$/;
 const HEALTH = /^Waiting until (\S+) is healthy, at most (.+)\.$/;
-const BACK = /^The database was not changed\. Starting (\S+) again\.$/;
+const BACK = /^(?:The database was not changed|It goes back by itself)\. Starting (\S+) again\.$/;
 const RUNS = /^(\S+) runs\.$/;
 
 /**
@@ -57,7 +57,8 @@ export function stagesOf(job: Followed, lines: string[], missing: number): Stage
   let command = "";
   let limit = "";
   let version = "";
-  // An update that failed before the database could change starts the old version again by itself.
+  // An update can start the old version again by itself: always before the database could change, and later when
+  // the settings of the stack ask for it.
   let back: { from: number; version: string; step: string } | null = null;
   const reach = (stage: number) => {
     seen = true;

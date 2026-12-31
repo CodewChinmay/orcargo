@@ -17,9 +17,12 @@ use serde::{Deserialize, Serialize};
 use crate::act::{self, Action};
 use crate::asker::Asker;
 use crate::backup;
-use crate::config::Stack;
+use crate::build::{self, Code};
+use crate::code_app::Entries;
+use crate::config::{self, Stack};
 use crate::copies;
 use crate::deploy::{Plan, Server};
+use crate::git::Source;
 use crate::history;
 use crate::lock;
 use crate::machine::Machine;
@@ -41,6 +44,13 @@ const INTERRUPTED: &str = "it stopped in the middle; look at the state of the st
 
 /// How the title of a deployment begins; its version follows.
 const DEPLOY: &str = "Deploy ";
+/// How the title of a build begins; its version follows.
+const BUILD: &str = "Build ";
+/// The title of setting what an app from code says about itself.
+const ENTRIES: &str = "Set data folder, command and health page";
+/// What is shown when an app from code said something new about itself, and when it did not.
+const KEEPS_THEM: &str = "The app keeps these answers from now on.";
+const HAD_THEM: &str = "The app had these answers already.";
 /// The title of a backup that nobody ordered.
 const SCHEDULED: &str = "Scheduled backup";
 
@@ -68,6 +78,22 @@ pub enum ChangeOrder {
         /// The owner said that there is no backup. Only an app without a backup command takes it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         without_backup: bool,
+    },
+    /// Build the zip file that was sent for this version, and start it.
+    Build {
+        /// Which one it becomes.
+        version: Version,
+        /// The newest commit of the Git server of the app is built, and not a file.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        git: bool,
+    },
+    /// Set what an app from code says about itself. The command in it runs in the container of the app only, where
+    /// the code that the same owner sends runs anyway.
+    Entries {
+        /// All of it, as it is from now on.
+        entries: Entries,
+        /// What the page showed before. When it is something else by now, nothing is written over.
+        was: Entries,
     },
     /// `orcargo update`.
     Update {
@@ -165,6 +191,14 @@ impl Order {
         matches!(self, Self::Change(ChangeOrder::Restore { name, .. }) if name != stack)
     }
 
+    pub(crate) const fn is_build(&self) -> bool {
+        matches!(self, Self::Change(ChangeOrder::Build { .. }))
+    }
+
+    pub(crate) const fn is_entries(&self) -> bool {
+        matches!(self, Self::Change(ChangeOrder::Entries { .. }))
+    }
+
     pub(crate) const fn is_deploy(&self) -> bool {
         matches!(self, Self::Change(ChangeOrder::Deploy { .. }))
     }
@@ -178,6 +212,8 @@ impl Order {
             Self::Act(Action::Restart { name }) => format!("Restart {name}"),
             Self::Act(Action::StartAll) => "Start everything".to_owned(),
             Self::Act(Action::StopAll) => "Stop everything".to_owned(),
+            Self::Change(ChangeOrder::Build { version, .. }) => format!("{BUILD}{version}"),
+            Self::Change(ChangeOrder::Entries { .. }) => ENTRIES.to_owned(),
             Self::Change(ChangeOrder::Update { version }) => format!("Update to {version}"),
             Self::Change(ChangeOrder::Deploy { version, .. }) => deployment(version),
             Self::Change(ChangeOrder::Rollback {
@@ -219,8 +255,21 @@ impl Order {
         machine: &dyn Machine,
         person: &mut dyn Person,
     ) -> Result<(), String> {
+        if let Self::Change(ChangeOrder::Build { version, git }) = self {
+            built(stack, machine, person, version, *git)?;
+        }
+        // Not before: a build changes nothing that runs.
         let _lock = lock::change(stack).map_err(|error| error.to_string())?;
         match self {
+            Self::Change(ChangeOrder::Build { version, .. }) => {
+                start_built(stack, machine, person, version)
+            }
+            Self::Change(ChangeOrder::Entries { entries, was }) => {
+                let changed = update::set_entries(stack, machine, person, entries, Some(was))
+                    .map_err(|error| error.to_string())?;
+                person.show(changed.map_or(HAD_THEM, |_| KEEPS_THEM));
+                Ok(())
+            }
             Self::Act(action) => {
                 act::run(stack, machine, person, action).map_err(|error| error.to_string())
             }
@@ -305,6 +354,40 @@ impl Order {
             }
         }
     }
+}
+
+/// Builds a version of an app made in the panel, from its Git server or from the file that was sent.
+fn built(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+    git: bool,
+) -> Result<(), String> {
+    let source = if git {
+        let source = Source::of(stack, machine).map_err(|error| error.to_string())?;
+        Some(source.ok_or("this app has no Git server any more")?)
+    } else {
+        None
+    };
+    let code = source.as_ref().map_or(Code::Zip, Code::Git);
+    // Such an app stands in the data folder of the panel.
+    let data = stack.folder.parent().unwrap_or(&stack.folder);
+    build::run(stack, machine, data, code, version, None, person).map_err(|error| error.to_string())
+}
+
+/// Starts the version that was built, under the lock.
+pub(crate) fn start_built(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+) -> Result<(), String> {
+    build::still_wanted(stack, machine, version).map_err(|error| error.to_string())?;
+    // Read again: what the app says about its data can have changed since the build began.
+    let stack =
+        config::load(&stack.file, Some(&stack.environment)).map_err(|error| error.to_string())?;
+    build::start(&stack, machine, person, version).map_err(|error| error.to_string())
 }
 
 /// The name of a deployment of this version.
@@ -453,6 +536,18 @@ impl Job {
     #[must_use]
     pub fn is_of_stack(&self) -> bool {
         self.id == 0 || !(self.title.is_empty() || self.is_deployment())
+    }
+
+    /// Whether it builds a version of an app.
+    #[must_use]
+    pub fn is_build(&self) -> bool {
+        self.title.starts_with(BUILD)
+    }
+
+    /// Whether it sets what an app from code says about itself. It can lose files, so only an owner answers it.
+    #[must_use]
+    pub fn is_entries(&self) -> bool {
+        self.title == ENTRIES
     }
 
     /// The version that it deploys to a server.
@@ -836,9 +931,7 @@ pub fn work(
     Ok(())
 }
 
-/// Deploys from a terminal, and writes it down as a change of the stack, so a page shows it too. The
-/// terminal alone answers its question. A file that cannot be written is said once in the terminal and
-/// stops nothing. `deploy` gets the number of the change, when it has one, and the person to follow.
+/// Deploys from a terminal, as [`in_terminal`].
 ///
 /// # Errors
 /// Those of `deploy`.
@@ -849,26 +942,49 @@ pub fn deploy_in_terminal<E: Display>(
     version: &Version,
     deploy: impl FnOnce(Option<u64>, &mut dyn Person) -> Result<(), E>,
 ) -> Result<(), E> {
+    in_terminal(stack, machine, person, &deployment(version), deploy)
+}
+
+/// Builds a version from a terminal, as [`in_terminal`].
+///
+/// # Errors
+/// Those of `build`.
+pub fn build_in_terminal<E: Display>(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    version: &Version,
+    build: impl FnOnce(&mut dyn Person) -> Result<(), E>,
+) -> Result<(), E> {
+    let title = format!("{BUILD}{version}");
+    in_terminal(stack, machine, person, &title, |_, person| build(person))
+}
+
+/// Does something in a terminal, and writes it down as a change of the stack, so a page shows it too. The
+/// terminal alone answers its question. A file that cannot be written is said once in the terminal and
+/// stops nothing. `act` gets the number of the change, when it has one, and the person to follow.
+fn in_terminal<E: Display>(
+    stack: &Stack,
+    machine: &dyn Machine,
+    person: &mut dyn Person,
+    title: &str,
+    act: impl FnOnce(Option<u64>, &mut dyn Person) -> Result<(), E>,
+) -> Result<(), E> {
     let jobs = Jobs::of(stack);
     let by = person.asker();
     let begun = lock::make_folder(stack)
         .map_err(|error| error.to_string())
         .and_then(|()| {
-            jobs.begin(
-                &deployment(version),
-                machine.now(),
-                by.as_ref(),
-                Origin::Terminal,
-            )
-            .map_err(|error| error.to_string())
+            jobs.begin(title, machine.now(), by.as_ref(), Origin::Terminal)
+                .map_err(|error| error.to_string())
         });
     let (number, file) = match begun {
         Ok(begun) => begun,
         Err(error) => {
             person.show(&format!(
-                "The panel will not show this deployment, as it cannot be written down: {error}"
+                "The panel will not show this change, as it cannot be written down: {error}"
             ));
-            return deploy(None, person);
+            return act(None, person);
         }
     };
     let mut both = InTerminal {
@@ -876,7 +992,7 @@ pub fn deploy_in_terminal<E: Display>(
         recorder: Recorder::new(jobs, machine, number, &file, by),
         told: false,
     };
-    let result = deploy(Some(number), &mut both);
+    let result = act(Some(number), &mut both);
     both.record(|recorder| {
         recorder.write(&Event::Ended {
             time: machine.now(),
@@ -886,7 +1002,7 @@ pub fn deploy_in_terminal<E: Display>(
     result
 }
 
-/// The person at a terminal, whose deployment is written down as well.
+/// The person at a terminal, whose change is written down as well.
 struct InTerminal<'a> {
     terminal: &'a mut dyn Person,
     recorder: Recorder<'a>,
@@ -899,9 +1015,8 @@ impl InTerminal<'_> {
         write(&mut self.recorder);
         if self.recorder.incomplete && !self.told {
             self.told = true;
-            self.terminal.show(
-                "The panel may show this deployment only in part: its file cannot be written.",
-            );
+            self.terminal
+                .show("The panel may show this change only in part: its file cannot be written.");
         }
     }
 }
@@ -914,6 +1029,14 @@ impl Person for InTerminal<'_> {
     fn show(&mut self, line: &str) {
         self.terminal.show(line);
         self.record(|recorder| recorder.show(line));
+    }
+
+    fn changes(&mut self) {
+        self.terminal.changes();
+    }
+
+    fn stopped(&mut self) -> bool {
+        self.terminal.stopped()
     }
 
     fn agrees(&mut self, question: &str) -> bool {

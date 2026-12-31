@@ -14,7 +14,9 @@ use serde_json::json;
 
 use crate::addresses::AddressBook;
 use crate::asker::{Asker, Caller, Role};
+use crate::code_app::Entries;
 use crate::config::Stack;
+use crate::git::Source;
 use crate::history::{Attempt, Backup, History, Restore};
 use crate::job::{self, Job, Jobs, Order, Origin};
 use crate::lock;
@@ -25,7 +27,8 @@ use crate::restore_points::{self, PointsError, RestorePoints};
 use crate::stacks::{Listed, State};
 use crate::store::Number;
 use crate::text::{self, ProgramText};
-use crate::{act, backup, check, compose, disk, status, version, watch};
+use crate::version::Version;
+use crate::{act, backup, build, check, compose, disk, status, version, watch};
 
 mod log_lines;
 mod workspace;
@@ -96,6 +99,17 @@ pub(crate) fn unknown() -> Refusal {
 
 fn failed(message: impl Into<String>) -> Refusal {
     refuse(StatusCode::BAD_GATEWAY, message)
+}
+
+/// Puts a file where it is asked to.
+type Claim<'a> = Box<dyn FnOnce(&Path) -> Result<(), Refusal> + 'a>;
+
+/// Where the code of a build comes from.
+pub(crate) enum Sent<'a> {
+    /// A zip file.
+    File(Claim<'a>),
+    /// The Git server of the app.
+    Git,
 }
 
 /// What somebody without the role for more reads when something went wrong on this side. A stranger at the
@@ -478,6 +492,86 @@ impl<M: Machine + Sync> Panel<M> {
         )
     }
 
+    /// Begins to build a version of a stack that Orcargo builds, and gives the number of the change.
+    pub(crate) fn build(
+        &self,
+        stack: &Stack,
+        machine: &dyn Machine,
+        who: &Asker,
+        version: Version,
+        sent: Sent<'_>,
+    ) -> Result<u64, Refusal> {
+        let file = build::zip_file(stack, &version);
+        let git = matches!(sent, Sent::Git);
+        let order = Order::Change(job::ChangeOrder::Build { version, git });
+        let jobs = Jobs::of(stack);
+        // Before the file is taken, so that it can be used again.
+        nothing_runs(&jobs, &order)?;
+        lock::make_folder(stack).map_err(|error| failed(error.to_string()))?;
+        match sent {
+            Sent::File(claim) => claim(&file)?,
+            Sent::Git => {
+                let known =
+                    Source::of(stack, machine).map_err(|error| failed(error.to_string()))?;
+                known.ok_or_else(|| {
+                    refuse(
+                        StatusCode::CONFLICT,
+                        "this app has no Git server; give the address of its code first",
+                    )
+                })?;
+            }
+        }
+        begin_order(&jobs, stack, machine, &self.launch, who, &order).inspect_err(|_| {
+            // Nobody will build it. The reason that is told is why it did not begin.
+            drop(std::fs::remove_file(&file));
+        })
+    }
+
+    /// The same for an app that is there.
+    pub(crate) fn build_app(
+        &self,
+        number: Number,
+        who: &Asker,
+        version: Version,
+        sent: Sent<'_>,
+    ) -> Result<u64, Refusal> {
+        let sites = self.sites();
+        let site = sites
+            .iter()
+            .find(|site| site.number == number && site.managed)
+            .ok_or_else(unknown)?;
+        let ready = site.ready.as_ref().map_err(|_| {
+            refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the app settings cannot be used",
+            )
+        })?;
+        if site.removed() {
+            return Err(refuse(StatusCode::CONFLICT, "the app was removed"));
+        }
+        if !ready.is_built_here() {
+            return Err(refuse(
+                StatusCode::CONFLICT,
+                "this app was not made from code, so there is nothing to build",
+            ));
+        }
+        self.build(&ready.stack, &ready.machine, who, version, sent)
+    }
+
+    /// Begins to change what an app from code says about itself, and gives the number of the change.
+    pub(crate) fn set_entries(
+        &self,
+        stack: &Stack,
+        machine: &dyn Machine,
+        who: &Asker,
+        entries: Entries,
+        was: Entries,
+    ) -> Result<u64, Refusal> {
+        lock::make_folder(stack).map_err(|error| failed(error.to_string()))?;
+        let order = Order::Change(job::ChangeOrder::Entries { entries, was });
+        begin_order(&Jobs::of(stack), stack, machine, &self.launch, who, &order)
+    }
+
     /// Answers a request. A change goes on in a program of its own.
     ///
     /// # Errors
@@ -568,7 +662,7 @@ impl<M: Machine + Sync> Panel<M> {
                     .map_err(unreadable)?,
             ),
             ("POST", "act") => ready.begin(&self.launch, &ask.caller.asker, ask.body),
-            ("POST", "reply") => ready.reply(&ask.caller.asker, ask.body),
+            ("POST", "reply") => ready.reply(ask.caller, ask.body),
             _ => Err(unknown()),
         }
     }
@@ -732,6 +826,9 @@ impl<M: Machine + Sync> Site<M> {
                     fields.insert("removed".to_owned(), json!(true));
                 }
             }
+            if ready.is_some_and(Ready::is_built_here) {
+                fields.insert("from_code".to_owned(), json!(true));
+            }
             // Absent means not known, never that the app keeps running.
             if ready.is_some_and(|ready| backup::stops_app(&ready.stack)) {
                 fields.insert("backup_stops_app".to_owned(), json!(true));
@@ -747,6 +844,11 @@ impl<M: Machine + Sync> Site<M> {
 impl<M: Machine + Sync> Ready<M> {
     fn jobs(&self) -> Jobs {
         Jobs::of(&self.stack)
+    }
+
+    /// Whether Orcargo builds its image from code.
+    fn is_built_here(&self) -> bool {
+        build::is_from_code(&self.stack, &self.machine).is_ok_and(|built| built)
     }
 
     fn alerts(
@@ -773,7 +875,9 @@ impl<M: Machine + Sync> Ready<M> {
             return (Watched::Off, trouble, old);
         }
         let late = every.as_secs().saturating_mul(BEHIND).max(LEAST_BEHIND);
-        let watched = if self.machine.locked(&lock::change_file(&self.stack)) {
+        let watched = if self.machine.locked(&lock::change_file(&self.stack))
+            || watch::first_build(&self.stack, &self.machine)
+        {
             Watched::Paused
         } else if alerts
             .looked
@@ -985,6 +1089,18 @@ impl<M: Machine + Sync> Ready<M> {
         if order.is_removal() {
             return Err(refuse(StatusCode::FORBIDDEN, "use the app removal form"));
         }
+        if order.is_build() {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "send the code as a zip file for this",
+            ));
+        }
+        if order.is_entries() {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "use the form of the app for this",
+            ));
+        }
         if order.is_deploy() {
             return Err(refuse(
                 StatusCode::FORBIDDEN,
@@ -1024,42 +1140,18 @@ impl<M: Machine + Sync> Ready<M> {
     }
 
     fn begin_order(&self, launch: &Launch, asker: &Asker, order: &Order) -> Answer {
-        let jobs = self.jobs();
-        let last = jobs
-            .last()
-            .and_then(|number| jobs.read(number))
-            .map_err(unreadable)?;
-        if last.running {
-            return Err(refuse(
-                StatusCode::CONFLICT,
-                format!("\"{}\" still runs", last.title),
-            ));
-        }
-        let order_text = text_of(order)?;
-        let (id, file) = jobs
-            .begin(
-                &order.title(),
-                self.machine.now(),
-                Some(asker),
-                Origin::Panel,
-            )
-            .map_err(|error| match error.kind() {
-                io::ErrorKind::AlreadyExists => {
-                    refuse(StatusCode::CONFLICT, "another page was faster; look again")
-                }
-                _ => failed(format!("cannot write down what begins: {error}")),
-            })?;
-        let ours = file.try_clone().map_err(unreadable)?;
-        if let Err(error) = launch(&self.stack, id, &order_text, file) {
-            let problem = format!("cannot start it: {error}");
-            // Without this line it counts as interrupted, which is true as well.
-            drop(job::fail(&ours, self.machine.now(), &problem));
-            return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, problem));
-        }
+        let id = begin_order(
+            &self.jobs(),
+            &self.stack,
+            &self.machine,
+            launch,
+            asker,
+            order,
+        )?;
         text_of(&json!({ "id": id }))
     }
 
-    fn reply(&self, asker: &Asker, body: &str) -> Answer {
+    fn reply(&self, caller: &Caller, body: &str) -> Answer {
         let reply: Reply =
             object(body).ok_or_else(|| refuse(StatusCode::BAD_REQUEST, "this is not an answer"))?;
         let job = self.jobs().read(reply.job).map_err(unreadable_or_unknown)?;
@@ -1067,7 +1159,13 @@ impl<M: Machine + Sync> Ready<M> {
         if !job.is_of_stack() {
             return Err(unknown());
         }
-        self.answer_job(asker, &reply)
+        if job.is_entries() && caller.role < Role::Owner {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "only an owner answers this question, as files of the app can be lost",
+            ));
+        }
+        self.answer_job(&caller.asker, &reply)
     }
 
     fn answer_job(&self, asker: &Asker, reply: &Reply) -> Answer {
@@ -1100,6 +1198,51 @@ impl<M: Machine + Sync> Ready<M> {
 
 /// What ends a line that was cut.
 const CUT: &str = " [cut: the line is longer than one answer holds]";
+
+/// Refuses an order while another change of the stack runs. A build waits for its turn by itself, and takes the place
+/// of an older one that waits.
+fn nothing_runs(jobs: &Jobs, order: &Order) -> Result<(), Refusal> {
+    let last = jobs
+        .last()
+        .and_then(|number| jobs.read(number))
+        .map_err(unreadable)?;
+    if last.running && !(order.is_build() && last.is_build()) {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            format!("\"{}\" still runs", last.title),
+        ));
+    }
+    Ok(())
+}
+
+/// Starts the program of an order, and gives the number of the change.
+fn begin_order(
+    jobs: &Jobs,
+    stack: &Stack,
+    machine: &dyn Machine,
+    launch: &Launch,
+    asker: &Asker,
+    order: &Order,
+) -> Result<u64, Refusal> {
+    nothing_runs(jobs, order)?;
+    let order_text = text_of(order)?;
+    let (id, file) = jobs
+        .begin(&order.title(), machine.now(), Some(asker), Origin::Panel)
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => {
+                refuse(StatusCode::CONFLICT, "another page was faster; look again")
+            }
+            _ => failed(format!("cannot write down what begins: {error}")),
+        })?;
+    let ours = file.try_clone().map_err(unreadable)?;
+    if let Err(error) = launch(stack, id, &order_text, file) {
+        let problem = format!("cannot start it: {error}");
+        // Without this line it counts as interrupted, which is true as well.
+        drop(job::fail(&ours, machine.now(), &problem));
+        return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, problem));
+    }
+    Ok(id)
+}
 
 /// The newest lines that fit in one answer, and how many before them are left out. A line that
 /// is longer than a whole answer is cut to the room that is left, and marked.

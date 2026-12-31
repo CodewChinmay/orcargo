@@ -13,6 +13,7 @@ mod key;
 mod rules;
 mod server;
 mod socket;
+mod upload;
 
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
@@ -30,6 +31,7 @@ use crate::accounts::Accounts;
 use crate::asker::{Asker, Caller, Role};
 use crate::machine::Machine;
 use crate::panel::Panel;
+use crate::uploads;
 
 /// The port when none is given.
 pub const PORT: u16 = 7410;
@@ -38,6 +40,9 @@ pub const PORT: u16 = 7410;
 const PATIENCE: Duration = Duration::from_secs(5);
 /// The largest request that is read, headers included. The page sends far less.
 const LARGEST: usize = 16 * 1024;
+/// The largest file that is taken in, with room for the headers. Only [`Endpoint::Upload`] takes one, from
+/// somebody who may send it.
+const LARGEST_FILE: usize = uploads::MOST + LARGEST;
 /// How many requests are in work at the same time, for those we know. Without an end to it, a program
 /// that only asks would take the file handles that a running update needs.
 const MOST: usize = 32;

@@ -9,9 +9,12 @@
 
 mod alerts;
 mod attacks;
+mod code;
 mod copies;
+mod entries;
 mod every;
 mod flows;
+mod git;
 mod shapes;
 
 use std::fmt::Write as _;
@@ -193,6 +196,17 @@ impl Machine for Messenger {
     fn run(&self, program: &str, args: &[&str], _: Duration) -> Result<Output, RunError> {
         assert_eq!(program, "docker", "a secret would be in the arguments");
         self.restic.calls.lock().unwrap().push(args.join(" "));
+        // The container with Git: the key of a server, and a new key.
+        let git = [("ssh-keyscan", git::SCAN), ("-f /secret/key", git::KEY)];
+        for (word, says) in git {
+            if args.iter().any(|arg| arg.contains(word)) {
+                return Ok(Output {
+                    success: true,
+                    stdout: says.to_owned(),
+                    stderr: String::new(),
+                });
+            }
+        }
         Ok(Output {
             success: true,
             stdout: (*self.restic.look.lock().unwrap()).to_owned(),
@@ -396,6 +410,22 @@ impl Reply {
 }
 
 fn send(port: u16, method: &str, path: &str, bearer: Option<&str>, body: &str) -> Reply {
+    let kind = if path == "uploads" {
+        "application/zip"
+    } else {
+        "application/json"
+    };
+    send_kind(port, method, path, bearer, kind, body.as_bytes())
+}
+
+fn send_kind(
+    port: u16,
+    method: &str,
+    path: &str,
+    bearer: Option<&str>,
+    kind: &str,
+    body: &[u8],
+) -> Reply {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(30)))
@@ -407,13 +437,15 @@ fn send(port: u16, method: &str, path: &str, bearer: Option<&str>, body: &str) -
     if method != "GET" {
         write!(
             request,
-            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            "Content-Type: {kind}\r\nContent-Length: {}\r\n",
             body.len()
         )
         .unwrap();
     }
-    write!(request, "\r\n{body}").unwrap();
-    stream.write_all(request.as_bytes()).unwrap();
+    request.push_str("\r\n");
+    // In one piece, as a small request of a browser arrives.
+    let request = [request.as_bytes(), body].concat();
+    stream.write_all(&request).unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     let (head, body) = answer.split_once("\r\n\r\n").unwrap_or_else(|| {

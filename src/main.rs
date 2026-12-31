@@ -40,6 +40,7 @@ use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
 use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status, trust};
 
+mod build_command;
 #[cfg(test)]
 mod command_list;
 mod copies_command;
@@ -159,6 +160,10 @@ enum Command {
         #[command(flatten)]
         options: Act,
     },
+    /// Make an app from the code in a folder or on a Git server: build its Dockerfile here and start it
+    Create(build_command::Create),
+    /// Build a new version of an app made with `create`. What runs is not touched
+    Build(build_command::Build),
     /// The first start on a new server: check, run the first steps, wait until healthy
     Install {
         /// The version, as in the tag of the image
@@ -545,7 +550,10 @@ fn changed(result: Result<(), UpdateError>) -> anyhow::Result<ExitCode> {
     match result {
         Ok(()) => Ok(ExitCode::SUCCESS),
         Err(
-            error @ (UpdateError::Restored { .. } | UpdateError::Failed(_) | UpdateError::NotReady),
+            error @ (UpdateError::Restored { .. }
+            | UpdateError::TakenBack { .. }
+            | UpdateError::Failed(_)
+            | UpdateError::NotReady),
         ) => {
             eprintln!("\norcargo: {error}");
             Ok(ExitCode::from(1))
@@ -1585,6 +1593,23 @@ fn backup_now(place: &Place) -> anyhow::Result<ExitCode> {
     }
 }
 
+/// `orcargo export`: what the stack declares.
+fn export(place: &Place) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(place)?;
+    let manifest = orcargo::manifest::Manifest::export(&stack, &machine)?;
+    print(&(serde_json::to_string_pretty(&manifest)? + "\n"))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `orcargo plan`: how it differs from what was exported.
+fn plan(baseline: &Path, place: &Place) -> anyhow::Result<ExitCode> {
+    let (stack, machine) = open(place)?;
+    let baseline = orcargo::manifest::Manifest::read(baseline, &machine)?;
+    let current = orcargo::manifest::Manifest::export(&stack, &machine)?;
+    print(&(serde_json::to_string_pretty(&current.plan(&baseline))? + "\n"))?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
         Command::Setup => workspace_command::run(true),
@@ -1605,19 +1630,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         } => show_history(&options),
         Command::Logs(options) => options.run(),
         Command::Disk { json } => show_disk(json),
-        Command::Export(place) => {
-            let (stack, machine) = open(&place)?;
-            let manifest = orcargo::manifest::Manifest::export(&stack, &machine)?;
-            print(&(serde_json::to_string_pretty(&manifest)? + "\n"))?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Plan { baseline, place } => {
-            let (stack, machine) = open(&place)?;
-            let baseline = orcargo::manifest::Manifest::read(&baseline, &machine)?;
-            let current = orcargo::manifest::Manifest::export(&stack, &machine)?;
-            print(&(serde_json::to_string_pretty(&current.plan(&baseline))? + "\n"))?;
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::Export(place) => export(&place),
+        Command::Plan { baseline, place } => plan(&baseline, &place),
         Command::Backup(place) => backup_now(&place),
         Command::Backups(options) => restore_command::list(&options),
         Command::Copies { action } => copies_command::run(action),
@@ -1655,6 +1669,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
                 update::install_of(stack, machine, terminal, &version, release)
             },
         ),
+        Command::Create(options) => options.run(),
+        Command::Build(options) => options.run(),
         Command::Tunnel(options) => options.run(),
         Command::TunnelEndpoint(options) => options.run(),
         Command::Deploy(options) => options.run(),

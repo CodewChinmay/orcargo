@@ -31,6 +31,8 @@ struct Server {
     done: RefCell<Vec<String>>,
     /// A step holding this text fails.
     breaks: RefCell<&'static str>,
+    /// The app crashes and is started again all the time, and each look finds it up.
+    crashes: Cell<bool>,
     /// This version never becomes healthy.
     sick: RefCell<&'static str>,
     /// Whether the Compose file has a check for the app, and what Docker says of its health.
@@ -98,6 +100,7 @@ impl Server {
             done: RefCell::default(),
             breaks: RefCell::new("nothing"),
             sick: RefCell::new("nothing"),
+            crashes: Cell::new(false),
             checked: Cell::new(true),
             health: Cell::new("healthy"),
             backup: Cell::new(START - 3_600),
@@ -184,8 +187,29 @@ impl Server {
         })
     }
 
+    /// Answers how often the app was started again, and the command that asks the app itself.
+    fn health_of_the_app(&self, line: &str) -> Option<Output> {
+        if line == "sh -c ask-page" {
+            return Some(refused("404"));
+        }
+        line.starts_with("docker inspect --format {{.RestartCount}}")
+            .then(|| Output {
+                success: true,
+                stdout: format!("{} /app\n", if self.crashes.get() { self.now() } else { 0 }),
+                stderr: String::new(),
+            })
+    }
+
     fn history(&self) -> History {
         History::read(&stack(), self).unwrap()
+    }
+}
+
+fn refused(why: &str) -> Output {
+    Output {
+        success: false,
+        stdout: String::new(),
+        stderr: why.to_owned(),
     }
 }
 
@@ -198,6 +222,9 @@ impl Machine for Server {
     fn run(&self, program: &str, args: &[&str], _: Duration) -> Result<Output, RunError> {
         let line = format!("{program} {}", args.join(" "));
         let running = self.running.borrow().clone();
+        if let Some(output) = self.health_of_the_app(&line) {
+            return Ok(output);
+        }
         let good = |stdout: String| {
             Ok(Output {
                 success: true,
@@ -233,11 +260,7 @@ impl Machine for Server {
             let pulled = self.done.borrow().iter().any(|one| one == "pull");
             let changed = match self.gateway.get() {
                 Gateway::Unsure => {
-                    return Ok(Output {
-                        success: false,
-                        stdout: String::new(),
-                        stderr: "no answer".to_owned(),
-                    })
+                    return Ok(refused("no answer"));
                 }
                 Gateway::Joined => false,
                 Gateway::Pulled => pulled,
@@ -755,6 +778,152 @@ fn a_failed_migration_or_start_is_left_for_a_person() {
         assert_eq!(server.written_version(), "1.1");
         assert_eq!(last_ending(&server), Some(Ending::Failed));
     }
+}
+
+fn by_itself(restore: bool) -> Stack {
+    let mut stack = stack();
+    stack.settings.rollback.automatic = true;
+    if !restore {
+        stack.settings.rollback.restore_database.clear();
+    }
+    stack
+}
+
+fn try_by_itself(server: &Server, restore: bool, version: &str) -> (UpdateError, String) {
+    let mut person = yes();
+    let version = version.parse().unwrap();
+    let error = update::update(&by_itself(restore), server, &mut person, &version).unwrap_err();
+    (error, person.saw)
+}
+
+#[test]
+fn a_stack_that_asks_for_it_goes_back_by_itself_with_the_data_of_its_backup() {
+    for (step, sick, tried) in [
+        ("migrate", "nothing", "migrate"),
+        ("start", "nothing", "migrate, start"),
+        ("nothing", "1.1", "migrate, up"),
+    ] {
+        let server = Server::new();
+        *server.breaks.borrow_mut() = step;
+        *server.sick.borrow_mut() = sick;
+        let (error, saw) = try_by_itself(&server, true, "1.1");
+        assert!(matches!(error, UpdateError::TakenBack { .. }), "{error}");
+        assert!(error.to_string().ends_with("Version 1.0 runs again."));
+        assert!(saw.contains("\nIt goes back by itself. Starting 1.0 again.\n"));
+        let before = server.history().attempts.first().unwrap().before;
+        let moment = orcargo::time::utc(before.unwrap());
+        assert_eq!(
+            server.did(),
+            format!("pull, stop, backup, {tried}, stop, restore, to {moment}, up")
+        );
+        assert_eq!(*server.running.borrow(), "1.0");
+        assert_eq!(server.written_version(), "1.0");
+        let history = server.history();
+        let endings: Vec<_> = history
+            .attempts
+            .iter()
+            .map(|one| (one.to.to_string(), one.ending.unwrap()))
+            .collect();
+        assert_eq!(
+            endings,
+            [
+                ("1.1".to_owned(), Ending::Failed),
+                ("1.0".to_owned(), Ending::Succeeded)
+            ]
+        );
+        // The stack is settled, so the next version is an update like any other.
+        *server.breaks.borrow_mut() = "nothing";
+        update_to(&server, "1.2").unwrap();
+    }
+}
+
+#[test]
+fn a_version_that_docker_starts_again_and_again_is_not_healthy() {
+    let server = Server::new();
+    server.crashes.set(true);
+    let error = update_to(&server, "1.1").unwrap_err();
+    assert!(error.to_string().contains("it crashed"), "{error}");
+}
+
+#[test]
+fn going_back_by_itself_without_restore_steps_says_that_the_data_stays() {
+    let server = Server::new();
+    *server.breaks.borrow_mut() = "migrate";
+    let (error, _) = try_by_itself(&server, false, "1.1");
+    assert!(error.to_string().contains("The data was not put back"));
+    assert_eq!(server.did(), "pull, stop, backup, migrate, up");
+    assert_eq!(*server.running.borrow(), "1.0");
+}
+
+#[test]
+fn going_back_by_itself_that_fails_leaves_the_choice_to_a_person() {
+    let server = Server::new();
+    *server.sick.borrow_mut() = "1.1";
+    *server.breaks.borrow_mut() = "restore";
+    let (error, _) = try_by_itself(&server, true, "1.1");
+    assert!(matches!(error, UpdateError::Failed(_)), "{error}");
+    assert!(error.to_string().contains("did not become healthy"));
+    assert!(error.to_string().contains("rollback --database restore"));
+    assert_eq!(last_ending(&server), Some(Ending::Failed));
+    // People can have used the stack since then, so the next failure does not put old data back by itself.
+    *server.breaks.borrow_mut() = "migrate";
+    server.done.borrow_mut().clear();
+    let (error, saw) = try_by_itself(&server, true, "1.2");
+    assert!(saw.contains("will not start by itself"), "{saw}");
+    assert!(error.to_string().contains("--database restore"), "{error}");
+    assert!(!server.did().contains("restore"), "{}", server.did());
+}
+
+#[test]
+fn an_interrupted_way_back_goes_on_from_where_the_history_ends() {
+    let server = Server::new();
+    *server.breaks.borrow_mut() = "migrate";
+    try_by_itself(&server, true, "1.1");
+    let path = server
+        .files
+        .borrow()
+        .iter()
+        .find(|(_, text)| text.contains("\"rollback\""))
+        .map(|(path, _)| path.clone())
+        .unwrap();
+    // As if the computer went off just before the last line.
+    let text = server.files.borrow()[&path].clone();
+    let cut = text.trim_end().rfind('\n').unwrap();
+    let cut = text.get(..=cut).unwrap().to_owned();
+    server.files.borrow_mut().insert(path, cut);
+    assert_eq!(last_ending(&server), None);
+    *server.breaks.borrow_mut() = "nothing";
+    go_back(&server, Some(RESTORE)).unwrap();
+    assert_eq!(*server.running.borrow(), "1.0");
+}
+
+#[test]
+fn an_old_version_that_runs_is_taken_even_when_its_health_command_says_no() {
+    let server = Server::new();
+    *server.breaks.borrow_mut() = "migrate";
+    let mut stack = by_itself(true);
+    // The new version brought the page that this asks for.
+    stack.settings.health.command = Some("ask-page".to_owned());
+    let version = "1.1".parse().unwrap();
+    let error = update::update(&stack, &server, &mut yes(), &version).unwrap_err();
+    assert!(matches!(error, UpdateError::TakenBack { .. }), "{error}");
+    let last = server.history().attempts.last().unwrap().clone();
+    assert_eq!(
+        (last.ending, last.proven),
+        (Some(Ending::Succeeded), Some(false))
+    );
+
+    // One that only looks as if it runs, as Docker starts it again after each crash, is not taken.
+    let server = Server::new();
+    *server.breaks.borrow_mut() = "migrate";
+    server.crashes.set(true);
+    let error = update::update(&stack, &server, &mut yes(), &version).unwrap_err();
+    assert!(matches!(error, UpdateError::Failed(_)), "{error}");
+    assert_eq!(last_ending(&server), Some(Ending::Failed));
+
+    // And a person can finish it, although the page is only in the new version.
+    server.crashes.set(false);
+    update::rollback(&stack, &server, &mut yes(), Some(RESTORE)).unwrap();
 }
 
 #[test]

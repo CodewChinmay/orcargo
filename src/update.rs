@@ -2,7 +2,8 @@
 //! stack.
 //!
 //! One rule decides everything after a failure: while the database cannot have changed, the old
-//! version starts again by itself; once it may have changed, only a person decides.
+//! version starts again by itself; once it may have changed, only a person decides, unless the settings of the
+//! stack say that it goes back with its backup.
 
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use thiserror::Error;
 
 use crate::asker::Asker;
 use crate::backup;
+use crate::code_app::EntryError;
 use crate::compose::{self, Container, Project};
 use crate::config::{self, Stack, UpdateConfig};
 use crate::files;
@@ -27,13 +29,18 @@ use crate::time::utc;
 use crate::version::{self, Version, VersionError};
 use crate::{check, status};
 
+mod entries;
 mod to_backup;
 
+pub use entries::{entries, set_entries};
+pub(crate) use entries::{moving, moving_to, KEEPS_ITS_FOLDER};
 pub use to_backup::{restore_to, Wish};
 
 /// A new version must stay good this long, so one that starts and then crashes does not pass.
 const STEADY: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_secs(2);
+/// How long an earlier version that runs may take to answer that it works, where running is enough.
+const ANSWERS: Duration = Duration::from_secs(30);
 /// How often, and how far apart, a failed step has this program ask again whether Ctrl-C ended it: one second together.
 const LATE_ASKS: u32 = 20;
 const LATE_PAUSE: Duration = Duration::from_millis(50);
@@ -44,6 +51,9 @@ pub enum UpdateError {
     /// Only the removal can continue once the final backup has been made.
     #[error("this app has entered removal")]
     Removing,
+    /// The data is half on its way into a volume, so which container has it is not certain.
+    #[error("{MOVING}")]
+    Moving,
     /// The settings file has no update steps.
     #[error("no `update` steps are set for this environment")]
     NotSet,
@@ -109,6 +119,19 @@ pub enum UpdateError {
         /// The version that runs.
         version: Version,
     },
+    /// It failed after the database could change, and the old version runs again, as the settings ask.
+    #[error("{reason}\n\n{data} Version {version} runs again.")]
+    TakenBack {
+        /// What went wrong.
+        reason: String,
+        /// What became of the data, in a sentence.
+        data: String,
+        /// The version that runs.
+        version: Version,
+    },
+    /// What an app from code says about itself cannot be used or changed.
+    #[error(transparent)]
+    Entries(#[from] EntryError),
     /// It failed, and a person must decide.
     #[error("{0}")]
     Failed(String),
@@ -119,6 +142,10 @@ pub(crate) const UNPROVEN: &str = concat!(
     "set `health.url` or `health.command`, ",
     "or give a service that runs the version a `healthcheck` in the Compose file",
 );
+
+/// Why nothing starts after a data folder was set and that was cut off.
+pub(crate) const MOVING: &str = "the data of this app was on its way into a volume when that was cut off. Finish it first, with the same command, \
+     orcargo build <app> --data <folder>, or on the page of the app.";
 
 /// Why no backup can be made before a restore.
 const NO_COMMAND: &str = "no `backup.command` is set";
@@ -213,6 +240,21 @@ struct Change<'a> {
     must_prove: bool,
     /// The backup that the steps put back, in a restore to one of them.
     backup: Option<&'a BackupName>,
+    /// Whether a version that runs is enough, also when its health address or command says no.
+    running_is_enough: bool,
+}
+
+/// What a look at the stack says about one version.
+struct Seen {
+    /// The first thing that is not good yet.
+    problem: Option<String>,
+    /// What shows that the version works.
+    proof: Option<String>,
+    /// The version runs and no service is in trouble, whatever the application itself answers.
+    runs: bool,
+    /// How often Docker started the containers again; empty when that is not known. A version that crashes and is
+    /// started again looks as if it runs.
+    restarts: Vec<(String, u64)>,
 }
 
 /// What is asked of a change beyond the version. Most of it comes with a deployment from another machine.
@@ -232,6 +274,18 @@ pub struct Release<'a> {
 
 impl<'a> Change<'a> {
     fn new(
+        stack: &'a Stack,
+        machine: &'a dyn Machine,
+        person: &'a mut dyn Person,
+    ) -> Result<Self, UpdateError> {
+        if entries::moving(stack, machine) {
+            return Err(UpdateError::Moving);
+        }
+        Self::while_moving(stack, machine, person)
+    }
+
+    /// The same for the move of a data folder itself.
+    fn while_moving(
         stack: &'a Stack,
         machine: &'a dyn Machine,
         person: &'a mut dyn Person,
@@ -258,6 +312,7 @@ impl<'a> Change<'a> {
             files: None,
             must_prove: false,
             backup: None,
+            running_is_enough: false,
         })
     }
 
@@ -297,6 +352,7 @@ impl<'a> Change<'a> {
         earlier.first = self.first;
         earlier.before = self.before;
         earlier.near = self.near;
+        earlier.running_is_enough = self.running_is_enough;
         let removed = newer.and_then(|(now, containers)| earlier.leave_out(&now, &containers));
         if let Err(message) = removed {
             let message = message_of(&earlier.settings, &message);
@@ -562,9 +618,22 @@ impl<'a> Change<'a> {
         ));
         let mut waited = Duration::ZERO;
         let mut good_since: Option<Duration> = None;
+        let mut runs_since: Option<Duration> = None;
+        let mut last_restarts = Vec::new();
         loop {
             let begin = self.machine.now();
-            let (problem, proof) = self.seen(version);
+            let Seen {
+                mut problem,
+                proof,
+                runs,
+                restarts,
+            } = self.seen(version);
+            if crashed(&last_restarts, &restarts) {
+                problem =
+                    problem.or_else(|| Some("it crashed, and Docker started it again".to_owned()));
+                runs_since = None;
+            }
+            last_restarts.clone_from(&restarts);
             // What was asked while the signal came says nothing.
             self.go_on()
                 .map_err(|stopped| format!("{stopped} before {version} was seen to be healthy"))?;
@@ -583,7 +652,17 @@ impl<'a> Change<'a> {
                 (Some(_), _) => good_since = None,
             }
             // Something good at the limit may finish its steady time; something bad may not.
+            runs_since = (runs && !restarts.is_empty()).then(|| runs_since.unwrap_or(waited));
+            let enough = self.running_is_enough
+                && runs_since.is_some_and(|since| waited.saturating_sub(since) >= STEADY);
+            let limit = if enough { limit.min(ANSWERS) } else { limit };
             if let (Some(problem), true) = (problem, waited >= limit) {
+                if enough {
+                    self.person.show(&format!(
+                        "\nNOT verified that {version} works, only that it runs: {problem}."
+                    ));
+                    return Ok(false);
+                }
                 return Err(format!("{version} did not become healthy: {problem}"));
             }
             self.machine.wait(PAUSE);
@@ -592,9 +671,8 @@ impl<'a> Change<'a> {
         }
     }
 
-    /// The first thing that is not good yet, and what shows that the version works. What cannot be checked holds
-    /// up only a change that needs that proof.
-    fn seen(&self, version: &Version) -> (Option<String>, Option<String>) {
+    /// Looks at the stack. What cannot be checked holds up only a change that needs a proof.
+    fn seen(&self, version: &Version) -> Seen {
         let (services, findings) = status::running(self.stack, self.machine, &self.settings);
         let service = services
             .iter()
@@ -614,6 +692,7 @@ impl<'a> Change<'a> {
             service.state == "running" && version::is_in(&version, &service.version)
         });
         let proof = status::proof(&services, &findings, &version);
+        let good = runs && service.is_none();
         let problem = service
             .or(finding)
             .or_else(|| (!runs).then(|| format!("no service runs version {version}")))
@@ -621,7 +700,25 @@ impl<'a> Change<'a> {
                 (self.must_prove && proof.is_none())
                     .then(|| "it runs, and nothing shows that it works".to_owned())
             });
-        (problem, proof)
+        let names: Vec<&str> = services
+            .iter()
+            .map(|service| service.container.as_str())
+            .filter(|name| !name.is_empty())
+            .collect();
+        Seen {
+            problem,
+            proof,
+            runs: good,
+            restarts: compose::restarts(self.machine, &names),
+        }
+    }
+
+    /// Removes older archives after a finished update, where an owner chose how many stay.
+    fn tidy(&mut self) {
+        let new = New::OfUpdate { first: self.first };
+        for line in retention::after(self.stack, self.machine, new).lines() {
+            self.person.show(&line);
+        }
     }
 
     /// The images on this machine must be the reviewed ones. One that is not is fetched once more, as no
@@ -681,6 +778,15 @@ impl<'a> Change<'a> {
             .show(&format!("\nBackup made at {}.", utc(made)));
         Ok(())
     }
+}
+
+/// Whether Docker started one of the containers again between two looks.
+fn crashed(before: &[(String, u64)], now: &[(String, u64)]) -> bool {
+    now.iter().any(|(name, count)| {
+        before
+            .iter()
+            .any(|(other, earlier)| other == name && count > earlier)
+    })
 }
 
 /// Brings the stack to another version.
@@ -751,6 +857,9 @@ pub fn update_to(
             .person
             .show("No `backup` is set, so Orcargo cannot check that a backup is made before the migration.");
     }
+    // The backup of this change holds what the old version left only when no earlier attempt got this far: after
+    // one, people can have used the stack, and going back would lose that without a question.
+    let by_itself = stack.settings.rollback.automatic && change.before.is_none();
     if change.before.is_some() {
         change.person.show(
             "An earlier attempt may have changed the database, so the old version will not start by itself after a failure.",
@@ -809,16 +918,14 @@ pub fn update_to(
         .and_then(|()| change.wait_until_healthy(to));
     let proven = match result {
         Ok(proven) => proven,
+        Err(reason) if by_itself => return Err(take_back(&mut change, &from, to, reason)?),
         Err(reason) => return Err(stuck(&change, &from, &reason)?),
     };
     change.succeed(proven)?;
     change.person.show(&format!("\n{to} runs."));
     // Only now, with the new version running: the backup of this update was made and verified
     // above, and it is the one that going back puts back, so it stays whatever was chosen.
-    let first = change.first;
-    for line in retention::after(stack, machine, New::OfUpdate { first }).lines() {
-        change.person.show(&line);
-    }
+    change.tidy();
     Ok(())
 }
 
@@ -951,6 +1058,69 @@ fn restore(
             change.finish(Ending::Failed, &message)?;
             Ok(UpdateError::Failed(format!(
                 "{message}\n\nThe database was not changed. Fix the cause, then run `orcargo rollback` to start {from}."
+            )))
+        }
+    }
+}
+
+/// Goes back after a failure from the migration on, where the settings say that nobody has to be asked: with the
+/// data of the backup that this update made, when there are steps for that. The history holds it as a change of its
+/// own, written before it begins, so one that is interrupted can be finished with `rollback`.
+fn take_back(
+    change: &mut Change,
+    from: &Version,
+    to: &Version,
+    reason: String,
+) -> Result<UpdateError, HistoryError> {
+    change.finish(Ending::Failed, &reason)?;
+    // Who stopped the new version still gets the old one back; asking again stops this too.
+    change.person.stopped();
+    change.person.show(&format!(
+        "\n{reason}\n\nIt goes back by itself. Starting {from} again."
+    ));
+    change.write(&Event::Started {
+        time: change.machine.now(),
+        kind: Kind::Rollback,
+        from: to.clone(),
+        to: from.clone(),
+        first: change.first,
+        before: change.before,
+        by: change.person.asker(),
+        deployment: None,
+        files: change.files.clone(),
+        let_through: None,
+    })?;
+    // It ran before this change, and there is no other version to turn to.
+    change.running_is_enough = true;
+    let steps = &change.stack.settings.rollback.restore_database;
+    let result = change
+        .set_version(from)
+        .map_err(|error| error.to_string())
+        .and_then(|()| change.steps(steps, from))
+        .and_then(|()| change.go_back(from));
+    let (data, choice) = if steps.is_empty() {
+        (
+            "The data was not put back, as this stack has no steps for that.".to_owned(),
+            "keep",
+        )
+    } else {
+        let moment = change.before.map(utc).unwrap_or_default();
+        (format!("The data is as it was at {moment}."), "restore")
+    };
+    match result {
+        Ok(proven) => {
+            change.succeed(proven)?;
+            Ok(UpdateError::TakenBack {
+                reason,
+                data,
+                version: from.clone(),
+            })
+        }
+        Err(second) => {
+            change.finish(Ending::Failed, &second)?;
+            Ok(UpdateError::Failed(format!(
+                "{reason}\n\nGoing back to {from} did not finish either: {second}\n\n\
+                 Fix the cause, then run `orcargo rollback --database {choice}`."
             )))
         }
     }
@@ -1102,6 +1272,8 @@ pub fn rollback(
     };
     change.first = last.first;
     change.before = last.before;
+    // As when it goes back by itself: the page that is asked for can be one that only the newer version has.
+    change.running_is_enough = stack.settings.rollback.automatic;
     change.files.clone_from(&last.files);
     still_kept(&change, &to)?;
     let moment = last.before.map(utc).unwrap_or_default();

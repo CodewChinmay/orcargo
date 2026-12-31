@@ -102,6 +102,16 @@ pub(crate) enum Endpoint {
     TakeOff(Number),
     ImageApp,
     CatalogueApp,
+    /// The one address that takes a file, and not JSON.
+    Upload,
+    CodeApp,
+    BuildApp(Number),
+    EntriesOf(Number),
+    SetEntries(Number),
+    LookAtGit,
+    GitApp,
+    GitOf(Number),
+    SetGit(Number),
     AppVariables(Number),
     SetAppVariable(Number),
     RemoveAppVariable(Number),
@@ -249,6 +259,36 @@ pub(crate) const ADDRESSES: &[Address] = &[
     }),
     (Method::POST, "apps/catalogue", person(Role::Owner), |_| {
         Endpoint::CatalogueApp
+    }),
+    (Method::POST, "uploads", person(Role::Owner), |_| {
+        Endpoint::Upload
+    }),
+    (Method::POST, "apps/code", person(Role::Owner), |_| {
+        Endpoint::CodeApp
+    }),
+    (Method::POST, "stacks/*/build", person(Role::Owner), |id| {
+        Endpoint::BuildApp(Number(id))
+    }),
+    (Method::GET, "stacks/*/entries", person(Role::Owner), |id| {
+        Endpoint::EntriesOf(Number(id))
+    }),
+    (
+        Method::POST,
+        "stacks/*/entries",
+        person(Role::Owner),
+        |id| Endpoint::SetEntries(Number(id)),
+    ),
+    (Method::POST, "git/look", person(Role::Owner), |_| {
+        Endpoint::LookAtGit
+    }),
+    (Method::POST, "apps/git", person(Role::Owner), |_| {
+        Endpoint::GitApp
+    }),
+    (Method::GET, "stacks/*/git", person(Role::Owner), |id| {
+        Endpoint::GitOf(Number(id))
+    }),
+    (Method::POST, "stacks/*/git", person(Role::Owner), |id| {
+        Endpoint::SetGit(Number(id))
     }),
     (
         Method::GET,

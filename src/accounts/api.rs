@@ -309,6 +309,18 @@ pub(crate) fn answer<M: Machine + Sync>(
         (Some(accounts), Endpoint::ImageApp | Endpoint::CatalogueApp) => {
             create_app(accounts, request)
         }
+        (
+            Some(accounts),
+            Endpoint::LookAtGit | Endpoint::GitApp | Endpoint::GitOf(_) | Endpoint::SetGit(_),
+        ) => accounts.git(request),
+        (Some(accounts), Endpoint::CodeApp) => accounts.app_from_code(panel, request),
+        (Some(accounts), Endpoint::BuildApp(number)) => {
+            accounts.version_from_code(panel, request, number)
+        }
+        (Some(accounts), Endpoint::EntriesOf(number)) => accounts.entries(request, number),
+        (Some(accounts), Endpoint::SetEntries(number)) => {
+            accounts.set_entries(panel, request, number)
+        }
         (Some(accounts), Endpoint::RemoveApp(number)) => {
             remove_app(accounts, panel, request, number)
         }
@@ -320,20 +332,7 @@ pub(crate) fn answer<M: Machine + Sync>(
         (
             Some(accounts),
             Endpoint::SetAppVariable(number) | Endpoint::RemoveAppVariable(number),
-        ) => {
-            let by = session(request.caller)?;
-            accounts.change(|change, now| change.may_edit_app(by, now))?;
-            let edit = if matches!(request.endpoint, Endpoint::SetAppVariable(_)) {
-                variables::Edit::Set(read(request.body)?)
-            } else {
-                variables::Edit::Remove(read::<RemoveVariable>(request.body)?.name)
-            };
-            let machine = Local::new(accounts.data.clone());
-            accounts
-                .with(|store| variables::apply(store, &machine, number, by, accounts.now(), edit))
-                .map_err(variable_refusal)?;
-            text(&Done {})
-        }
+        ) => edit_variable(accounts, number, request),
         (Some(accounts), Endpoint::BackupsKept(number)) => backups(accounts, number, None),
         (Some(accounts), Endpoint::KeepBackups(number)) => backups(accounts, number, Some(request)),
         (Some(accounts), Endpoint::ScheduleBackups(number)) => {
@@ -432,6 +431,25 @@ pub(super) fn bad(why: &impl ToString) -> Refusal {
     refuse(StatusCode::BAD_REQUEST, why.to_string())
 }
 
+fn edit_variable(
+    accounts: &Accounts,
+    number: crate::store::Number,
+    request: &Request<'_>,
+) -> Answer {
+    let by = session(request.caller)?;
+    accounts.change(|change, now| change.may_edit_app(by, now))?;
+    let edit = if matches!(request.endpoint, Endpoint::SetAppVariable(_)) {
+        variables::Edit::Set(read(request.body)?)
+    } else {
+        variables::Edit::Remove(read::<RemoveVariable>(request.body)?.name)
+    };
+    let machine = Local::new(accounts.data.clone());
+    accounts
+        .with(|store| variables::apply(store, &machine, number, by, accounts.now(), edit))
+        .map_err(variable_refusal)?;
+    text(&Done {})
+}
+
 fn create_app(accounts: &Accounts, request: &Request<'_>) -> Answer {
     let by = session(request.caller)?;
     let now = accounts.now();
@@ -468,14 +486,18 @@ fn create_app(accounts: &Accounts, request: &Request<'_>) -> Answer {
                 |change| change.may_create_app(by, accounts.now()),
             )
         })
-        .map_err(|error| match error {
-            apps::Error::Access(error) => refusal(&error),
-            _ => refuse(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "the app files could not be made",
-            ),
-        })?;
+        .map_err(app_refusal)?;
     text(&serde_json::json!({"number": app.number, "can_update": can_update}))
+}
+
+pub(super) fn app_refusal(error: apps::Error) -> Refusal {
+    match error {
+        apps::Error::Access(error) => refusal(&error),
+        _ => refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the app files could not be made",
+        ),
+    }
 }
 
 fn remove_app<M: Machine + Sync>(

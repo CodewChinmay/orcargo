@@ -197,7 +197,57 @@ stops during an update. What improves is that no step is forgotten and a failure
   its first change began.
 - **Whether a deployment still runs is asked by its number,** which is in the command of its process. The number of a process
   alone can belong to another program after a restart.
-- **One stack, one server.** Several servers, building images, DNS and firewalls stay out.
+- **One stack, one server.** Several servers, DNS and firewalls stay out.
+
+## Building an app
+
+`orcargo create` and `orcargo build` make an image from the `Dockerfile` of a folder. [Apps](apps.md#start-from-code-in-a-folder) says
+how it is used; here is why it is so.
+
+- **The builder is our own container of BuildKit, with a limit on its memory.** `docker build --memory` was tried with a step that takes 900 MB
+  and a limit of 256 MB. Docker 27.5 said nothing and let it have all. Docker 29.10 held the limit, but for each step by itself, and steps run
+  side by side. A builder with a limit stopped it on both, while another container went on.
+- **The price is a privileged container.** BuildKit needs that to make containers. So it is stopped after every build. After a kill of
+  Orcargo itself it stays up until the next build ends.
+- **A build that takes too long is ended by stopping the builder.** Ending only the program that asked would let the build go on inside.
+- **A step can hide that it was killed.** When it ignores that a program in it ended, the build goes on. So the limit protects the
+  machine; it does not prove that a build had enough.
+- **A build changes nothing that runs,** so it does not take the lock of the stack, and an update can run beside it. The result is an image
+  with a tag that is the version, and the ordinary `install`, `update` and `rollback` do the rest.
+- **The images have names that no registry has** (`orcargo-code/<random>`), with `pull_policy: never`. Orcargo only ever writes a tag under that name,
+  so a build cannot replace an image of somebody else.
+- **The code is copied before the wait for another build,** so the version is the code of the moment it was asked for. The copy is private and
+  removed after.
+- **What an app says about itself stands in its settings file,** in one line of comment, and the rest of that file and the Compose file are made from
+  it. So the answers and the files cannot differ. Before a change Orcargo makes the files again and compares: one that somebody changed by hand is
+  not written over.
+- **A new data folder is moved while the old container still stands.** The volume is filled and backed up first, and only then the container
+  is made anew. Until that moment every failure leads back to the container with the data in it. A file (`data-moving.json`) says from the first
+  step to the last that this goes on: after a crash two places can hold data, so no start and no update runs before the move is settled.
+- **The health page is asked from a container in the network of the app,** as the image of the app may hold no program that can ask. It uses the
+  address that the gateway uses, so an app that listens on `127.0.0.1` only is not called healthy.
+- **A zip file goes to an address of its own, and is built by a second request.** Every other address takes a little JSON, and that limit
+  stays. This one lets in owners only, takes one file at a time, writes it to the disk as it comes and never holds it in memory. The
+  second request names the file that was kept, so a name that is refused does not cost sending the file again. A file belongs to who sent
+  it, a newer one takes its place, and a start of the panel removes what waits. The password is asked for by the second request, which is
+  the one that runs something.
+- **A zip file is unpacked as if a stranger made it.** The size is counted while it is unpacked, because what the file says about itself can
+  be a lie. Folders count like files, because one short name can stand for hundreds. The files in its list are counted before the list is
+  read. A name that leads outside is refused, and links are made last, so no file is written through one. A `.gitignore` is read here and
+  not in the builder with its limit, so it may be no link and not be long.
+- **A version from the browser is started too,** after a question. In a terminal the next command does that; on the page there would only be one
+  more button.
+- **Code from a Git server is fetched in a container that gets no folder of the machine.** Git and SSH read what a stranger sends, and
+  neither has to be on the machine. The code comes out as a zip file and is unpacked like any other.
+- **The key or the token goes in as the input of that container.** So it is no argument and no variable, which others on the machine or
+  `docker inspect` could show. Git gives the token only to the server that was named, also when that one points elsewhere. The key or token
+  stands in one private file of the app, `git.secret`; a backup of the panel holds it, sealed. The container runs without a log of
+  Docker, which would keep a copy of a new key and of the code. An address with a token in it is refused, because addresses are shown.
+- **Every app has a key of its own.** A key of a person mostly opens all of their repositories and may write.
+- **A person agrees to the key of an SSH server once.** To trust it unseen would let somebody in between choose the code that runs here. For
+  `https` the certificate says who it is; `http` is refused. The page sends back the fingerprint that the person saw, and the server is
+  asked again: another key then means no app and no change.
+- **Env files are left out by name and not by content.** A search for secrets would miss some and look like a promise.
 
 ## Watching production
 
@@ -334,6 +384,10 @@ file. Accounts, or answering a network, would change that; then look again, crat
 - **An event is written before its action.** A crash or lost connection can then never hide that something was going on.
 - **"The database may have changed" sticks.** After a failed migration, a second attempt that fails early must not start
   the old version by itself, and still remembers the last version that worked and the moment to go back to.
+- **Going back by itself after the database may have changed is for a stack that asks for it** (`rollback.automatic`), as an app that Orcargo builds
+  from code does: there the backup and the steps that put it back are Orcargo's own. The failed update ends in the history first, then the way
+  back begins as a change of its own, so a crash in between leaves something that `rollback` can finish. It never follows an attempt that was
+  left open: the backup is from before that one, and people may have used the stack since.
 - **The version lives in the env file only.** A variable of the same name in the shell would win over the file, so
   Orcargo refuses to start then.
 - **A backup is put back only under the version that made it.** Its version comes from the history; what is not certain is refused. The list is
@@ -398,14 +452,17 @@ work: one page for the stacks of a machine, where a person sees a problem and do
 - **At most 32 requests at a time,** so that a program that only opens connections cannot take what a running update needs. At
   most 24 of them may be callers without the key. When one more comes, the one of those that waited longest is closed: who has
   the key still gets in.
-- **One request for each connection,** at most 16 KiB with its headers, sent within five seconds. An answer that nobody reads is
+- **One request for each connection,** at most 16 KiB with its headers, sent within five seconds. Only a zip file with code may be larger and
+  slower, after its headers proved who sends it. An answer that nobody reads is
   given up.
 - **One way in.** One place decides from the headers who asks, and one table says who may call which address. An address that
   is not in the table is refused, and the body of who is not let in is never read.
-- **A change comes as JSON and from our own page.** `POST`, `PUT`, `PATCH` and `DELETE` need `Content-Type: application/json`,
+- **A change comes as JSON and from our own page.** `POST`, `PUT`, `PATCH` and `DELETE` need `Content-Type: application/json`
+  (`application/zip` for the one address that takes a file, which is a type that a form of another website cannot send either),
   and an `Origin`, when there is one, must be `http://` and the `Host`. No answer allows another website anything (no CORS).
 - **No free command.** The page sends one of a few orders. A name must belong to the stack, a version must look like one, and the
-  steps come from `orcargo.yaml`, which the page cannot change.
+  steps come from `orcargo.yaml`, which the page cannot change. One exception: an owner with a fresh password sets what an app from code runs
+  before a start. It runs in the container of that app only, where the code that the same owner sends runs anyway.
 - **The page has no updater of its own.** `update` and `rollback` run the same code as in a terminal, under the same lock.
 - **A question belongs to one change.** An answer names both, so a late click cannot answer the next question.
 - **An old answer never looks good,** and no button works on top of one. After a change the stack is looked at again first.
@@ -445,7 +502,8 @@ The server writes down what it did, and this machine what it sent. `src/timeline
 
 A backup that is ordered on the page runs the same way: the order has no fields, so the command is the one of
 `orcargo.yaml`. After a backup or an update of a catalogue app that was made and verified, the older archives
-go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-backups) says what never goes. Builds will run the same way.
+go when an owner chose a number to keep; [apps](apps.md#keep-only-the-newest-backups) says what never goes.
+A build is written down the same way. The order names a version, and the code is the zip file that was sent before it.
 
 ### One program for every stack
 

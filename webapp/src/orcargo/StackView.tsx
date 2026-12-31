@@ -238,11 +238,13 @@ export function StackView({
             <Sentence>{last.message || "It was interrupted."}</Sentence>
           </p>
           <p>
-            {last.kind === "install"
-              ? "Fix the reported cause, then retry the first deployment from the workspace or run install again on the stack host."
-              : mayOperate
-                ? "Review the failure before updating again or going back."
-                : "An operator can review the recovery options."}
+            {last.kind === "install" && stack.from_code
+              ? "Fix the reported cause, then build a new version under “Code”, or run orcargo build on this machine."
+              : last.kind === "install"
+                ? "Fix the reported cause, then retry the first deployment from the workspace or run install again on the stack host."
+                : mayOperate
+                  ? "Review the failure before updating again or going back."
+                  : "An operator can review the recovery options."}
           </p>
           {ways}
         </section>
@@ -644,7 +646,7 @@ function BackupCard({
             <p>
               <strong>Orcargo cannot back up this {stack.managed ? "app" : "stack"}.</strong>{" "}
               {stack.managed ? (
-                "It has no backup command for it: of an app made from an image, it does not know where the data is kept. Back up that data yourself."
+                "It has no backup command for it: it does not know where the app keeps its data. Back up that data yourself."
               ) : (
                 <>
                   Its orcargo.yaml names no backup command (<code>backup.command</code>), so there

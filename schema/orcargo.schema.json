@@ -183,7 +183,8 @@
       "additionalProperties": false,
       "properties": {
         "restore_database": { "description": "Put the database back.", "$ref": "#/definitions/lines" },
-        "start": { "description": "Start the old version.", "$ref": "#/definitions/lines" }
+        "start": { "description": "Start the old version.", "$ref": "#/definitions/lines" },
+        "automatic": { "description": "Go back without asking when an update fails from the migration on: `restore_database` runs, then the old version starts. What the new version wrote is lost.", "type": "boolean", "default": false }
       }
     },
     "watch": {

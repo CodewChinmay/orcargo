@@ -539,10 +539,13 @@ pub struct History {
     pub holds: Vec<Hold>,
 }
 
+/// The folder that Orcargo makes beside `orcargo.yaml`.
+pub(crate) const FOLDER: &str = ".orcargo";
+
 /// The folder where this tool keeps its own files of one environment.
 #[must_use]
 pub fn folder(stack: &Stack) -> PathBuf {
-    stack.folder.join(".orcargo").join(&stack.environment)
+    stack.folder.join(FOLDER).join(&stack.environment)
 }
 
 fn file(stack: &Stack) -> PathBuf {

@@ -302,44 +302,30 @@ fn collect(stream: Option<impl Read + Send + 'static>) -> mpsc::Receiver<std::io
 
 /// The longest a line of a followed program can be; what comes after it in the same line is dropped.
 const LONGEST_FOLLOWED: u64 = 4096;
+/// The same for a step of a change, whose lines are read by Orcargo too.
+const LONGEST_OF_STEP: u64 = 1024 * 1024;
 
-/// Sends the lines of a program that runs for as long as it is wanted, each at most
-/// `LONGEST_FOLLOWED` long, so that one without an end does not fill the memory.
-fn stream_short_lines(stream: Option<impl Read + Send + 'static>, sender: mpsc::Sender<String>) {
+/// Sends every line of a stream as soon as it is there, each at most `longest` bytes, so that one without an end does
+/// not fill the memory.
+fn stream_lines(
+    stream: Option<impl Read + Send + 'static>,
+    longest: u64,
+    sender: mpsc::Sender<String>,
+) {
     std::thread::spawn(move || {
         let Some(stream) = stream else { return };
         let mut stream = BufReader::new(stream);
         loop {
             let mut line = Vec::new();
             // A stream that breaks ends the output, as its end does.
-            let Ok(1..) = (&mut stream)
-                .take(LONGEST_FOLLOWED)
-                .read_until(b'\n', &mut line)
-            else {
+            let Ok(1..) = (&mut stream).take(longest).read_until(b'\n', &mut line) else {
                 return;
             };
             if line.last() == Some(&b'\n') {
                 line.pop();
-            } else if line.len() as u64 == LONGEST_FOLLOWED && stream.skip_until(b'\n').is_err() {
+            } else if line.len() as u64 == longest && stream.skip_until(b'\n').is_err() {
                 return;
             }
-            if sender
-                .send(String::from_utf8_lossy(&line).into_owned())
-                .is_err()
-            {
-                return;
-            }
-        }
-    });
-}
-
-/// Sends every line of a stream as soon as it is there.
-fn stream_lines(stream: Option<impl Read + Send + 'static>, sender: mpsc::Sender<String>) {
-    std::thread::spawn(move || {
-        let Some(stream) = stream else { return };
-        for line in BufReader::new(stream).split(b'\n') {
-            // A stream that breaks ends the output; the exit code still tells how the step went.
-            let Ok(line) = line else { return };
             if sender
                 .send(String::from_utf8_lossy(&line).into_owned())
                 .is_err()
@@ -492,8 +478,8 @@ impl Machine for Local {
             .spawn()
             .map_err(failed)?;
         let (sender, lines) = mpsc::channel();
-        stream_lines(child.stdout.take(), sender.clone());
-        stream_lines(child.stderr.take(), sender);
+        stream_lines(child.stdout.take(), LONGEST_OF_STEP, sender.clone());
+        stream_lines(child.stderr.take(), LONGEST_OF_STEP, sender);
         let status = loop {
             match lines.recv_timeout(Duration::from_millis(50)) {
                 Ok(line) => show(&line),
@@ -743,7 +729,7 @@ impl Follow for Local {
                 },
             })?;
         let (sender, lines) = mpsc::channel();
-        stream_short_lines(child.stdout.take(), sender);
+        stream_lines(child.stdout.take(), LONGEST_FOLLOWED, sender);
         let followed = Followed(child);
         std::thread::spawn(move || {
             for text in lines {
@@ -919,6 +905,16 @@ mod tests {
             .unwrap();
         assert!(!good);
         assert_eq!(lines, ["first", "later"]);
+    }
+
+    #[test]
+    fn a_line_of_a_step_has_a_longest_length() {
+        let machine = Local::new(std::env::temp_dir());
+        let mut lengths = Vec::new();
+        let long = "head -c 3000000 /dev/zero | tr '\\0' x >&2; echo >&2; echo next >&2";
+        let good = machine.step(long, &[], &mut |line| lengths.push(line.len()));
+        assert!(good.unwrap());
+        assert_eq!(lengths, [1024 * 1024, 4]);
     }
 
     #[test]

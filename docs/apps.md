@@ -1,6 +1,6 @@
 # Apps made by Orcargo
 
-The image, Compose and catalogue sources make the same kind of stack. The panel seals the
+The image, code, Compose and catalogue sources make the same kind of stack. The panel seals the
 generated documents in its store and writes `compose.yaml`, `.env` and `orcargo.yaml` in a private
 folder under its data folder. The folder receives a fresh name, independent of the name shown in
 the list. The stack appears in the list and activity once the three files have been written.
@@ -34,9 +34,125 @@ earlier tag again. Three things to know:
   image, so no update or going back is offered for it. To move on, make a new app from another
   reference.
 
+## Start from code in a folder
+
+On the machine of the panel, with a `Dockerfile` in the folder of your app:
+
+```sh
+orcargo create blog .
+```
+
+Orcargo makes the app, builds its image here and starts it. It is on the list from the first moment, so when the build fails its output stays
+on the page of the app, and `orcargo build blog .` tries again. Give it an address as any other app; the port is the one your program
+listens on.
+
+A new version later:
+
+```sh
+orcargo build blog .
+```
+
+**From a browser,** an owner uses **New app from code** on the page Stacks, with a zip file of the folder. The `Dockerfile` is at the top of the zip
+file, or in its only folder, as in what a Git website gives you. For a new version, open the app and use **New version from a zip file**: Orcargo
+builds it, asks, and updates; the version before goes on until then. A zip file has at most 200 MB, and 1 GB and 100,000 files and folders when unpacked.
+It is removed after the build. A name in it such as `../file` is refused.
+
+In a terminal, `orcargo build` changes nothing that runs. It names the version, such as `20261230-143012` (the moment it was asked for, in UTC), and the
+`orcargo update` command that starts it. **Update** on the page takes the same version. Going back starts an earlier one, without a build.
+
+**Say where the app keeps its data,** or Orcargo makes no backup of it, and what it keeps inside its container is gone with every new version.
+Three answers make a new version safe. On the page, an owner gives them with **New app from code**, or later on the page of the app with
+**Make new versions safe**. In a terminal on the machine of the panel they go with `create` or with any `build`:
+
+```sh
+orcargo create blog . --data /data --before './migrate' --health 3000/health
+```
+
+| | |
+|---|---|
+| `--data <folder>` | The folder in the container that holds the data, and only data. It becomes a volume that stays, with a backup before every new version |
+| `--before <command>` | Runs in the new version before it starts, with the data and the variables of the app; for a migration. The image needs `sh` for it |
+| `--health <port/path>` | A page that answers with a success code while the app works. Orcargo asks for it from a small container in the app's network |
+
+Orcargo keeps the answers. `orcargo build` changes the ones you name again; `--before ''` and `--health ''` take one away.
+
+**When a new version fails,** the version before runs again by itself:
+
+| It fails | What happens |
+|---|---|
+| In the build | Nothing of the app changed; it runs on |
+| In the backup | The version before starts again on its data |
+| In the command before the start | The data goes back to the backup made just before, and the version before starts again |
+| It ends, or its health page does not answer within two minutes | The same. What the new version wrote until then is lost |
+
+Without a data folder the version before starts again too, and no data is put back. That also holds for a database elsewhere that your command
+changes: Orcargo has no backup of that. When going back fails too, Orcargo stops and shows what you can do.
+
+- **A data folder that you name later** is moved at once: the app stops, what it has there goes from its container into the volume, a
+  first backup is made, and it starts again. When that fails, the app is as it was before. When it is cut off, as by a computer that goes off,
+  nothing starts the app until you run the same command again, or save the answers again on the page.
+- **Only the data folder moves.** Orcargo asks before other files that the app wrote in its container go; in a terminal `--yes` answers that beforehand.
+- **A folder that the app does not have is refused,** as the rest of its container would go. For a folder that only a newer version has, start
+  that version first. A folder that you change later must hold nothing that is not in the volume yet.
+- **The folder of the code cannot hold the data.** A volume there would keep the code of the first version, so Orcargo refuses the `WORKDIR` of
+  the image and the folders above it. When your app does not run as root, make the data folder in the `Dockerfile` with the right owner.
+- **A health page that only the new version has** is asked of the version that runs now as well, so its status is bad until the update. After a failure Orcargo takes
+  the version before back when it runs, and says that its health was not verified.
+- Do not write a secret in the command: it stands in the settings file and in the history. Give it to the app as a variable.
+- With a data folder the app has what a catalogue app has: [backups](#put-the-data-back) by hand and at fixed times, copies in S3, a
+  number of archives to keep, and a last backup when it is removed. A restore drill works for catalogue apps only.
+- An `orcargo.yaml` or `compose.yaml` of the app that you changed by hand is yours: Orcargo does not write these answers into it any more, and says so.
+
+**From a Git server,** an owner uses **New app from code** in the browser and chooses **A Git server**. An app that gets a new key waits for you:
+add the key that its page shows to the repository, then use **Build the newest commit** there, as for every later version. **Change the Git server**
+sets another address or branch, or a new token. For the same address, a token that you leave empty stays.
+
+The same in a terminal on the machine of the panel:
+
+```sh
+orcargo create blog --git git@git.example.com:team/blog.git
+orcargo build blog                 # later: the newest commit
+```
+
+In both:
+
+- **With SSH,** Orcargo shows the fingerprint of the server and asks whether it is the right one. Compare it with what the owner of the server
+  publishes. Then it makes a key for this app alone and shows the public half: add that to the repository as a deploy key that may only
+  read. When the server shows another key one day, nothing is fetched until you agree to the new one.
+- **With `https`,** a public repository needs nothing. For a private one give a token, in a terminal with `--token`: Orcargo asks for it, and it does not show while you type. Make
+  one that may only read this repository. Some servers want a certain name with it: `https://<name>@git.example.com/team/blog.git`.
+- Another branch than the main one is taken when you name it, in a terminal with `--branch <name>`.
+
+`orcargo build blog --git <address>` changes any of this later, also for an app that was made from a folder; the same address keeps its key.
+Submodules and files in Git LFS are not fetched. The server must be reachable from a container: `localhost` is not this machine there.
+
+**What goes into the build** is a copy of the folder, without:
+
+- what `.gitignore` names, there and in the folders below it, and in the folders above when they are in the same Git repository;
+- the `.git` folder;
+- every `.env` file, `.envrc` and `.env.*`, except `.env.example` and `.env.sample`. The output names them. An image keeps what is copied into
+  it, so give the app its settings [as variables](#set-app-variables).
+
+A secret in a file with another name is not recognised: name it in `.gitignore`. `.dockerignore` works too. A folder of more than 1 GB is refused.
+For a zip file and for code from Git the same is left out, by the `.gitignore` files in it.
+
+**What a build may use:**
+
+- **Memory:** half of the machine, or what you give with `--memory 2GB`. It counts for all steps together. A build that needs more is stopped,
+  and the apps that run go on.
+- **Time:** 30 minutes.
+- **One build at a time** on a machine. Another one waits, and of two that wait for the same app only the newest is built.
+
+Builds run in a container of their own, `buildx_buildkit_orcargo-build0`, with BuildKit from Docker Hub. It is privileged, because it
+makes containers itself, so **build only code that you trust**. It runs only during a build. It needs the buildx plugin of Docker
+(`docker buildx version`; the package is `docker-buildx-plugin`).
+
+Nothing removes the images of older versions or what the builder keeps to be faster next time. `orcargo disk` shows the images. `docker buildx prune
+--builder orcargo-build` empties what the builder keeps, and `docker buildx rm orcargo-build` removes it; the next build makes it again.
+
 ## After a restart of the machine
 
-The app of an image and of the catalogue has `restart: unless-stopped`. Docker starts it again
+The app of an image, of code and of the catalogue has `restart: unless-stopped`. Docker starts it again
 after the machine or Docker restarts, and also when the app ends by itself. An app that you, an
 update or a backup stopped stays stopped. A new version that ends as soon as it starts is started
 again and again by Docker until you go back or stop it; the update reports that it did not become
@@ -71,7 +187,7 @@ Once registered, open the app in the panel and choose **Start**, or run `docker 
 in its folder.
 
 Use the adoption flow for projects that use includes, separate env or configuration files,
-or local builds.
+or build images from a Compose file.
 
 ## Start from the catalogue
 
@@ -156,7 +272,7 @@ On a managed app, an owner can add, replace or remove variables. The panel shows
 and marks the secret ones. It saves the value to the app's private `.env` and seals it in the
 store. The activity records the variable name. Start or update the app to apply the change.
 
-An image app passes these variables to its service. In an imported Compose file, reference
+An app of an image or of code passes these variables to its service. In an imported Compose file, reference
 them for interpolation or give a service `env_file: .env`. Keep ordinary Compose variable
 precedence in mind when setting variables in the host shell.
 
@@ -176,11 +292,11 @@ A pasted Compose file is reviewed and approved in the terminal, where Orcargo sh
 access and published ports.
 
 To remove a managed app, choose **Remove app** and type its name. For an app that has a backup
-command, such as one from the catalogue, the background job must verify a final backup before it
+command, such as one from the catalogue or from code with a data folder, the background job must verify a final backup before it
 removes the containers. A failed backup ends the job and leaves the containers in place, and
-nothing in the request can skip that backup.
+nothing in the request can skip that backup. Only an app that never ran is removed without one.
 
-An app made from an image has no backup command, so Orcargo has no backup of it and cannot make
+An app made from an image, or from code without a data folder, has no backup command, so Orcargo has no backup of it and cannot make
 one. The page says so, and removes it only after you tick **I know that there is no backup** and
 type its name. What is stored only inside its containers is lost then. The change is listed as
 **Remove app without a backup**, with who asked.

@@ -5,6 +5,25 @@ break something, and says so here.
 
 ## [Unreleased]
 
+**New:**
+
+- `orcargo create blog .` makes an app from the code in a folder: it builds the `Dockerfile` there and starts the app. `orcargo build blog .` builds
+  a new version, and `orcargo update` and `rollback` change to it and back. What `.gitignore` names and `.env` files are not in the build.
+  See [start from code in a folder](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#start-from-code-in-a-folder).
+- The same from a browser: an owner sends the code as a zip file, with **New app from code** on the page Stacks, or **New version from a zip
+  file** on the page of the app. Orcargo builds it, shows the output, and starts it or updates to it.
+- The code can come from a Git server: `orcargo create blog --git <address>`, and later `orcargo build blog` for the newest commit. With SSH the
+  app gets a key of its own, which you add as a deploy key that may only read; with `https` a private repository needs a token.
+- On the page too: **New app from code** takes a zip file or a Git server, and the page of the app builds the newest commit with one button.
+- A new version from code is safe to try. Tell Orcargo where the app keeps its data, what runs before a start and which page says that it works:
+  `orcargo create blog . --data /data --before './migrate' --health 3000/health`, or the same with `orcargo build`. It makes a backup before
+  every new version, and when that version fails, the one before runs again by itself, with its data. On the page: **New app from code**, or
+  **Make new versions safe** on the page of the app.
+  See [start from code in a folder](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#start-from-code-in-a-folder).
+- `rollback.automatic: true` does the same for your own stack: it goes back without a question when an update fails from the migration on. It is off unless you set it.
+- A build has a limit on its memory, half of the machine unless you say otherwise, and on its time, 30 minutes. One runs at a time. It
+  needs the buildx plugin of Docker, and runs in a privileged container that is stopped after it: build only code that you trust.
+
 **Better:**
 
 - `orcargo init` says when an env file named like the Compose file is there but not used.

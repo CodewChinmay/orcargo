@@ -377,6 +377,15 @@ impl Environment {
     }
 
     fn verify_backup(&self, name: &str) -> Result<(), ConfigError> {
+        if self.rollback.automatic
+            && !self.rollback.restore_database.is_empty()
+            && self.backup.is_none()
+        {
+            return Err(ConfigError::Restore {
+                environment: name.to_owned(),
+                reason: "`backup` is missing, and with `rollback.automatic` only a backup that is known to be of that update goes back",
+            });
+        }
         if let Some(reason) = self.cannot_schedule() {
             return Err(ConfigError::Schedule {
                 environment: name.to_owned(),
@@ -502,6 +511,10 @@ pub struct RollbackConfig {
     /// Start the old version. Without it, `docker compose up -d` does.
     #[serde(default)]
     pub start: Vec<String>,
+    /// Go back without asking when an update fails after the database could change: with `restore_database`, and
+    /// without such steps on the data as it is then.
+    #[serde(default)]
+    pub automatic: bool,
 }
 
 /// What `check` looks at besides the basics.

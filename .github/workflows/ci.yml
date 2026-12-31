@@ -44,5 +44,8 @@ jobs:
       # The demo stack, with a real Docker, through updates that work and fail.
       - run: scripts/demo.sh
         if: runner.os == 'Linux'
+      # The same for an app that is built from code.
+      - run: scripts/demo-code.sh
+        if: runner.os == 'Linux'
       - run: shellcheck scripts/*.sh
         if: runner.os == 'Linux'

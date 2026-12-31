@@ -17,6 +17,8 @@ export interface Stack {
   can_update: boolean;
   /** A backup can be ordered for the stack. It does not say that an update makes one. */
   can_backup?: boolean;
+  /** Orcargo builds its image from code. */
+  from_code?: boolean;
   /** The backup command is the one Orcargo wrote: the app stops while it runs. Left out when that is not known. */
   backup_stops_app?: boolean;
   /** Whether going back can also put the database back. */
@@ -239,15 +241,19 @@ function patience(path: string, method: Method): number | null {
 
 function sendOne(path: string, method: Method, bearer: string | null, body: unknown) {
   const limit = patience(path, method);
+  // The one address that takes a file takes it as it is.
+  const file = body instanceof Blob;
   return fetch(`api/v1/${path}`, {
     method,
     signal: limit === null ? undefined : AbortSignal.timeout(limit),
     headers: {
       ...(bearer === null ? {} : { Authorization: `Bearer ${bearer}` }),
-      // Orcargo takes a change only as JSON, which another website cannot send without asking.
-      ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
+      // Orcargo takes a change only as one of these, which another website cannot send without asking.
+      ...(method === "GET"
+        ? {}
+        : { "Content-Type": file ? "application/zip" : "application/json" }),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : file ? body : JSON.stringify(body),
     cache: "no-store",
   });
 }

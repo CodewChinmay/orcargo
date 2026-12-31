@@ -3,7 +3,7 @@
 use std::future::Future as _;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::task::{ready, Context, Poll};
 
@@ -27,23 +27,42 @@ impl Spoken {
     }
 }
 
+/// How many bytes a connection may send, headers and body together: [`LARGEST`] until somebody who may send more
+/// is known.
+#[derive(Debug, Clone)]
+pub(crate) struct Room(Arc<AtomicUsize>);
+
+impl Default for Room {
+    fn default() -> Self {
+        Self(Arc::new(AtomicUsize::new(LARGEST)))
+    }
+}
+
+impl Room {
+    pub(crate) fn widen(&self, most: usize) {
+        self.0.store(most, Ordering::Relaxed);
+    }
+}
+
 /// A connection that
-/// - takes at most [`LARGEST`] bytes, headers and body together,
+/// - takes no more than its [`Room`],
 /// - gives up on a reader that accepts nothing for [`PATIENCE`],
 /// - sends nothing before the request reached us. The HTTP library answers what it cannot read by
 ///   itself, without our security headers; such a request is closed without a word instead.
 pub(crate) struct Socket {
     stream: TcpStream,
     spoken: Spoken,
+    room: Room,
     read: usize,
     stalled: Option<Pin<Box<Sleep>>>,
 }
 
 impl Socket {
-    pub(crate) fn new(stream: TcpStream, spoken: Spoken) -> Self {
+    pub(crate) fn new(stream: TcpStream, spoken: Spoken, room: Room) -> Self {
         Self {
             stream,
             spoken,
+            room,
             read: 0,
             stalled: None,
         }
@@ -77,7 +96,7 @@ impl AsyncRead for Socket {
         ready!(Pin::new(&mut self.stream).poll_read(context, buffer))?;
         let count = buffer.filled().len().saturating_sub(before);
         self.read = self.read.saturating_add(count);
-        Poll::Ready(if self.read > LARGEST {
+        Poll::Ready(if self.read > self.room.0.load(Ordering::Relaxed) {
             Err(io::ErrorKind::InvalidData.into())
         } else {
             Ok(())

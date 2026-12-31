@@ -245,6 +245,8 @@ export function deed(what: string, about: string, person: string): string {
         ? `chose that no backup of ${app} is made by itself`
         : `chose to back up ${app} every day at ${times.replaceAll(" ", ", ")} UTC`;
     }
+    case "git_set":
+      return `set the Git server of ${about.replace(/^\d+: /, "")}`;
     case "app_variable":
       return `changed the app variable ${about}`;
     default:

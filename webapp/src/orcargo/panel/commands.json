@@ -406,6 +406,118 @@
     "changes": true,
     "examples": [
       {
+        "about": "An app of the panel from the Dockerfile in this folder",
+        "run": "create <name> <folder>"
+      },
+      {
+        "about": "From a Git server, with a key of its own or --token",
+        "run": "create <name> --git <address>"
+      }
+    ],
+    "group": "release",
+    "name": "create",
+    "options": [
+      {
+        "about": "The name of the new app",
+        "name": "<name>"
+      },
+      {
+        "about": "The folder with the code and its Dockerfile; the current one when it is not given",
+        "name": "<folder>"
+      },
+      {
+        "about": "Take the code from this Git server from now on, such as `git@host:team/app.git` or `https://host/team/app.git`",
+        "name": "--git <address>"
+      },
+      {
+        "about": "The branch there; the main one of the repository when it is not given",
+        "name": "--branch <name>"
+      },
+      {
+        "about": "Ask for a token that may read the code, for an address with `https`",
+        "name": "--token"
+      },
+      {
+        "about": "The most memory the build may use, such as 2GB; half of the machine when it is not given",
+        "name": "--memory <size>"
+      },
+      {
+        "about": "The folder in the container where the app keeps its data, such as `/data`: a volume that stays, with a backup before every new version",
+        "name": "--data <folder>"
+      },
+      {
+        "about": "A command that runs in the new version before it starts, such as `./migrate`; `''` for none",
+        "name": "--before <command>"
+      },
+      {
+        "about": "The page that answers while the app works, as its port and path, such as `3000/health`; `''` for none",
+        "name": "--health <port/path>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
+        "about": "Then start it with orcargo update",
+        "run": "build <app> <folder>"
+      },
+      {
+        "about": "The newest commit, for an app from a Git server",
+        "run": "build <app>"
+      }
+    ],
+    "group": "release",
+    "name": "build",
+    "options": [
+      {
+        "about": "The app, by its name or its number in `orcargo stacks`",
+        "name": "<app>"
+      },
+      {
+        "about": "Agree that files of the app outside a new data folder are lost",
+        "name": "--yes"
+      },
+      {
+        "about": "The folder with the code and its Dockerfile; the current one when it is not given",
+        "name": "<folder>"
+      },
+      {
+        "about": "Take the code from this Git server from now on, such as `git@host:team/app.git` or `https://host/team/app.git`",
+        "name": "--git <address>"
+      },
+      {
+        "about": "The branch there; the main one of the repository when it is not given",
+        "name": "--branch <name>"
+      },
+      {
+        "about": "Ask for a token that may read the code, for an address with `https`",
+        "name": "--token"
+      },
+      {
+        "about": "The most memory the build may use, such as 2GB; half of the machine when it is not given",
+        "name": "--memory <size>"
+      },
+      {
+        "about": "The folder in the container where the app keeps its data, such as `/data`: a volume that stays, with a backup before every new version",
+        "name": "--data <folder>"
+      },
+      {
+        "about": "A command that runs in the new version before it starts, such as `./migrate`; `''` for none",
+        "name": "--before <command>"
+      },
+      {
+        "about": "The page that answers while the app works, as its port and path, such as `3000/health`; `''` for none",
+        "name": "--health <port/path>"
+      }
+    ],
+    "place": "panel"
+  },
+  {
+    "changes": true,
+    "examples": [
+      {
         "about": "The first start on a new server: check, run the first steps, wait until healthy",
         "run": "install <version> -e <environment>"
       }

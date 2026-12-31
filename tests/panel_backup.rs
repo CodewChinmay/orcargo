@@ -106,6 +106,11 @@ fn a_lost_panel_comes_back_whole_and_with_nobody_signed_in() {
     let (mut store, app) = place.panel();
     std::fs::create_dir(app.join("backups")).unwrap();
     std::fs::write(app.join("backups/manual.A1234567"), "a large archive").unwrap();
+    // A build is going on: the code of the app is large, and not the panel's to keep.
+    let own = app.join(".orcargo/default");
+    std::fs::create_dir(own.join("build-20260102-030405")).unwrap();
+    std::fs::write(own.join("build-20260102-030405/main.c"), "code").unwrap();
+    std::fs::write(own.join("build-20260102-030405.zip"), "code").unwrap();
     // The storage for copies comes along, so the panel sends again once it is back.
     let storage = place.data().join(".orcargo/panel");
     std::fs::create_dir_all(&storage).unwrap();
@@ -133,7 +138,12 @@ fn a_lost_panel_comes_back_whole_and_with_nobody_signed_in() {
     assert!(app.join(".orcargo/default/history.jsonl").exists());
     assert_eq!(rights(&storage.join("backup-copy.env")), 0o600);
     assert!(!storage.join("history.jsonl").exists());
-    for left_out in ["backups", ".orcargo/default/lock"] {
+    for left_out in [
+        "backups",
+        ".orcargo/default/lock",
+        ".orcargo/default/build-20260102-030405",
+        ".orcargo/default/build-20260102-030405.zip",
+    ] {
         assert!(!app.join(left_out).exists(), "{left_out}");
     }
     assert_eq!((rights(&app), rights(&app.join(".env"))), (0o700, 0o600));

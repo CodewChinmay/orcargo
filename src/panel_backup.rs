@@ -2,7 +2,8 @@
 //! gateway leaves beside them, and the files of the apps that it made.
 //!
 //! The file opens with a passphrase only. The data of the apps is not in it: that is in volumes and in the
-//! archives of each app.
+//! archives of each app. Zip files with code that wait in `uploads/`, and the code of a build that
+//! runs, are left out: they are sent again.
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{ErrorKind, Write as _};
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::apps::FOLDER_PREFIX;
+use crate::build;
 use crate::gateway::file::FILE as GATEWAY;
 use crate::panel_copies::STORAGE;
 use crate::secret::{self, Place, SealError, Secret, Vault};
@@ -431,9 +433,13 @@ impl Found {
         Ok(())
     }
 
-    /// Every file of an app but the archives of its data, and files that only say who works now.
+    /// Every file of an app but the archives of its data, the code of a build, and files that only
+    /// say who works now.
     fn app(&mut self, root: &Path, folder: &Path, top: bool) -> Result<(), Error> {
         for (name, path) in entries(folder)? {
+            if build::is_work(&path) {
+                continue;
+            }
             let kind = match std::fs::symlink_metadata(&path) {
                 Ok(metadata) => metadata.file_type(),
                 // The panel may run, and removes a file of a finished job.
