@@ -15,7 +15,7 @@ use orcargo::machine::{Held, Machine, Output, RunError};
 use orcargo::report::Outcome;
 use orcargo::restore_points::BackupName;
 use orcargo::status;
-use orcargo::update::{self, Database, Person, UpdateError, Wish};
+use orcargo::update::{self, Back, Database, Person, UpdateError, Wish};
 use orcargo::versions;
 
 const RESTORE: Database = Database::Restore {
@@ -1685,9 +1685,14 @@ fn update_code(server: &Server, to: u8) -> Result<String, UpdateError> {
 
 /// Goes back to a version, and answers with the error and what the person saw.
 fn back_to(server: &Server, to: &str, database: Option<Database>) -> (Option<UpdateError>, String) {
+    let wish = Back {
+        version: &to.parse().unwrap(),
+        database,
+        made: None,
+        agreed: false,
+    };
     let mut person = yes();
-    let to = to.parse().unwrap();
-    let error = update::rollback_to(&by_itself(true), server, &mut person, &to, database).err();
+    let error = update::rollback_to(&by_itself(true), server, &mut person, &wish).err();
     (error, person.saw)
 }
 
@@ -1711,6 +1716,32 @@ fn an_app_goes_back_several_versions_on_the_data_of_now_without_a_build_or_a_mig
     assert_eq!(last_ending(&server), Some(Ending::Succeeded));
     // The way forward is the same.
     assert_eq!(earlier(&server), [day(4), day(3), day(1)]);
+}
+
+#[test]
+fn a_person_who_agreed_on_the_page_is_not_asked_again_and_gets_the_backup_they_saw() {
+    let server = from_code(4);
+    let list = versions::list(&by_itself(true), &server).unwrap();
+    let seen = list.earlier[1].backup.unwrap();
+    let to = day(2).parse().unwrap();
+    let back = |made| {
+        let wish = Back {
+            version: &to,
+            database: Some(RESTORE),
+            made: Some(made),
+            agreed: true,
+        };
+        let mut says_no = Someone {
+            says_yes: false,
+            saw: String::new(),
+        };
+        update::rollback_to(&by_itself(true), &server, &mut says_no, &wish)
+    };
+    let error = back(seen + 1).unwrap_err().to_string();
+    assert!(error.contains("is another one now"), "{error}");
+    assert_eq!(server.did(), "");
+    back(seen).unwrap();
+    assert_eq!(*server.running.borrow(), day(2));
 }
 
 #[test]

@@ -121,6 +121,12 @@ fn images(
         .collect())
 }
 
+/// Whether it is an app that can go back to a version of choice. Nothing is asked of Docker.
+pub(crate) fn offered(stack: &Stack, settings: &Settings) -> bool {
+    stack.settings.version_setting.is_some()
+        && (build::image_of(settings).is_some() || image_app::made(stack))
+}
+
 /// Lists the versions that the app can go back to.
 ///
 /// # Errors
@@ -132,7 +138,7 @@ pub fn list(stack: &Stack, machine: &dyn Machine) -> Result<Versions, VersionsEr
         .settings
         .version_setting
         .as_ref()
-        .filter(|_| name.is_some() || image_app::made(stack))
+        .filter(|_| offered(stack, &settings))
         .ok_or(VersionsError::NotOffered)?;
     let current = version::current(&settings, setting)
         .map_err(|error| VersionsError::Settings(error.to_string()))?;

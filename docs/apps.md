@@ -112,7 +112,10 @@ orcargo versions                                         # the last five that ra
 orcargo rollback --to 20261230-143012 --database keep
 ```
 
-Run them in the folder of the app, or name its settings file with `--file`. Nothing is built again, so the version starts at once; Orcargo then
+In the browser, the card **Earlier versions** of the app does the same: **Go back…** beside a version. An operator may do that with the data as it is;
+putting data back takes an owner, their password and the name of the app.
+
+In a terminal, run them in the folder of the app, or name its settings file with `--file`. Nothing is built again, so the version starts at once; Orcargo then
 watches it for ten seconds. An app with a data folder needs your choice about the data, every time:
 
 - **`--database keep`:** the version starts on the data as it is now. Later versions may have changed that data. When the version does not

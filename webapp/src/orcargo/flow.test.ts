@@ -168,6 +168,26 @@ describe("the stages of a change", () => {
   });
 });
 
+describe("going back to a version that does not work", () => {
+  it("shows that the version before starts again by itself", () => {
+    const lines = [
+      "\nblog, default: back from 3 to 1.",
+      "\n> docker compose up -d app",
+      "\nWaiting until 1 is healthy, at most 2m.",
+      "\n1 did not become healthy: app is exited\n\nIt goes back by itself. Starting 3 again.",
+    ];
+    const job = {
+      title: "Go back to 1, keep the data",
+      running: false,
+      problem: "1 did not become healthy\n\nThe data was not put back. Version 3 runs again.",
+      asks: false,
+    };
+    const stages = stagesOf(job, lines, 0);
+    expect(states(stages)).toEqual(["done", "failed", "waiting", "done"]);
+    expect(stages?.at(-1)?.name).toBe("3 starts again");
+  });
+});
+
 describe("how far a change of version came", () => {
   const attempt = {
     kind: "update" as const,

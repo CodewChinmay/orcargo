@@ -9,7 +9,7 @@ break something, and says so here.
 
 - An app from code or from an image goes back to one of its last five versions, without a build: `orcargo versions` lists them, and
   `orcargo rollback --to <version>` starts one. You say whether the data stays or goes back to the backup of that version. When it does not work on the
-  data as it is, the version that ran before starts again by itself.
+  data as it is, the version that ran before starts again by itself. The page of the app has it too, in the card **Earlier versions**.
   See [back to an earlier version](https://github.com/faridlab/orcargo/blob/main/docs/apps.md#back-to-an-earlier-version).
 
 **Changed:**

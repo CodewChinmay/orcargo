@@ -35,7 +35,7 @@ use orcargo::serve;
 use orcargo::stacks;
 use orcargo::store::{self, AccessError, Store};
 use orcargo::timeline::Timeline;
-use orcargo::update::{self, Database, Expected, Person, Release, UpdateError};
+use orcargo::update::{self, Back, Database, Expected, Person, Release, UpdateError};
 use orcargo::version::Version;
 use orcargo::watch::{self, Watcher};
 use orcargo::{apps, check, compose_app, config, disk, job, lock, review, status, trust};
@@ -577,7 +577,15 @@ fn roll_back(
         .map(|choice| choice.with(without_backup))
         .transpose()?;
     change(options, |stack, machine, terminal| match to {
-        Some(to) => update::rollback_to(stack, machine, terminal, to, database),
+        Some(to) => {
+            let wish = Back {
+                version: to,
+                database,
+                made: None,
+                agreed: false,
+            };
+            update::rollback_to(stack, machine, terminal, &wish)
+        }
         None => update::rollback(stack, machine, terminal, database),
     })
 }

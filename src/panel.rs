@@ -28,6 +28,7 @@ use crate::stacks::{Listed, State};
 use crate::store::Number;
 use crate::text::{self, ProgramText};
 use crate::version::Version;
+use crate::versions::{self, VersionsError};
 use crate::{act, backup, build, check, compose, disk, status, version, watch};
 
 mod log_lines;
@@ -651,6 +652,7 @@ impl<M: Machine + Sync> Panel<M> {
             ("GET", "usage") => ready.usage(),
             ("GET", "services") => ready.services(),
             ("GET", "restore-points") => ready.restore_points(),
+            ("GET", "versions") => ready.versions(),
             ("GET", "history") => ready.history(ask.query),
             ("GET", "logs") => ready.logs(ask.query),
             // A deployment is seen and answered by an owner of the workspace only.
@@ -829,6 +831,9 @@ impl<M: Machine + Sync> Site<M> {
             if ready.is_some_and(Ready::is_built_here) {
                 fields.insert("from_code".to_owned(), json!(true));
             }
+            if ready.is_some_and(Ready::has_versions) {
+                fields.insert("versions".to_owned(), json!(true));
+            }
             // Absent means not known, never that the app keeps running.
             if ready.is_some_and(|ready| backup::stops_app(&ready.stack)) {
                 fields.insert("backup_stops_app".to_owned(), json!(true));
@@ -849,6 +854,12 @@ impl<M: Machine + Sync> Ready<M> {
     /// Whether Orcargo builds its image from code.
     fn is_built_here(&self) -> bool {
         build::is_from_code(&self.stack, &self.machine).is_ok_and(|built| built)
+    }
+
+    /// Whether it can go back to a version of choice.
+    fn has_versions(&self) -> bool {
+        probe::settings(&self.stack, &self.machine)
+            .is_ok_and(|settings| versions::offered(&self.stack, &settings))
     }
 
     fn alerts(
@@ -989,6 +1000,18 @@ impl<M: Machine + Sync> Ready<M> {
             left_out,
             can_backup: backup::command(&self.stack).is_some(),
         })
+    }
+
+    /// The last versions before the one in use, and which of them can start again now.
+    fn versions(&self) -> Answer {
+        let list = versions::list(&self.stack, &self.machine).map_err(|error| {
+            let status = match error {
+                VersionsError::NotOffered => StatusCode::CONFLICT,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            refuse(status, error.to_string())
+        })?;
+        text_of(&list)
     }
 
     fn usage(&self) -> Answer {

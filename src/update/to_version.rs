@@ -12,6 +12,19 @@ use crate::restore_points::{self, BackupName};
 use crate::version::Version;
 use crate::versions::{self, Earlier, Versions, VersionsError};
 
+/// What a person asks for.
+#[derive(Debug, Clone, Copy)]
+pub struct Back<'a> {
+    /// The version that starts again.
+    pub version: &'a Version,
+    /// What becomes of the data; nothing when they did not say.
+    pub database: Option<Database>,
+    /// When the backup was made that goes back with it, as they saw it; nothing when they saw none.
+    pub made: Option<u64>,
+    /// They agreed to exactly this already, in the window of a page, so nothing is asked.
+    pub agreed: bool,
+}
+
 impl From<VersionsError> for UpdateError {
     fn from(error: VersionsError) -> Self {
         match error {
@@ -60,7 +73,11 @@ fn choices(now: &Version, to: &Earlier) -> String {
 }
 
 /// The name and the moment of the backup that goes back with the version.
-fn backup_of(list: &Versions, to: &Version) -> Result<(BackupName, u64), UpdateError> {
+fn backup_of(
+    list: &Versions,
+    to: &Version,
+    seen: Option<u64>,
+) -> Result<(BackupName, u64), UpdateError> {
     let found = list
         .backups
         .iter()
@@ -70,6 +87,12 @@ fn backup_of(list: &Versions, to: &Version) -> Result<(BackupName, u64), UpdateE
             "there is no backup with the data of {to}; `--database keep` starts it on the data as it is now"
         )));
     };
+    if seen.is_some_and(|seen| seen != point.time) {
+        return Err(UpdateError::NotRestored(format!(
+            "the newest backup of {to} is another one now, from {}; look at the list again",
+            utc(point.time)
+        )));
+    }
     let name = point
         .name
         .to_string()
@@ -97,14 +120,14 @@ pub fn rollback_to(
     stack: &Stack,
     machine: &dyn Machine,
     person: &mut dyn Person,
-    to: &Version,
-    database: Option<Database>,
+    wish: &Back<'_>,
 ) -> Result<(), UpdateError> {
     let mut change = Change::new(stack, machine, person)?;
+    let to = wish.version;
     let list = versions::list(stack, machine)?;
     let found = find(&list, to)?;
     let from = &list.version;
-    let database = match database {
+    let database = match wish.database {
         None if list.data => return Err(UpdateError::Failed(choices(from, &found))),
         Some(Database::Restore { .. }) if !list.data => {
             return Err(UpdateError::NothingBefore(
@@ -114,7 +137,7 @@ pub fn rollback_to(
         database => database.unwrap_or(Database::Keep),
     };
     let backup = match database {
-        Database::Restore { .. } => Some(backup_of(&list, to)?),
+        Database::Restore { .. } => Some(backup_of(&list, to, wish.made)?),
         Database::Keep => None,
     };
     if backup.is_none() {
@@ -134,7 +157,7 @@ pub fn rollback_to(
             stack.settings.confirm,
         ),
     };
-    if ask && !change.person.agrees(&question) {
+    if ask && !wish.agreed && !change.person.agrees(&question) {
         return Err(UpdateError::Refused);
     }
     let mut kept = None;
@@ -144,7 +167,7 @@ pub fn rollback_to(
     {
         kept = Some(back_up_first(&mut change)?);
         // Making a backup must not have touched the one that is asked for.
-        if Some(backup_of(&versions::list(stack, machine)?, to)?) != backup {
+        if Some(backup_of(&versions::list(stack, machine)?, to, None)?) != backup {
             return Err(UpdateError::NotRestored(format!(
                 "the backup with the data of {to} changed while the data of now was backed up"
             )));
@@ -210,9 +233,9 @@ fn return_to(
     from: &Version,
     reason: String,
 ) -> Result<UpdateError, UpdateError> {
-    change
-        .person
-        .show(&format!("\n{reason}\n\nStarting {from} again."));
+    change.person.show(&format!(
+        "\n{reason}\n\nIt goes back by itself. Starting {from} again."
+    ));
     change.running_is_enough = true;
     match change.go_back(from) {
         Ok(_) => {
