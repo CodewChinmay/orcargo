@@ -110,10 +110,10 @@ impl Written {
         for found in &self.found {
             let env_file = match &found.env_file {
                 Some(file) if found.env_file_there => format!(", env file {file}"),
-                Some(file) => {
+                Some(file) if found.unused_env_file.is_none() => {
                     format!(", env file {file} (not there yet: make it from the example)")
                 }
-                None => String::new(),
+                Some(_) | None => String::new(),
             };
             // Writing to a String cannot fail.
             let _: std::fmt::Result = writeln!(
@@ -126,7 +126,8 @@ impl Written {
             if let Some(unused) = &found.unused_env_file {
                 let taken = match &found.env_file {
                     Some(file) if found.env_file_there => format!("{file} was taken"),
-                    _ => "no env file was taken".to_owned(),
+                    Some(file) => format!("no env file was taken ({file} is not there yet)"),
+                    None => "no env file was taken".to_owned(),
                 };
                 let _: std::fmt::Result =
                     writeln!(text, "    {unused} is there but not used; {taken}");
@@ -269,6 +270,10 @@ fn suffix(file: &str) -> Option<&str> {
 /// The env file that goes with a Compose file name: `.env.dev` for `compose.dev.yaml`,
 /// `.env.production` for `production.yml`. An example is never one.
 fn named_env_file(compose_file: &str) -> Option<String> {
+    if STANDARD.contains(&compose_file) {
+        return None;
+    }
+
     let stem = compose_file
         .strip_suffix(".yaml")
         .or_else(|| compose_file.strip_suffix(".yml"))?;

@@ -425,6 +425,40 @@ fn nothing_is_written_without_an_answer_and_no_value_is_shown() {
 }
 
 #[test]
+fn standard_compose_names_do_not_have_a_named_env_file() {
+    for compose in [
+        "compose.yaml",
+        "compose.yml",
+        "docker-compose.yaml",
+        "docker-compose.yml",
+    ] {
+        let folder = Folder::with(&[compose, ".env.compose"]);
+        let written = init::run_with_file(Path::new(FOLDER), Some(compose), &folder).unwrap();
+        let text = written.text();
+
+        assert!(
+            !text.contains(".env.compose is there but not used"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn missing_default_env_file_is_explained_with_unused_named_env_file() {
+    let folder = Folder::with(&["production.yml", ".env.example", ".env.production"]);
+    let written = init::run_with_file(Path::new(FOLDER), Some("production.yml"), &folder).unwrap();
+    let text = written.text();
+
+    assert!(
+        text.contains(
+            ".env.production is there but not used; no env file was taken (.env is not there yet)"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("env file .env (not there yet"), "{text}");
+}
+
+#[test]
 fn an_env_file_named_like_the_compose_file_but_not_used_is_said() {
     for (compose, other) in [
         ("compose.dev.yaml", ".env.dev"),
@@ -434,7 +468,9 @@ fn an_env_file_named_like_the_compose_file_but_not_used_is_said() {
         let written = init::run_with_file(Path::new(FOLDER), Some(compose), &folder).unwrap();
         let text = written.text();
         assert!(
-            text.contains(&format!("{other} is there but not used; no env file was taken")),
+            text.contains(&format!(
+                "{other} is there but not used; no env file was taken"
+            )),
             "{text}"
         );
         assert!(!text.contains("topsecret"), "{text}");
